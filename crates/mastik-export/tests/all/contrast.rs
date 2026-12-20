@@ -510,6 +510,64 @@ fn a_frame_picked_by_width_is_measured_in_its_mode_only() {
     assert!(f.passes(), "{f:?}");
 }
 
+/// A frame whose own width query picks the mode, over a collection that is not
+/// picked by width, is measured in that mode only too.
+///
+/// flip: `in_mode` without its `query_of` arm → fails at the sample names.
+#[test]
+fn a_frame_whose_query_picks_the_mode_is_measured_in_it_only() {
+    let mut d = doc((0, 0, 0), 16.0, false);
+    let (mobile, desktop, ink) = (d.ids.mint_mode(), d.ids.mint_mode(), d.ids.mint_var());
+    let c = mastik_core::variable::CollectionId::FIRST;
+    let mode = |id, name: &str, index| Operation::AddMode {
+        collection: c,
+        mode: Mode {
+            id,
+            name: name.into(),
+        },
+        index,
+        cells: vec![],
+    };
+    d.doc
+        .apply(&Transaction(vec![
+            mode(mobile, "Mobile", 0),
+            mode(desktop, "Desktop", 1),
+            Operation::AddVariable {
+                var: Variable {
+                    id: ink,
+                    name: "ink".into(),
+                    kind: VarKind::Color,
+                    cells: [
+                        (mobile, Cell::Color(Color::from_rgba8(250, 250, 250, 255))),
+                        (desktop, Cell::Color(Color::from_rgba8(0, 0, 0, 255))),
+                    ]
+                    .into(),
+                    scope: None,
+                    origin: None,
+                    forked: None,
+                    description: String::new(),
+                },
+            },
+            Operation::SetQueries {
+                id: d.frame,
+                queries: vec![[(mobile, 0.0), (desktop, 300.0)].into()],
+            },
+        ]))
+        .unwrap();
+    let tx = mastik_core::build::bind_brush_at_all(
+        &d.doc,
+        &[d.text],
+        mastik_core::PaintTarget::Fill,
+        0,
+        ink,
+    );
+    d.doc.apply(&tx).unwrap();
+    assert_eq!(d.doc.width_pick(d.frame), None, "fixture: not by width");
+    let f = only(&check(&d.doc, d.page, Level::Aa)).clone();
+    let names: Vec<_> = f.samples.iter().map(|s| s.name.as_deref()).collect();
+    assert_eq!(names, [Some("Desktop")], "{f:?}");
+}
+
 /// A layer drawn in two modes keeps a sample for each, in mode order, with the
 /// ink and the backdrop it was found at; only a variable passing in both is
 /// offered.
