@@ -694,7 +694,8 @@ pub fn refusal(doc: &crate::Document, picture: crate::NodeId) -> Option<&'static
 /// The edit that puts `traced` above the picture `picture`: a *Trace* group in
 /// the picture's parent, just over it, holding one path per traced region (in a
 /// group per colour when there are several colours), filled with its colour and
-/// unstroked. `frame` is the world box the raster covered, at `scale` pixels a
+/// unstroked; a frame of the picture's box instead of a group where it replaces
+/// the picture in a layout's flow. `frame` is the world box the raster covered, at `scale` pixels a
 /// unit. Without `keep`, the picture is deleted. Answers the edit and the group,
 /// or `None` with nothing to place.
 #[allow(clippy::too_many_arguments)]
@@ -723,23 +724,42 @@ pub fn place(
         .and_then(|p| p.children().iter().position(|c| *c == picture))
         .ok_or("Nothing to trace")?;
     let parent_world = res.world_transform(parent).unwrap_or(Affine::IDENTITY);
-    let to_parent = parent_world.inverse()
-        * Affine::translate(Vec2::new(frame.x0, frame.y0))
-        * Affine::scale(1.0 / scale);
-    let (scratch, group) = scratch(ids, traced, to_parent).ok_or("Nothing to trace")?;
+    let raster = Affine::translate(Vec2::new(frame.x0, frame.y0)) * Affine::scale(1.0 / scale);
+    // In a parent that lays out, a kept picture holds its slot and the group is
+    // pinned where its paths lie, out of the flow, over it. Replacing a picture
+    // in the flow, the trace takes its slot and its item instead, or the siblings
+    // would slide under it; and it is a frame of the picture's box, unfilled and
+    // unclipped, not a group, which the layout would place by its ink's box,
+    // moving the paths to the slot's corner and the siblings after it.
+    let view = crate::resolve::DocView(doc);
+    let lays_out = crate::container::parent_lays_out(&view, picture);
+    let in_slot = lays_out && !keep && crate::container::in_flow(&view, picture);
+    let slot = in_slot
+        .then(|| {
+            let b = crate::query::local_box(doc, res, picture)?;
+            let world = res.world_transform(picture)? * Affine::translate(b.origin().to_vec2());
+            Some((world, b.size()))
+        })
+        .flatten();
+    let to = match slot {
+        Some((world, _)) => world.inverse() * raster,
+        None => parent_world.inverse() * raster,
+    };
+    let (scratch, group) =
+        scratch_in(ids, traced, to, slot.map(|(_, size)| size)).ok_or("Nothing to trace")?;
     let nodes = scratch.capture_subtree(group).ok_or("Nothing to trace")?;
     let mut ops = vec![Operation::InsertSubtree {
         nodes,
         parent,
         index: at + 1,
     }];
-    // In a parent that lays out, a kept picture holds its slot and the group is
-    // pinned where its paths lie, out of the flow, over it. Replacing a picture
-    // in the flow, the group takes its slot and its item instead, or the siblings
-    // would slide under it.
-    let view = crate::resolve::DocView(doc);
-    let lays_out = crate::container::parent_lays_out(&view, picture);
-    if lays_out && !keep && crate::container::in_flow(&view, picture) {
+    if let Some((world, _)) = slot {
+        ops.push(Operation::SetTransform {
+            id: group,
+            transform: parent_world.inverse() * world,
+        });
+    }
+    if in_slot {
         if *node.item() != crate::container::LayoutItem::default() {
             ops.push(Operation::SetLayoutItem {
                 id: group,
@@ -786,20 +806,45 @@ pub fn scratch(
     traced: &Traced,
     to: crate::kurbo::Affine,
 ) -> Option<(crate::Document, crate::NodeId)> {
+    scratch_in(ids, traced, to, None)
+}
+
+/// [`scratch`], the *Trace* layer a frame of `frame`'s size with no fill and
+/// no clip in place of a group when one is given.
+fn scratch_in(
+    ids: &mut crate::IdSource,
+    traced: &Traced,
+    to: crate::kurbo::Affine,
+    frame: Option<crate::kurbo::Size>,
+) -> Option<(crate::Document, crate::NodeId)> {
     use crate::node::NodeKind;
     use crate::{Brush, Fill, Operation, item::keyed_by_position};
     let root = ids.mint();
     let mut scratch = crate::Document::new(root);
     let page = scratch.first_page();
     let group = ids.mint();
+    let kind = match frame {
+        Some(size) => NodeKind::Artboard {
+            size,
+            corner_radii: Default::default(),
+            corner_smoothing: 0.0,
+        },
+        None => NodeKind::Group,
+    };
     let mut ops = vec![Operation::CreateNode {
         id: group,
         parent: page,
         index: 0,
-        kind: NodeKind::Group,
+        kind,
         transform: None,
         name: Some(GROUP_NAME.into()),
     }];
+    if frame.is_some() {
+        ops.push(Operation::SetClip {
+            id: group,
+            clip: false,
+        });
+    }
     let nested = traced.layers.len() > 1;
     for (k, layer) in traced.layers.iter().enumerate() {
         let host = if nested {
@@ -1272,20 +1317,28 @@ mod tests {
         });
         let s = Settings::default();
         let traced = bw(&px, 80, 60, &s);
-        // Replacing the picture, the group takes its slot: the sibling sits past
-        // it with the gap between, never under it.
-        // flip: `place` pinning the group without `keep` → fails at "past the trace".
+        // Replacing the picture, the trace takes its slot at the picture's size:
+        // the sibling stays where it was and the paths where the picture drew
+        // them.
+        // flip: `place` pinning the group without `keep` → fails at "the
+        // sibling keeps its place"; `place` replacing with a group, not a frame
+        // → fails at "the paths stay".
         {
             let (tx, group) = place(&doc, &res, &mut ids, pic, &traced, shown, 1.0, false).unwrap();
             let mut doc = doc.clone();
             doc.apply(&tx).unwrap();
             let res = Resolved::rebuild(&doc);
-            let g = res.world_bounds(group).unwrap();
-            let o = res.world_bounds(other).unwrap();
+            let path = crate::build::subtree_nodes(&doc, &[group])
+                .into_iter()
+                .find(|id| matches!(doc.get(*id).unwrap().kind(), NodeKind::Path { .. }))
+                .unwrap();
+            let p = res.world_bounds(path).unwrap();
             assert!(
-                (o.x0 - (g.x1 + 10.0)).abs() < 1e-6,
-                "past the trace: {o:?} after {g:?}"
+                (p.x0 - (shown.x0 + 20.0)).abs() < 1.0 && (p.x1 - (shown.x0 + 60.0)).abs() < 1.0,
+                "the paths stay: {p:?} in {shown:?}"
             );
+            let o = res.world_bounds(other).unwrap();
+            assert_eq!(o, before, "the sibling keeps its place");
         }
         let (tx, group) = place(&doc, &res, &mut ids, pic, &traced, shown, 1.0, true).unwrap();
         doc.apply(&tx).unwrap();
