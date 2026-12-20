@@ -91,19 +91,20 @@ const MAX_DASHES: f64 = 4096.0;
 /// edge. The final mark is clipped to the band rather than overhanging it. Past
 /// [`MAX_DASHES`] marks the band is drawn solid: a thickness from a file or an
 /// agent may be any positive size, a mark that small reads as a tint anyway, and
-/// one rectangle a mark would otherwise allocate without bound.
+/// one rectangle a mark would otherwise allocate without bound. The marks are
+/// counted, not stepped: far from the origin a period below `x`'s precision would
+/// never move it.
 fn dash_spans(band: Rect, on: f64, off: f64) -> Vec<(f64, f64)> {
     let period = on + off;
-    if period <= 0.0 || band.width() / period > MAX_DASHES {
+    let marks = (band.width() / period).ceil();
+    if !(period > 0.0 && marks <= MAX_DASHES) {
         return vec![(band.x0, band.x1)];
     }
-    let mut spans = Vec::new();
-    let mut x = band.x0;
-    while x < band.x1 {
-        spans.push((x, (x + on).min(band.x1)));
-        x += period;
-    }
-    spans
+    (0..marks as usize)
+        .map(|i| band.x0 + i as f64 * period)
+        .take_while(|&x| x < band.x1)
+        .map(|x| (x, (x + on).min(band.x1)))
+        .collect()
 }
 
 /// The most samples a wavy ribbon takes along one run: some 49,000 thicknesses
@@ -167,6 +168,19 @@ mod tests {
         assert_eq!(dash_spans(band, 0.01, 0.01), [(0.0, 1000.0)], "solid");
         let ordinary = Rect::new(0.0, 0.0, 100.0, 2.0);
         assert_eq!(dash_spans(ordinary, 2.0, 2.0).len(), 25, "control: dotted");
+    }
+
+    /// A dotted band far from the origin, where a period is below `x`'s precision,
+    /// still ends with a bounded mark count.
+    /// flip: `dash_spans` stepping `x += period` again → never returns (the test hangs).
+    #[test]
+    fn a_dotted_band_far_from_the_origin_ends() {
+        let spans = dash_spans(Rect::new(1e17, 0.0, 1e17 + 96.0, 1.0), 1.0, 1.0);
+        assert!(
+            !spans.is_empty() && spans.len() <= MAX_DASHES as usize,
+            "{}",
+            spans.len()
+        );
     }
 
     /// A band 100 long and 2 thick, middle at y 11: dash period 10, wavelength 12.
