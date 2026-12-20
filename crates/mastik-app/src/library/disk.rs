@@ -41,17 +41,23 @@ impl Watch {
 }
 
 /// The library's own rewrites of a closed or parked document's file (a rename, a
-/// move, a kit mark: `store::rewrite`), as the digest read and the digest written.
-/// A stamp follows them, so a tab holding the file does not take the library's
-/// write for someone else's. Keyed by digest, not path, since a rename then moves
-/// the file.
-static REWRITES: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+/// move, a kit mark: `store::rewrite`), as the digest read and every digest it was
+/// written into. A stamp follows them, so a tab holding the file does not take the
+/// library's write for someone else's. Keyed by digest, not path, since a rename
+/// then moves the file; every successor is kept, since two files with the same
+/// bytes may each be rewritten another way.
+static REWRITES: Mutex<Option<HashMap<String, Vec<String>>>> = Mutex::new(None);
 
 /// Record that this process rewrote the bytes digested `from` into `to`.
 pub fn rewrote(from: &str, to: &str) {
     let mut map = REWRITES.lock().unwrap_or_else(|e| e.into_inner());
-    map.get_or_insert_with(HashMap::new)
-        .insert(from.to_owned(), to.to_owned());
+    let next = map
+        .get_or_insert_with(HashMap::new)
+        .entry(from.to_owned())
+        .or_default();
+    if !next.iter().any(|n| n == to) {
+        next.push(to.to_owned());
+    }
 }
 
 /// Whether this process's own rewrites lead from `from` to `to`.
@@ -60,13 +66,17 @@ fn rewritten(from: &str, to: &str) -> bool {
     let Some(map) = map.as_ref() else {
         return false;
     };
-    let mut at = from;
-    // Bounded by the map: a rewrite and its undo make a cycle.
-    for _ in 0..map.len() {
-        match map.get(at) {
-            Some(next) if next == to => return true,
-            Some(next) => at = next,
-            None => return false,
+    // Every path out of `from`, each digest once: a rewrite and its undo make a cycle.
+    let mut seen = std::collections::HashSet::from([from]);
+    let mut todo = vec![from];
+    while let Some(at) = todo.pop() {
+        for next in map.get(at).into_iter().flatten() {
+            if next == to {
+                return true;
+            }
+            if seen.insert(next.as_str()) {
+                todo.push(next.as_str());
+            }
         }
     }
     false
@@ -215,6 +225,34 @@ mod tests {
         rewrote(&digest(theirs), &digest(b"disk-e"));
         std::fs::write(&path, b"disk-e").unwrap();
         assert!(stamp.check(&path), "a rewrite of their change still asks");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Two files with the same bytes, each rewritten another way, are both
+    /// followed: one's rewrite does not hide the other's.
+    ///
+    /// flip: `rewrote` keeping one successor per digest (the later replacing
+    /// the earlier) → fails at "the first rewrite still followed".
+    #[test]
+    fn two_rewrites_of_the_same_bytes_are_both_followed() {
+        use super::super::history::digest;
+        let dir = dir("forked");
+        let (one, two) = (dir.join("one.mastik"), dir.join("two.mastik"));
+        let same = &b"disk-same, forked"[..];
+        std::fs::write(&one, same).unwrap();
+        std::fs::write(&two, same).unwrap();
+        let mut stamps = [
+            Stamp::of(&one, digest(same)).unwrap(),
+            Stamp::of(&two, digest(same)).unwrap(),
+        ];
+        let (marked, renamed) = (&b"disk-same, marked"[..], &b"disk-same, renamed"[..]);
+        rewrote(&digest(same), &digest(marked));
+        std::fs::write(&one, marked).unwrap();
+        rewrote(&digest(same), &digest(renamed));
+        std::fs::write(&two, renamed).unwrap();
+        let [first, second] = &mut stamps;
+        assert!(!first.check(&one), "the first rewrite still followed");
+        assert!(!second.check(&two), "the second followed");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
