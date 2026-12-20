@@ -2180,10 +2180,12 @@ mod tests {
     }
 
     /// An instance's own reaction to a frame since deleted is said on the
-    /// instance; an instance whose reactions are all its main's is not.
+    /// instance; an instance whose reactions are all its main's is not, the
+    /// main's being said once, on the main.
     ///
-    /// flip: `dangling_targets` passing over every copy → fails at "the
-    /// instance's own".
+    /// flip: `dangling_targets` passing over every copy → fails at "the main's
+    /// and the instance's own"; `gone_targets` treating every copy reaction as
+    /// its own → fails there too, the plain copy named.
     #[test]
     fn an_instances_own_dangling_reaction_is_said() {
         let mut ids = IdSource::new(0xda8);
@@ -2212,6 +2214,9 @@ mod tests {
             .filter_map(|(s, m)| Some((s["as"].as_str()?.to_owned(), m.first()?.clone())))
             .collect();
         let tail = vec![
+            json!({ "verb": "set_reactions", "args": { "nodes": [l["button"]],
+                "reactions": [{ "trigger": "click", "actions": [
+                    { "navigate": { "to": l["screen"] } }] }] } }),
             json!({ "verb": "set_reactions", "args": { "nodes": [l["wired"]],
                 "reactions": [{ "trigger": "click", "actions": [
                     { "navigate": { "to": l["screen"] } }] }] } }),
@@ -2225,19 +2230,27 @@ mod tests {
         )
         .expect("wired and deleted");
         let wired = NodeId::from_wire(&l["wired"]).unwrap();
+        let main = NodeId::from_wire(&l["button"]).unwrap();
         assert!(doc.get(wired).unwrap().link().is_some(), "an instance");
+        let plain = NodeId::from_wire(&l["plain"]).unwrap();
+        assert!(
+            !doc.get(plain).unwrap().reactions().is_empty(),
+            "the plain copy holds its main's reaction"
+        );
         let res = Resolved::rebuild(&doc);
         let scope = Scope::new(&doc, &res, &[page]);
         let found: Vec<Finding> = review(&scope, Options::default())
             .into_iter()
             .filter(|f| f.code == "dangling_target")
             .collect();
-        assert_eq!(
-            found.iter().map(|f| f.ids.clone()).collect::<Vec<_>>(),
-            vec![vec![wired]],
-            "the instance's own: {found:?}"
-        );
-        assert_eq!(health(&scope, 4.0).dangling.ids, vec![wired]);
+        let mut named: Vec<NodeId> = found.iter().flat_map(|f| f.ids.clone()).collect();
+        named.sort();
+        let mut want = vec![main, wired];
+        want.sort();
+        assert_eq!(named, want, "the main's and the instance's own: {found:?}");
+        let mut dangling = health(&scope, 4.0).dangling.ids;
+        dangling.sort();
+        assert_eq!(dangling, want);
     }
 
     /// A copy whose raw fill or off-scale gap is its main's is not named, as
