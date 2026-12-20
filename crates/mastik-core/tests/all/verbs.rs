@@ -948,12 +948,30 @@ fn style_text_sets_runs_over_a_range_and_defaults_over_all() {
 
 /// A range style on a text whose content is bound counts the characters it
 /// draws, and the edit detaches the content to that string carrying the run,
-/// as the editor's styling does.
+/// as the editor's styling does; `set_text_style`'s `spans` too.
 ///
 /// flip: `text_of` reading the stored literal → refused, "the text has 0
-/// characters".
+/// characters"; `set_text_style` putting the runs in its `SetTextStyle` → fails
+/// at "detached to what it drew" for that door.
 #[test]
 fn style_text_counts_a_bound_texts_drawn_characters() {
+    use mastik_core::CharAttr;
+    let bold = serde_json::to_value(vec![CharAttr::Weight(700)]).unwrap();
+    let run = json!([{ "start": 1, "end": 3, "attr": { "Weight": 700 } }]);
+    for (verb, args) in [
+        ("style_text", json!({ "attrs": bold, "start": 1, "end": 3 })),
+        (
+            "set_text_style",
+            json!({ "style": { "italic": true }, "spans": run }),
+        ),
+    ] {
+        styles_a_bound_texts_run(verb, args);
+    }
+}
+
+/// `verb` with `args` (and the text named) on a text bound to "Hello", committed
+/// as the app commits, styles `el` bold and detaches the content to "Hello".
+fn styles_a_bound_texts_run(verb: &str, mut args: Value) {
     use mastik_core::CharAttr;
     let (mut doc, mut ids, _) = blank();
     let hello = serde_json::to_value(mastik_core::Cell::String("Hello".into())).unwrap();
@@ -970,7 +988,6 @@ fn style_text_counts_a_bound_texts_drawn_characters() {
         on_path_offset: 0.0,
     })
     .unwrap();
-    let bold = serde_json::to_value(vec![CharAttr::Weight(700)]).unwrap();
     let script = json!([
         { "verb": "add_variable", "args": { "kind": "string", "name": "greeting", "value": hello }, "as": "v" },
         { "verb": "create_node", "args": { "parent": "@page", "kind": kind }, "as": "t" },
@@ -979,6 +996,13 @@ fn style_text_counts_a_bound_texts_drawn_characters() {
     let made = verbs::run_script(&mut doc, &mut ids, Lent::default(), &script)
         .unwrap_or_else(|e| panic!("{e}"));
     let t = NodeId::from_wire(&made[1][0]).unwrap();
+    args["node"] = json!(t.to_wire());
+    args["nodes"] = json!([t.to_wire()]);
+    if verb == "style_text" {
+        args.as_object_mut().unwrap().remove("nodes");
+    } else {
+        args.as_object_mut().unwrap().remove("node");
+    }
     let res = Resolved::rebuild(&doc);
     let Done { tx, .. } = verbs::call(
         &mut Ctx {
@@ -988,10 +1012,10 @@ fn style_text_counts_a_bound_texts_drawn_characters() {
             images: None,
             contrast: None,
         },
-        "style_text",
-        &json!({ "node": t.to_wire(), "attrs": bold, "start": 1, "end": 3 }),
+        verb,
+        &args,
     )
-    .unwrap_or_else(|e| panic!("style_text: {e}"));
+    .unwrap_or_else(|e| panic!("{verb}: {e}"));
     // Committed as the app commits: its settle detaches what a range writes.
     let tx = mastik_core::build::settle_edit(&doc, &res, &mut ids, tx).tx;
     doc.apply(&tx).expect("the style lands");
@@ -1005,11 +1029,11 @@ fn style_text_counts_a_bound_texts_drawn_characters() {
     else {
         panic!("a text");
     };
-    assert_eq!(content, "Hello", "detached to what it drew");
+    assert_eq!(content, "Hello", "{verb}: detached to what it drew");
     assert_eq!(
         spans.values_in(style, mastik_core::CharAttrKind::Weight, 1..3),
         [CharAttr::Weight(700)],
-        "the run covers `el`"
+        "{verb}: the run covers `el`"
     );
 }
 

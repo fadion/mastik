@@ -33,16 +33,19 @@ fn text_of<'d>(
 /// and a range written against the drawn string is what the commit's settle
 /// detaches it to (`build::keep_text_bindings`), as the editor's styling does.
 fn drawn_content<'d>(doc: &'d Document, id: NodeId, stored: &'d str) -> std::borrow::Cow<'d, str> {
-    let bound = doc
-        .get(id)
-        .is_some_and(|n| n.text_vars()[crate::variable::TEXT_CONTENT].is_some());
-    if !bound {
+    if !content_bound(doc, id) {
         return std::borrow::Cow::Borrowed(stored);
     }
     match doc.resolved_kind(id).as_deref() {
         Some(NodeKind::Text { content, .. }) => std::borrow::Cow::Owned(content.clone()),
         _ => std::borrow::Cow::Borrowed(stored),
     }
+}
+
+/// Whether text layer `id`'s content is bound to a variable.
+fn content_bound(doc: &Document, id: NodeId) -> bool {
+    doc.get(id)
+        .is_some_and(|n| n.text_vars()[crate::variable::TEXT_CONTENT].is_some())
 }
 
 /// The byte range of `content` the `start` and `end` arguments name in characters,
@@ -175,7 +178,20 @@ pub(super) fn set_text_style(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ve
             }
             None => None,
         };
-        ops.push(Operation::SetTextStyle { id, style, spans });
+        // Runs on a bound content go as their own `SetTextSpans`, which the
+        // commit's settle detaches to the drawn string; inside the style's op they
+        // would be clamped to the empty literal.
+        match spans {
+            Some(spans) if content_bound(ctx.doc, id) => {
+                ops.push(Operation::SetTextStyle {
+                    id,
+                    style,
+                    spans: None,
+                });
+                ops.push(Operation::SetTextSpans { id, spans });
+            }
+            spans => ops.push(Operation::SetTextStyle { id, style, spans }),
+        }
     }
     Ok(Done::ops(ops))
 }
