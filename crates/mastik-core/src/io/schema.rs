@@ -688,6 +688,12 @@ impl NodeDto {
             // Repaired as a layer's mesh is, or a regeneration writing these onto
             // the parts would be refused.
             c.brushes_mut().for_each(|b| b.repair_mesh());
+            // A count no regeneration could reach is a forged one: from it
+            // every new part would mint one saturated id, which the apply
+            // refuses. It starts again past the parts the chart holds.
+            if c.minted > u64::MAX / 2 {
+                c.minted = c.parts.iter().map(|(_, n)| n.seq).max().unwrap_or(0);
+            }
             c.validate()
                 .map_err(|e| IoError::Integrity(format!("node {id:?}: {e}")))?;
         }
@@ -718,8 +724,9 @@ impl NodeDto {
             .iter_mut()
             .for_each(|s| s.value.clamp_lengths());
         // A mesh is repaired, not refused: the renderer indexes its points by
-        // its counts, so a short one would panic on every open. A gradient the
-        // door refuses (no stop, a radius below 0) is repaired as it was drawn.
+        // its counts, so a short one would panic on every open. A gradient with
+        // no stop or a radius below 0, which the operations accept and the
+        // backends draw clear or held at 0, is repaired as it was drawn.
         paint.fills.iter_mut().for_each(|f| {
             f.value.brush.repair_mesh();
             f.value.brush.repair_gradient();

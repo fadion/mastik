@@ -601,6 +601,45 @@ fn settle_makes_the_parts_once() {
     assert!(mastik_core::chart::stale(&again, &mastik_core::Resolved::rebuild(&again)).is_empty());
 }
 
+/// A file whose chart claims to have minted every id opens, and a data edit
+/// that adds parts still regenerates them: the count starts again past the
+/// parts the chart holds.
+/// flip: the loader keeping a forged `minted` → the regeneration is refused,
+/// "a chart's regeneration was refused".
+#[test]
+fn a_forged_part_count_still_regenerates() {
+    let (mut doc, chart) = unsettled(480.0, 280.0);
+    let mut res = mastik_core::Resolved::rebuild(&doc);
+    mastik_core::chart::settle_all(&mut doc, &mut res);
+    let mut v: serde_json::Value = serde_json::from_slice(&io::save(&doc).unwrap()).unwrap();
+    for n in v["nodes"].as_array_mut().unwrap() {
+        if n.get("chart").is_some() {
+            n["chart"]["minted"] = u64::MAX.into();
+        }
+    }
+    let mut doc = io::load(&serde_json::to_vec(&v).unwrap()).expect("opens");
+    let mut c = doc.get(chart).unwrap().chart().unwrap().clone();
+    let bars = |doc: &Document| {
+        let c = doc.get(chart).unwrap().chart().unwrap();
+        c.parts
+            .iter()
+            .filter(|(k, _)| k.role == PartRole::Bar)
+            .count()
+    };
+    let before = bars(&doc);
+    let mut row = c.table.rows[0].clone();
+    row[0] = "Apr".into();
+    c.table.rows.push(row);
+    doc.apply(&Transaction(vec![Operation::SetChart {
+        id: chart,
+        chart: Some(Box::new(c)),
+    }]))
+    .unwrap();
+    let mut res = mastik_core::Resolved::rebuild(&doc);
+    mastik_core::chart::settle_all(&mut doc, &mut res);
+    assert!(bars(&doc) > before, "the new row's bars are drawn");
+}
+
 /// A transparent chart reads the nearest painted frame above it, else the page;
 /// its own fill wins and passes as it is; a new chart starts unpainted inside a
 /// painted frame and on white elsewhere.
