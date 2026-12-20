@@ -242,14 +242,13 @@ pub(crate) fn detaches_in(
     for op in &tx.0 {
         match op {
             O::RemoveVariable { id } => removed.push(*id),
-            O::SetVariable { var } => {
+            O::SetVariable { var }
                 if doc
                     .variables()
                     .get(var.id)
-                    .is_some_and(|v| v.scope != var.scope)
-                {
-                    scoped.push((var.id, var.scope));
-                }
+                    .is_some_and(|v| v.scope != var.scope) =>
+            {
+                scoped.push((var.id, var.scope));
             }
             _ => {}
         }
