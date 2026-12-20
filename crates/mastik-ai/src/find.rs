@@ -656,7 +656,15 @@ mod tests {
     /// flip: drop `search_path`'s `is_relative()` term → fails at "never searched".
     #[test]
     fn a_relative_path_entry_is_never_searched() {
-        let dir = std::env::temp_dir().join(format!("mastik-ai-relpath-{}", std::process::id()));
+        // The temp folder may sit on another drive than the working folder (as on
+        // a Windows runner), and then no relative path reaches it.
+        let cwd = std::env::current_dir().unwrap();
+        let temp = std::env::temp_dir();
+        let base = match pathdiff_relative(&temp, &cwd).is_relative() {
+            true => temp,
+            false => cwd.clone(),
+        };
+        let dir = base.join(format!("mastik-ai-relpath-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join(if cfg!(windows) { "codex.exe" } else { "codex" });
@@ -666,9 +674,11 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        let exts = vec![".EXE".to_string()];
+        let exts = match cfg!(windows) {
+            true => vec![".EXE".to_string()],
+            false => Vec::new(),
+        };
         // The folder as the working folder sees it: relative to the current one.
-        let cwd = std::env::current_dir().unwrap();
         let relative = pathdiff_relative(&dir, &cwd);
         assert!(relative.is_relative(), "fixture: {relative:?}");
         let (hit, searched) = search_path(relative.as_os_str(), &exts, "codex");
