@@ -664,6 +664,90 @@ fn a_text_propertys_style_binding_is_pushed_with_its_literal() {
     );
 }
 
+/// A text-property layer whose copy binds both its content and its size
+/// counts one property and a field: *Push fields* binds the main's size alone,
+/// *Push properties* its content alone.
+/// flip: `split_text_vars` not splitting → fails at "fields: not the content".
+#[test]
+fn a_content_and_a_style_binding_push_apart() {
+    use mastik_core::variable::{TEXT_CONTENT, TEXT_SIZE};
+    let fixture_bound = || {
+        let mut f = fixture();
+        let (item, mode) = (f.ids.mint_item(), f.ids.mint_mode());
+        let (size, cta) = (f.ids.mint_var(), f.ids.mint_var());
+        let var = |id, name: &str, kind, cell| Operation::AddVariable {
+            var: mastik_core::Variable {
+                id,
+                name: name.into(),
+                kind,
+                cells: [(mode, cell)].into(),
+                scope: None,
+                origin: None,
+                forked: None,
+                description: String::new(),
+            },
+        };
+        let mut tx = Transaction(vec![
+            Operation::SetProperties {
+                id: f.m,
+                props: vec![Keyed::new(
+                    item,
+                    Property {
+                        name: "Title".into(),
+                        kind: PropKind::Text,
+                        bound: vec![f.t],
+                        filter: String::new(),
+                        preferred: Vec::new(),
+                    },
+                )],
+            },
+            Operation::AddMode {
+                collection: mastik_core::variable::CollectionId::FIRST,
+                mode: mastik_core::Mode {
+                    id: mode,
+                    name: "Light".into(),
+                },
+                index: 0,
+                cells: vec![],
+            },
+            var(
+                size,
+                "size",
+                mastik_core::VarKind::Number,
+                mastik_core::Cell::Number(32.0),
+            ),
+            var(
+                cta,
+                "cta",
+                mastik_core::VarKind::String,
+                mastik_core::Cell::String("Go".into()),
+            ),
+        ]);
+        mastik_core::propagate::owed(&f.doc, &mut tx, &mut f.ids);
+        f.doc.apply(&tx).unwrap();
+        let mut own = [None; 7];
+        own[TEXT_SIZE] = Some(size);
+        own[TEXT_CONTENT] = Some(cta);
+        let ops = mastik_core::build::bind_text_ops(&f.doc, f.it, own);
+        f.edit(ops);
+        (f, size, cta)
+    };
+    let (mut f, size, cta) = fixture_bound();
+    let p = push::pushable(&f.doc, f.i);
+    assert_eq!(p.properties, 1, "one property: {p:?}");
+    assert!(p.fields >= 1, "a field: {p:?}");
+    f.push(Kind::Fields);
+    let main = f.doc.get(f.t).unwrap().text_vars();
+    assert_eq!(main[TEXT_SIZE], Some(size), "fields: the size");
+    assert_eq!(main[TEXT_CONTENT], None, "fields: not the content");
+
+    let (mut f, _, _) = fixture_bound();
+    f.push(Kind::Properties);
+    let main = f.doc.get(f.t).unwrap().text_vars();
+    assert_eq!(main[TEXT_CONTENT], Some(cta), "properties: the content");
+    assert_eq!(main[TEXT_SIZE], None, "properties: not the size");
+}
+
 /// *Push all* leaves the instance equal to its main but for what it removed:
 /// a field, a local layer and an order pushed in one transaction.
 #[test]

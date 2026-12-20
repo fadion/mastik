@@ -179,7 +179,7 @@ fn target_of(doc: &Document, c: NodeId, op: &Operation) -> Option<NodeId> {
 /// value) belongs to where one drives it, else `None`. A text's bindings are the
 /// Text property's only where the copy differs in its content's slot alone: the
 /// other slots bind the style's literals, which are fields, and are pushed with
-/// them.
+/// them ([`split_text_vars`] splits a copy that differs in both).
 fn property_of(
     doc: &Document,
     op: &Operation,
@@ -321,12 +321,46 @@ fn overridden(doc: &Document, root: NodeId) -> Vec<(NodeId, reset::Override, Opt
         .into_iter()
         .flat_map(|c| {
             let bound = &bound;
-            reset::overrides(doc, c).into_iter().map(move |o| {
-                let prop = property_of(doc, &o.reset, c, bound);
-                (c, o, prop)
-            })
+            reset::overrides(doc, c)
+                .into_iter()
+                .flat_map(move |o| split_text_vars(doc, c, o, bound))
+                .map(move |(o, prop)| (c, o, prop))
         })
         .collect()
+}
+
+/// Override `o` of copy `c` with the property that drives it, as [`property_of`]
+/// reads it, except that a text property's layer binding its content and a
+/// style slot both is split: the content's slot is the property's, the other
+/// slots are fields, each half resetting only its own slots.
+fn split_text_vars(
+    doc: &Document,
+    c: NodeId,
+    o: reset::Override,
+    bound: &FxHashSet<(NodeId, PropKind)>,
+) -> Vec<(reset::Override, Option<PropKind>)> {
+    use crate::variable::TEXT_CONTENT;
+    if let Operation::SetTextVars { id, vars } = &o.reset
+        && bound.contains(&(c, PropKind::Text))
+        && let Some(mine) = doc.get(c).map(|n| n.text_vars())
+        && mine[TEXT_CONTENT] != vars[TEXT_CONTENT]
+        && (0..mine.len()).any(|k| k != TEXT_CONTENT && mine[k] != vars[k])
+    {
+        let mut content = mine;
+        content[TEXT_CONTENT] = vars[TEXT_CONTENT];
+        let mut style = *vars;
+        style[TEXT_CONTENT] = mine[TEXT_CONTENT];
+        let half = |vars, units| reset::Override {
+            reset: Operation::SetTextVars { id: *id, vars },
+            units,
+        };
+        return vec![
+            (half(content, 1), Some(PropKind::Text)),
+            (half(style, o.units.saturating_sub(1).max(1)), None),
+        ];
+    }
+    let prop = property_of(doc, &o.reset, c, bound);
+    vec![(o, prop)]
 }
 
 /// Whether the override can be pushed at all: its target lies in `home`.
