@@ -1004,8 +1004,8 @@ fn deleting_a_mains_layer_reaches_the_rows() {
 /// bound to it, passes the commit door's copy check, and the rows follow the
 /// template's detached field.
 ///
-/// flip: `detach_ops` without its `copy_owner` test → fails at "the narrowing
-/// passes the door".
+/// flip: `copy_touched` without its `detaches_in` exemption → fails at "the
+/// narrowing passes the door".
 #[test]
 fn deleting_a_variable_the_rows_read_reaches_the_rows() {
     use mastik_core::peniko::Color;
@@ -1067,6 +1067,92 @@ fn deleting_a_variable_the_rows_read_reaches_the_rows() {
     );
     commit(&mut history, &mut doc, &mut ids, delete);
     assert!(doc.variables().get(var).is_none(), "the variable is gone");
+    assert!(
+        mastik_core::variable::users(&doc, var).is_empty(),
+        "no row reads it"
+    );
+}
+
+/// A variable bound on the template's own layer, an override every row
+/// carries, deletes and narrows past the door and the whole-document check.
+/// flip: `detach_ops` leaving the copies out → fails at "the narrowing commits".
+#[test]
+fn deleting_a_variable_bound_on_the_template_reaches_the_rows() {
+    use mastik_core::peniko::Color;
+    let (mut doc, mut ids, _, _, l) = three_rows();
+    let template = list::template(&doc, l).unwrap();
+    let badge = doc.get(template).unwrap().children()[1];
+    let red = serde_json::to_value(mastik_core::Cell::Color(Color::from_rgb8(200, 0, 0))).unwrap();
+    let fill = serde_json::to_value(vec![mastik_core::Fill {
+        brush: mastik_core::Brush::Solid(Color::from_rgb8(1, 1, 1)).into(),
+        visible: true,
+    }])
+    .unwrap();
+    run(
+        &mut doc,
+        &mut ids,
+        "add_variable",
+        json!({ "kind": "color", "name": "brand", "value": red }),
+    );
+    let var = doc.variables().by_name("brand").unwrap().id;
+    run(
+        &mut doc,
+        &mut ids,
+        "set_fills",
+        json!({ "nodes": [badge.to_wire()], "fills": fill }),
+    );
+    run(
+        &mut doc,
+        &mut ids,
+        "bind_variable",
+        json!({ "nodes": [badge.to_wire()], "field": { "fill": 0 }, "variable": var.0.to_wire() }),
+    );
+    let mut history = History::default();
+    regenerate_again(&mut history, &mut doc, &mut ids, l);
+    let readers = mastik_core::variable::users(&doc, var);
+    assert!(
+        readers.iter().any(|r| list::copy_owner(&doc, *r).is_some()),
+        "fixture: a row reads it"
+    );
+    assert!(
+        mastik_core::component::main_of(&doc, template)
+            .and_then(|m| doc.get(m))
+            .is_some_and(|m| {
+                let mb = m.children()[1];
+                !mastik_core::variable::users(&doc, var).contains(&mb)
+            }),
+        "fixture: the main's badge is not bound"
+    );
+
+    let narrow = Transaction(mastik_core::variable::scope_ops(
+        &doc,
+        var,
+        Some(mastik_core::variable::Scope::of([
+            mastik_core::variable::Field::Stroke,
+        ])),
+    ));
+    assert_eq!(
+        list::copy_touched(&doc, &narrow),
+        None,
+        "the narrowing passes the door"
+    );
+    let mut narrowed = doc.clone();
+    let mut tx = narrow;
+    mastik_core::propagate::owed(&narrowed, &mut tx, &mut ids);
+    narrowed.apply(&tx).expect("the narrowing commits");
+
+    let delete = Transaction(mastik_core::variable::remove_ops(&doc, &[var]));
+    assert_eq!(
+        list::copy_touched(&doc, &delete),
+        None,
+        "the delete passes the door"
+    );
+    let mut tx = delete;
+    mastik_core::propagate::owed(&doc, &mut tx, &mut ids);
+    let lists = list::follow_ops(&tx);
+    let mut dirty = history.commit(&mut doc, tx).expect("the delete commits");
+    list::regenerate_in_history(&mut history, &mut doc, &mut ids, &lists, &mut dirty)
+        .expect("regenerates");
     assert!(
         mastik_core::variable::users(&doc, var).is_empty(),
         "no row reads it"

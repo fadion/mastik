@@ -227,11 +227,54 @@ fn style_bindings(value: &crate::style::StyleValue) -> Vec<(Field, VarId)> {
     }
 }
 
+/// Whether `op` is a detach [`remove_and_scope_ops`] writes on a layer for a
+/// variable `tx` removes or narrows (a `SetVariable` with another scope):
+/// what the commit door lets through on a list's copy, since the whole-document
+/// check refuses a binding that outlives its variable, even on a copy the
+/// regeneration then remakes. `None` when `tx` removes and narrows nothing.
+pub(crate) fn detaches_in(
+    doc: &crate::Document,
+    tx: &crate::Transaction,
+) -> Option<impl Fn(&crate::Operation) -> bool> {
+    use crate::Operation as O;
+    let mut removed = Vec::new();
+    let mut scoped = Vec::new();
+    for op in &tx.0 {
+        match op {
+            O::RemoveVariable { id } => removed.push(*id),
+            O::SetVariable { var } => {
+                if doc
+                    .variables()
+                    .get(var.id)
+                    .is_some_and(|v| v.scope != var.scope)
+                {
+                    scoped.push((var.id, var.scope));
+                }
+            }
+            _ => {}
+        }
+    }
+    if removed.is_empty() && scoped.is_empty() {
+        return None;
+    }
+    Some(move |op: &crate::Operation| {
+        let gone = |v: VarId, f: Field| {
+            removed.contains(&v)
+                || scoped
+                    .iter()
+                    .any(|(s, scope)| *s == v && scope_drops(*scope, f))
+        };
+        op.overwrites()
+            .is_some_and(|id| detach_nodes_ops(doc, &[id], &gone).contains(op))
+    })
+}
+
 /// The operations detaching every field bound to a variable `gone` answers for
 /// in that field's family, each to the value it drew — the first half of
 /// [`remove_and_scope_ops`]. A style reading one detaches it too, a style's
-/// family being its slot's. A list's copies are left to its regeneration,
-/// which the template's detach starts; the commit door refuses an edit in one.
+/// family being its slot's. A list's copies detach too: the commit door lets
+/// those through ([`detaches_in`]), and the regeneration the template's detach
+/// starts remakes them the same.
 fn detach_ops(doc: &crate::Document, gone: &dyn Fn(VarId, Field) -> bool) -> Vec<crate::Operation> {
     use crate::Operation as O;
     let t = doc.variables();
@@ -240,7 +283,6 @@ fn detach_ops(doc: &crate::Document, gone: &dyn Fn(VarId, Field) -> bool) -> Vec
         .values()
         .filter(|n| {
             !chart_part(doc, n.id)
-                && crate::list::copy_owner(doc, n.id).is_none()
                 && Field::ALL
                     .into_iter()
                     .any(|f| bound_in(n, f).any(|v| gone(v, f)))

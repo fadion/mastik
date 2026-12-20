@@ -885,8 +885,9 @@ pub const COPY_WORDS: &str =
 /// copy: its subjects, and the parents its creates, inserts and moves name.
 /// The regeneration's own transactions never meet this: they are applied
 /// past the commit door. A copy unbound from a style the same transaction
-/// removes is not counted: a style delete must unbind every user, and the
-/// template's unbind regenerates the rows to the same.
+/// removes, or detached from a variable it removes or narrows, is not
+/// counted: such an edit must unbind every user, and the template's unbind
+/// regenerates the rows to the same.
 pub fn copy_touched(doc: &Document, tx: &Transaction) -> Option<NodeId> {
     let removed: FxHashSet<crate::style::StyleId> =
         tx.0.iter()
@@ -910,13 +911,21 @@ pub fn copy_touched(doc: &Document, tx: &Transaction) -> Option<NodeId> {
             .and_then(|n| n.styles.get(slot))
             .is_some_and(|s| removed.contains(&s))
     };
+    let detaches = crate::variable::detaches_in(doc, tx);
+    let detaches_gone = |op: &Operation| {
+        detaches.as_ref().is_some_and(|d| {
+            op.overwrites()
+                .is_some_and(|id| copy_owner(doc, id).is_some())
+                && d(op)
+        })
+    };
     let kept;
-    let tx = if removed.is_empty() {
+    let tx = if removed.is_empty() && detaches.is_none() {
         tx
     } else {
         kept = Transaction(
             tx.0.iter()
-                .filter(|op| !unbinds_removed(op))
+                .filter(|op| !unbinds_removed(op) && !detaches_gone(op))
                 .cloned()
                 .collect(),
         );
