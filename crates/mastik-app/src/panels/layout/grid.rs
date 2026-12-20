@@ -1008,7 +1008,9 @@ impl MastikApp {
         let Some(Display::Grid(g)) = self.session.doc.get(id).and_then(|n| n.display()) else {
             return false;
         };
-        let Some(laid) = mastik_core::build::laid_grid(&self.session.doc, id) else {
+        // As committed, at the share a stretched group draws it at, as the canvas.
+        let doc = &self.session.doc;
+        let Some(laid) = mastik_core::build::drop_grid(doc, &self.session.resolved, id) else {
             return true;
         };
         let (list, axis) = match rows {
