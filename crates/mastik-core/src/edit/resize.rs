@@ -1103,8 +1103,13 @@ fn scale_scalars(
                 stroke.width *= s;
                 // The offset reduced to its phase first, which draws the same,
                 // so a large finite one cannot overflow to `inf`, which never
-                // reopens.
-                let period: f64 = stroke.dashes.iter().sum();
+                // reopens. An odd-length list is drawn doubled, so its period is
+                // twice its sum.
+                let sum: f64 = stroke.dashes.iter().sum();
+                let period = match stroke.dashes.len() % 2 {
+                    1 => sum * 2.0,
+                    _ => sum,
+                };
                 if period > 0.0 && period.is_finite() {
                     stroke.dash_offset = stroke.dash_offset.rem_euclid(period);
                 }
