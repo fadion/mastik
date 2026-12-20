@@ -1154,7 +1154,7 @@ impl MastikApp {
                     // Not in `recovery_tick`: there is no next frame.
                     self.drop_recovery();
                     self.disk_settle();
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    self.close_window(ctx);
                 }
             }
             Some(CloseChoice::Discard) if !window => {
@@ -1171,7 +1171,7 @@ impl MastikApp {
                 self.drop_recovery();
                 self.disk_settle();
                 self.session.mark_clean();
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                self.close_window(ctx);
             }
             Some(CloseChoice::Cancel) => {
                 self.modals.confirming_close = false;
@@ -1180,6 +1180,25 @@ impl MastikApp {
                 self.updater.restart_called_off();
             }
             None => {}
+        }
+    }
+
+    /// Close the window once its close question is answered, unless the OS asked
+    /// to open a file while it was up (macOS hands a Finder open to the running
+    /// app): then the close is called off and the file opened, never dropped.
+    pub(crate) fn close_window(&mut self, ctx: &egui::Context) {
+        let held = if self.os_opens {
+            crate::platform::opens::take()
+        } else {
+            Vec::new()
+        };
+        if held.is_empty() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+        self.updater.restart_called_off();
+        for path in held {
+            self.open_path(&path);
         }
     }
 
