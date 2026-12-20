@@ -1230,7 +1230,8 @@ fn binary_op(op: &str, a: Value, b: Value, at: &Range<usize>) -> Result<Value, E
             // click or cascade until the player aborts on allocation.
             if a.len() + b.len() > MAX_JOINED_BYTES {
                 return Err(wrong(format!(
-                    "this text would pass {MAX_JOINED_BYTES} characters"
+                    "this text would pass {} KB, too long to join",
+                    MAX_JOINED_BYTES / 1024
                 )));
             }
             Value::String(a + &b)
