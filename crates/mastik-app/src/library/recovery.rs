@@ -128,16 +128,20 @@ pub fn remove(root: &Path, key: &str) {
 /// Every snapshot worth offering, oldest first — so a caller answering them one
 /// at a time by `pop` sees the newest first.
 ///
-/// `entries` is the library, used to find the document a key belongs to.
+/// `entries` is the library, used to find the document a key belongs to;
+/// `partial` says the scan behind it may have missed a document
+/// (`Library::partial`).
 ///
 /// A snapshot the document already contains is dropped, which keeps a quit
 /// quiet. Two tests, neither sufficient alone: the document is **strictly newer**,
-/// or the two are **byte-identical**.
+/// or the two are **byte-identical**. After a partial scan nothing is dropped:
+/// the file found for the key may be a conflict copy standing in for an owner the
+/// scan could not read.
 ///
 /// ⚠️ The byte test covers a real hole: `Entry::modified` is whole seconds, so
 /// "save, edit, crash" inside one second ties. Dropping every tie would discard
 /// that work; offering every tie would prompt after an ordinary save-then-quit.
-pub fn pending(root: &Path, entries: &[Entry]) -> Vec<Pending> {
+pub fn pending(root: &Path, entries: &[Entry], partial: bool) -> Vec<Pending> {
     let dir = root.join(RECOVERY_DIR);
     let Ok(read) = std::fs::read_dir(&dir) else {
         return Vec::new();
@@ -156,7 +160,7 @@ pub fn pending(root: &Path, entries: &[Entry]) -> Vec<Pending> {
         // The id's owner, the file a tick keys by the bare id; any other file
         // sharing the id snapshots under a minted key.
         let target = super::state::id_owner_in(entries, &key);
-        if let Some(entry) = target {
+        if let Some(entry) = target.filter(|_| !partial) {
             // Neither sentinel may decide to delete (§15 D716): this branch removes
             // the only copy of unsaved work. An unreadable clock (`None`) settles
             // nothing and the bytes decide; the bytes count as equal only when
@@ -319,7 +323,7 @@ mod tests {
         // A snapshot for a document nobody has, which is the unfiled case.
         let orphan = write(&root, ORPHAN_KEY, &doc).unwrap();
         restamp(&orphan, stamp);
-        let waiting = pending(&root, &entries);
+        let waiting = pending(&root, &entries, false);
         assert_eq!(
             waiting.iter().map(|p| p.key.as_str()).collect::<Vec<_>>(),
             vec![ORPHAN_KEY],
@@ -336,7 +340,7 @@ mod tests {
         // second the file was — the tie the byte comparison exists for.
         let snapshot = write(&root, &id, &doc).unwrap();
         restamp(&snapshot, stamp);
-        let waiting = pending(&root, &entries);
+        let waiting = pending(&root, &entries, false);
         assert_eq!(
             waiting.iter().map(|p| p.key.as_str()).collect::<Vec<_>>(),
             vec![ORPHAN_KEY],
@@ -350,7 +354,7 @@ mod tests {
         // The same snapshot two seconds newer is offered.
         let snapshot = write(&root, &id, &doc).unwrap();
         restamp(&snapshot, stamp + std::time::Duration::from_secs(2));
-        let waiting = pending(&root, &entries);
+        let waiting = pending(&root, &entries, false);
         assert_eq!(
             waiting.iter().map(|p| p.key.as_str()).collect::<Vec<_>>(),
             vec![ORPHAN_KEY, id.as_str()],
@@ -399,7 +403,7 @@ mod tests {
             .set_modified(std::time::UNIX_EPOCH - std::time::Duration::from_secs(1))
             .unwrap();
 
-        let waiting = pending(&root, &entries);
+        let waiting = pending(&root, &entries, false);
         assert!(
             snapshot.exists(),
             "an undatable snapshot must not be deleted — this is the user's only \
@@ -497,9 +501,40 @@ mod tests {
         let entries = scan::scan(&root);
         assert_eq!(entries.len(), 2, "fixture: both files listed");
 
-        let waiting = pending(&root, &entries);
+        let waiting = pending(&root, &entries, false);
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(waiting.len(), 1, "offered");
         assert_eq!(waiting[0].target.as_deref(), Some(original.as_path()));
+    }
+
+    /// When the id's owner cannot be parsed at launch, a newer conflict copy
+    /// sharing the id does not get the snapshot deleted as already saved.
+    /// flip: `pending` ignoring `partial` → fails at "offered".
+    #[test]
+    fn a_snapshot_beside_an_unparseable_owner_is_offered() {
+        let root = temp_root("owner-cut");
+        let mut doc = blank();
+        let original = store::file_document(&root, None, "Landing", &mut doc).unwrap();
+        let id = doc.meta().id.clone().unwrap();
+        let copy = original.with_file_name("Landing (1).mastik");
+        store::write_document(&copy, &doc).unwrap();
+        let snapshot = write(&root, &id, &doc).unwrap();
+        std::fs::write(&original, br#"{ "schema_version": 3, "nod"#).unwrap();
+        let now = std::time::SystemTime::now();
+        let restamp = |at: &Path, back: u64| {
+            let to = now - std::time::Duration::from_secs(back);
+            let file = std::fs::File::options().write(true).open(at).unwrap();
+            file.set_modified(to).unwrap();
+        };
+        restamp(&snapshot, 1_800);
+        restamp(&copy, 0);
+        let (entries, partial) = scan::scan_cached_passing(&root, &mut scan::MetaCache::default());
+        assert!(partial, "fixture: the scan could not read the owner");
+
+        let waiting = pending(&root, &entries, partial);
+        let kept = snapshot.exists();
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(waiting.len(), 1, "offered");
+        assert!(kept, "the snapshot is still on disk");
     }
 }

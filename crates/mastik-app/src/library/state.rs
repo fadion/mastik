@@ -189,6 +189,10 @@ pub struct Library {
     /// A latch on writing as well as a message: creating a document while the
     /// real library is offline makes a second library at the same path.
     pub root_unavailable: bool,
+    /// Whether the last [`Self::refresh`] may have missed a document's id
+    /// ([`scan::scan_cached_passing`]): [`Self::entries`] is then no evidence of
+    /// which file owns an id, and nothing may be deleted on its word.
+    pub partial: bool,
 }
 
 impl Library {
@@ -235,6 +239,7 @@ impl Library {
             local,
             projects_unreadable,
             root_unavailable: false,
+            partial: false,
         };
         lib.refresh();
         lib
@@ -257,6 +262,7 @@ impl Library {
         let readable = scan::readable(&self.root);
         let (entries, unread) = scan::scan_cached_passing(&self.root, &mut self.metas);
         self.entries = entries;
+        self.partial = !readable || unread;
         self.refresh_trash();
         self.root_unavailable = !readable && !self.local.is_empty();
         if !readable || unread {
@@ -963,6 +969,7 @@ mod tests {
             local,
             projects_unreadable: false,
             root_unavailable: false,
+            partial: false,
         };
 
         lib.refresh();
@@ -999,6 +1006,7 @@ mod tests {
             local: LocalIndex::default(),
             projects_unreadable: false,
             root_unavailable: false,
+            partial: false,
         };
         lib.refresh();
         assert!(!lib.root_unavailable);
@@ -1028,6 +1036,7 @@ mod tests {
             local,
             projects_unreadable: false,
             root_unavailable: false,
+            partial: false,
         };
         let lock = std::fs::OpenOptions::new()
             .read(true)

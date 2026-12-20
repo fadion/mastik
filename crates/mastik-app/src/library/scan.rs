@@ -241,19 +241,22 @@ pub fn scan_cached(root: &Path, cache: &mut MetaCache) -> Vec<Entry> {
     scan_cached_passing(root, cache).0
 }
 
-/// [`scan_cached`], and whether it could not read a document it could name
-/// ([`scan_passing`]): that document is still there, so its absence from the list
-/// is no evidence it is gone. One whose name is not Unicode is never read, and
-/// does not count.
+/// [`scan_cached`], and whether the list may be missing a document's id: a
+/// document it could name and not read ([`scan_passing`]), one it listed and could
+/// not parse ([`Entry::unread`]), or a folder it could not list. Any of these may
+/// be a live document, so the list is no evidence an id is gone. One whose name is
+/// not Unicode is never read, and does not count.
 pub fn scan_cached_passing(root: &Path, cache: &mut MetaCache) -> (Vec<Entry>, bool) {
     let mut probe = Probe {
         prev: std::mem::take(&mut cache.0),
         next: HashMap::new(),
+        blind: false,
     };
     let (mut out, mut passed) = (Vec::new(), Vec::new());
     collect(root, true, &mut out, &mut passed, &mut probe);
     cache.0 = probe.next;
-    let unread = passed.iter().any(|p| p.to_str().is_some());
+    let unread =
+        probe.blind || out.iter().any(|e| e.unread) || passed.iter().any(|p| p.to_str().is_some());
     (out, unread)
 }
 
@@ -270,11 +273,13 @@ struct Held {
     unread: bool,
 }
 
-/// A scan's two caches: what the last scan held, and what this one keeps.
+/// A scan's two caches: what the last scan held, and what this one keeps; and
+/// whether the walk met a folder or an entry it could not list.
 #[derive(Default)]
 struct Probe {
     prev: HashMap<PathBuf, Held>,
     next: HashMap<PathBuf, Held>,
+    blind: bool,
 }
 
 impl Probe {
@@ -390,9 +395,14 @@ fn collect(
     probe: &mut Probe,
 ) {
     let Ok(entries) = std::fs::read_dir(dir) else {
+        probe.blind = true;
         return;
     };
-    for entry in entries.flatten() {
+    for entry in entries {
+        let Ok(entry) = entry else {
+            probe.blind = true;
+            continue;
+        };
         let path = entry.path();
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             // A *folder* with such a name is walked, not dropped (§15 D848), or
@@ -425,6 +435,7 @@ fn collect(
             continue;
         }
         let Ok(file_type) = entry.file_type() else {
+            probe.blind = true;
             continue;
         };
         if file_type.is_dir() {

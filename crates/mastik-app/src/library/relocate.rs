@@ -619,7 +619,7 @@ mod tests {
             "a snapshot left in the old folder is a question nobody ever asks again"
         );
         assert_eq!(
-            pending(&to, &scan::scan(&to))
+            pending(&to, &scan::scan(&to), false)
                 .iter()
                 .map(|p| p.key.clone())
                 .collect::<Vec<_>>(),

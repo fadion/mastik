@@ -285,6 +285,35 @@ mod tests {
         assert!(kept, "kept");
     }
 
+    /// A purge beside a live copy that is listed but cannot be parsed (cut short
+    /// mid-sync) forgets nothing: its id is unknown, so it may be this one.
+    /// flip: `scan_cached_passing` ignoring `Entry::unread` → fails at "kept".
+    #[test]
+    fn a_purge_beside_an_unparseable_live_copy_keeps_its_versions() {
+        let dir = temp_root("purge-cut");
+        let root = dir.as_path();
+        let mut doc = mastik_core::Document::new(mastik_core::IdSource::new(3).mint());
+        let mut meta = doc.meta().clone();
+        meta.id = Some(ID.into());
+        doc.set_meta(meta);
+        let live = root.join("Copy.mastik");
+        crate::library::store::write_document(&live, &doc).unwrap();
+        let entry = crate::library::scan::scan(root)
+            .pop()
+            .expect("the live copy");
+        crate::library::store::pin_version(root, &entry).unwrap();
+        std::fs::write(&live, br#"{ "schema_version": 3, "nod"#).unwrap();
+        let listed = crate::library::scan::scan(root);
+        assert!(
+            listed.len() == 1 && listed[0].unread && listed[0].meta.id.is_none(),
+            "fixture: listed, unread, no id"
+        );
+        forget_purged(root, ID);
+        let kept = !crate::library::store::versions(root, ID).is_empty();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(kept, "kept");
+    }
+
     /// An id that is not one the library mints is never joined into a path.
     #[test]
     fn a_foreign_id_writes_nothing() {

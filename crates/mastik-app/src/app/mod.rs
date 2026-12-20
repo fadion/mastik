@@ -1654,8 +1654,11 @@ impl MastikApp {
         // `Library::open` counted the trash before the sweep.
         self.library.refresh_trash();
         // Collected before the reopen; a later frame's modal asks over whatever opens.
-        self.recovery.pending =
-            crate::library::recovery::pending(&self.library.root, &self.library.entries);
+        self.recovery.pending = crate::library::recovery::pending(
+            &self.library.root,
+            &self.library.entries,
+            self.library.partial,
+        );
         self.restore_tabs();
         if let Some(path) = open {
             self.open_path(path);
