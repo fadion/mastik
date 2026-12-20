@@ -1318,10 +1318,11 @@ fn a_gradient_is_buffered_not_folded() {
 
 /// A frame with clipping off and a shadow draws a child lying wholly past its
 /// edge: the effect layer holds the children's ink, as the SVG's filter region
-/// does.
+/// does, and so does an Alt-drag copy's.
 ///
 /// flip: `effect_bounds` answering a frame's own parts whatever its clip →
-/// fails at "the child past the edge".
+/// fails at "the child past the edge"; `ghost_ink` doing so → fails at "the
+/// copy's child past the edge".
 #[test]
 fn a_frame_that_does_not_clip_keeps_its_children_under_an_effect() {
     let green = Color::from_rgb8(0x20, 0xc0, 0x40);
@@ -1385,4 +1386,100 @@ fn a_frame_that_does_not_clip_keeps_its_children_under_an_effect() {
     );
     let (r, g, b, _) = at(&px, w as usize, 70, 50);
     assert_eq!((r, g, b), (0x20, 0xc0, 0x40), "the child past the edge");
+
+    // An Alt-drag copy of the frame: the ghost's effect layer holds the child too.
+    let mut ids = IdSource::new(0x77);
+    let template = doc.capture_subtree(frame).expect("capture");
+    let (nodes, copy) = mastik_core::document::remap_subtree(&template, &mut ids).expect("remap");
+    let tx = Transaction(vec![
+        Operation::InsertSubtree {
+            nodes,
+            parent: root,
+            index: 1,
+        },
+        Operation::SetTransform {
+            id: copy,
+            transform: Affine::translate((10.0, 60.0)),
+        },
+    ]);
+    let ov =
+        mastik_render::RenderOverrides::from_transaction(&doc, &res, &tx).expect("previewable");
+    let mut f = GreenInFx {
+        green: Brush::Solid(green),
+        open: Vec::new(),
+        drawn: Vec::new(),
+    };
+    mastik_render::scene::build(&doc, &res, &vp, &ov, doc.first_page(), &mut f);
+    assert!(f.drawn.len() >= 2, "the child and its copy: {:?}", f.drawn);
+    let cut: Vec<_> = f
+        .drawn
+        .iter()
+        .filter(|(b, l)| !l.is_some_and(|l| l.union(*b) == l))
+        .collect();
+    assert_eq!(
+        cut,
+        Vec::<&(Rect, Option<Rect>)>::new(),
+        "the copy's child past the edge"
+    );
+}
+
+/// Each fill in `green`, with the world box of the innermost effect layer open
+/// over it.
+struct GreenInFx {
+    green: Brush,
+    open: Vec<Option<Rect>>,
+    drawn: Vec<(Rect, Option<Rect>)>,
+}
+
+impl mastik_render::scene::ScenePainter for GreenInFx {
+    fn has_image(&self, _id: &mastik_core::ImageId) -> bool {
+        true
+    }
+    fn fill_path(
+        &mut self,
+        transform: Affine,
+        path: &mastik_core::kurbo::BezPath,
+        brush: &Brush,
+        _framing: Option<mastik_core::Framing>,
+        _rule: mastik_render::scene::ClipRule,
+    ) {
+        use mastik_core::kurbo::Shape;
+        if *brush == self.green {
+            let layer = self.open.iter().rev().find_map(|l| *l);
+            let ink = transform.transform_rect_bbox(path.bounding_box());
+            self.drawn.push((ink, layer));
+        }
+    }
+    fn stroke_path(
+        &mut self,
+        _: Affine,
+        _: &mastik_core::kurbo::BezPath,
+        _: &mastik_render::scene::StrokePaint<'_>,
+    ) {
+    }
+    fn draw_text(&mut self, _: Affine, _: &mastik_render::scene::TextRun<'_>) {}
+    fn push_layer(
+        &mut self,
+        _: Affine,
+        _: Option<&mastik_core::kurbo::BezPath>,
+        _: mastik_render::scene::ClipRule,
+        _: f32,
+    ) {
+        self.open.push(None);
+    }
+    fn push_mask_layer(&mut self) {
+        self.open.push(None);
+    }
+    fn push_effect_layer(
+        &mut self,
+        transform: Affine,
+        bounds: Rect,
+        _: &[mastik_core::Keyed<Effect>],
+    ) {
+        let world = transform.transform_rect_bbox(bounds).inflate(0.5, 0.5);
+        self.open.push(Some(world));
+    }
+    fn pop_layer(&mut self) {
+        self.open.pop();
+    }
 }

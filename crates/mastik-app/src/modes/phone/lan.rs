@@ -185,14 +185,20 @@ pub(super) fn virtual_adapter(description: &str) -> bool {
             .any(|w| d.contains(w))
 }
 
-/// Whether a Windows adapter's description names a VPN's tunnel. A VM's switch
-/// is not one: a host's LAN address can sit on Hyper-V's.
+/// Whether a Windows adapter's description names a VPN's tunnel: by its words,
+/// or as a virtual adapter that is no VM's switch, since Cisco AnyConnect's and
+/// GlobalProtect's wear the Ethernet type and name no VPN. A VM's switch is not
+/// one: a host's LAN address can sit on Hyper-V's.
 #[cfg(any(windows, test))]
 pub(super) fn tunnel_adapter(description: &str) -> bool {
     let d = description.to_lowercase();
+    let vm_switch = ["hyper-v", "vmware", "virtualbox"]
+        .iter()
+        .any(|w| d.contains(w));
     ["vpn", "tap-", "tunnel", "wireguard"]
         .iter()
         .any(|w| d.contains(w))
+        || (d.contains("virtual") && !vm_switch)
 }
 
 /// The private IPv4 addresses on interfaces that are up and neither loopback nor
@@ -276,4 +282,37 @@ pub(super) fn tunnel_interface(name: &str) -> bool {
 #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn adapters() -> Adapters {
     Adapters::default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A VPN's virtual adapter that names no VPN is a tunnel, so the share
+    /// address never falls back to it; a VM's switch is not.
+    /// flip: `tunnel_adapter` without its virtual-but-no-switch term → fails at
+    /// "AnyConnect".
+    #[test]
+    fn a_virtual_adapter_that_is_no_vm_switch_is_a_tunnel() {
+        let anyconnect =
+            "Cisco AnyConnect Secure Mobility Client Virtual Miniport Adapter for Windows x64";
+        assert!(tunnel_adapter(anyconnect), "AnyConnect");
+        assert!(
+            tunnel_adapter("PANGP Virtual Ethernet Adapter"),
+            "GlobalProtect"
+        );
+        assert!(
+            !tunnel_adapter("Hyper-V Virtual Ethernet Adapter"),
+            "control: a switch"
+        );
+        assert!(!tunnel_adapter(
+            "VMware Virtual Ethernet Adapter for VMnet8"
+        ));
+        let (vpn, lan) = (Ipv4Addr::new(10, 1, 2, 3), Ipv4Addr::new(192, 168, 1, 5));
+        let adapters = Adapters {
+            lan: Vec::new(),
+            tunnels: vec![vpn],
+        };
+        assert_eq!(choose_ip(&[vpn, lan], &adapters), Some(lan));
+    }
 }

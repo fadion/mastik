@@ -83,7 +83,8 @@ fn wears_thumbnail(hexagon: Option<bool>) -> bool {
 /// Asked of the decode cache rather than the document, so a dead link and bytes
 /// that will not decode count as well as a dangling id. Fills and strokes both:
 /// the row speaks for the layer, and a missing border picture is as broken as a
-/// missing middle. Hidden paints are skipped.
+/// missing middle. Hidden paints are skipped, and so is a picture still decoding
+/// off the frame, which the canvas draws as nothing yet rather than missing.
 pub(crate) fn picture_missing(store: &mastik_render::ImageStore, node: &mastik_core::Node) -> bool {
     let paint = node.paint();
     paint
@@ -94,7 +95,9 @@ pub(crate) fn picture_missing(store: &mastik_render::ImageStore, node: &mastik_c
         .chain(paint.strokes.iter().filter(|s| s.visible).map(|s| &s.brush))
         // A bound paint is a solid, never a picture.
         .any(|b| match b.literal() {
-            Some(mastik_core::Brush::Image(img)) => store.get(&img.image.id).is_none(),
+            Some(mastik_core::Brush::Image(img)) => {
+                store.get(&img.image.id).is_none() && !store.pending(&img.image.id)
+            }
             _ => false,
         })
 }
@@ -1530,6 +1533,54 @@ mod missing_picture_tests {
         assert!(
             !picture_missing(&store, doc.get(id).unwrap()),
             "a layer with no picture on it must never wear the warning"
+        );
+    }
+
+    /// A codec with a waker whose wake is ignored: stills decode off the frame
+    /// and stay pending until a later `prepare`.
+    struct Waking;
+
+    impl mastik_render::video::VideoCodec for Waking {
+        fn open(
+            &self,
+            _: std::sync::Arc<[u8]>,
+        ) -> Option<Box<dyn mastik_render::video::VideoFeed>> {
+            None
+        }
+        fn waker(&self) -> Option<mastik_render::video::Waker> {
+            Some(std::sync::Arc::new(|| {}))
+        }
+    }
+
+    /// A picture still decoding off the frame is not marked missing: the canvas
+    /// draws it as nothing yet, not as the placeholder.
+    /// flip: `picture_missing` without its `pending` term → fails at "pending".
+    #[test]
+    fn a_picture_still_decoding_is_not_marked_missing() {
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(4, 4, image::Rgba([1, 2, 3, 255]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .expect("encode");
+        let pic = ImageId("pic".into());
+        let (mut doc, id) = node_with(vec![fill(image_brush(pic.clone()), true)], Vec::new());
+        doc.apply(&Transaction(vec![Operation::AddImage {
+            id: pic.clone(),
+            entry: mastik_core::ImageEntry {
+                source: mastik_core::image::ImageSource::Embedded(png.into()),
+                format: mastik_core::image::ImageFormat::Png,
+                width: 4,
+                height: 4,
+            },
+        }]))
+        .expect("the picture");
+        let mut store = mastik_render::ImageStore::new().with_video(std::sync::Arc::new(Waking));
+        store.prepare(&doc);
+        assert!(store.pending(&pic), "fixture: decoding off the frame");
+        assert!(!picture_missing(&store, doc.get(id).unwrap()), "pending");
+        store.settle_opens();
+        assert!(
+            !picture_missing(&store, doc.get(id).unwrap()),
+            "and once held"
         );
     }
 }

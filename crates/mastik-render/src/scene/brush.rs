@@ -211,3 +211,44 @@ pub(super) fn paint_brush<P: ScenePainter>(
         );
     }
 }
+
+/// The world box [`paint_brush`] inks under `world`: each copy's outline grown
+/// by the brush's strokes, then by its effects, read as [`paint_brush`] reads
+/// them. A brushed layer's effect buffer must hold it, since the brush draws
+/// past the path's own box.
+pub(super) fn brush_ink_box(
+    doc: &Document,
+    ov: &RenderOverrides,
+    brush: NodeId,
+    ink: &mastik_core::apply_brush::Ink,
+    world: Affine,
+) -> Option<Rect> {
+    let node = doc.get(brush)?;
+    let over = ov.get(brush);
+    let paint = mastik_core::apply_brush::carried(
+        doc.resolved_paint(
+            brush,
+            over.and_then(|o| o.paint.as_ref()).unwrap_or(node.paint()),
+        )
+        .into_owned(),
+        ink.widths,
+        ink.gradients,
+    );
+    let effects = doc.resolved_effects(
+        brush,
+        over.and_then(|o| o.effects.as_deref())
+            .unwrap_or(node.effects()),
+    );
+    let local = geometry::world_ink_of_path(&ink.path, &paint, node.kind(), Affine::IDENTITY)?;
+    ink.places
+        .iter()
+        .filter_map(|p| {
+            let at = world * *p;
+            geometry::measurable(mastik_core::effect::escaped_by(
+                geometry::transform_rect(at, local),
+                &effects,
+                at,
+            ))
+        })
+        .reduce(|a, b| a.union(b))
+}

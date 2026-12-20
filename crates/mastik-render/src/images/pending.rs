@@ -7,7 +7,7 @@ use super::*;
 
 /// The most stills decoded at once. A 24 MP photograph holds about 100 MB while
 /// it decodes, so a document of many is decoded a few at a time.
-const DECODERS: usize = 3;
+pub(super) const DECODERS: usize = 3;
 
 /// A still waiting for a decoder or being decoded on one; the worker fills
 /// `done`, then wakes.
@@ -29,6 +29,11 @@ impl ImageStore {
         self.decoding.contains_key(id)
     }
 
+    /// How many stills are decoding on workers now, against [`DECODERS`].
+    pub(super) fn decoders_running(&self) -> usize {
+        self.decoding.values().filter(|d| d.started).count()
+    }
+
     /// Queue `bytes` under `id` for a decode on a worker, and start it when a
     /// decoder is free. `true` when the decode is queued or in flight, so the
     /// caller must not decode it here; `false`, with no waker or no thread to
@@ -43,7 +48,7 @@ impl ImageStore {
             return false;
         };
         let clock = self.clock;
-        let running = self.decoding.values().filter(|d| d.started).count();
+        let running = self.decoders_running();
         let d = self.decoding.entry(id.clone()).or_insert_with(|| Decoding {
             bytes: Arc::clone(bytes),
             format,
@@ -80,7 +85,12 @@ impl ImageStore {
     }
 
     /// Hold the stills whose decode has landed, record those that failed, and
-    /// let go of those the document stopped carrying meanwhile.
+    /// let go of the queued ones the document stopped carrying meanwhile.
+    ///
+    /// A decode already started is kept until it lands, whoever carries it now:
+    /// dropped, its worker would run on unowned and unbounded by [`DECODERS`],
+    /// and a tab switch back would decode it again. One that lands for a
+    /// document no longer shown is held as stale, for the budget to evict.
     pub(super) fn land_decoded(&mut self) {
         let clock = self.clock;
         let mut landed = Vec::new();
@@ -88,16 +98,23 @@ impl ImageStore {
             let done = d.done.lock().unwrap_or_else(|e| e.into_inner()).take();
             match done {
                 Some(decoded) => {
-                    if d.touched == clock {
-                        landed.push((id.clone(), decoded, Arc::clone(&d.bytes), d.format));
-                    }
+                    let at = d.touched;
+                    landed.push((id.clone(), decoded, Arc::clone(&d.bytes), d.format, at));
                     false
                 }
-                None => d.touched == clock,
+                None => d.started || d.touched == clock,
             }
         });
-        for (id, decoded, bytes, format) in landed {
+        for (id, decoded, bytes, format, touched) in landed {
             match decoded {
+                Ok(data) if touched != clock => {
+                    if !self.entries.contains_key(&id) {
+                        self.adopt(&id, data);
+                        if let Some(e) = self.entries.get_mut(&id) {
+                            e.touched = touched;
+                        }
+                    }
+                }
                 Ok(data) => {
                     self.adopt(&id, data);
                     // A moving GIF's frames, as `prepare` would read them next.

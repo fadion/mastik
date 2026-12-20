@@ -1202,6 +1202,7 @@ pub(crate) fn run(
                 }))
             })?;
             let percent = lua.create_function(|lua, n: f64| lua.create_any_userdata(Percent(n)))?;
+            let pairs = ordered_pairs(scope, state)?;
             let params = params_table(&lua, scope, env)?;
             let tables = tables::install(&lua, scope, state)?;
             let play = play::install(&lua, scope, state)?;
@@ -1223,8 +1224,9 @@ pub(crate) fn run(
                         let playing = st.borrow_mut().host.play().is_some();
                         // Outside play the name is a layer's, if one has it.
                         if !playing {
-                            let found =
-                                resolve(lua, st, env, &name, &call_verb, &print, &percent, &params);
+                            let found = resolve(
+                                lua, st, env, &name, &call_verb, &print, &percent, &pairs, &params,
+                            );
                             let Ok((v, keep)) = found else {
                                 return Err(raise_at(
                                     lua,
@@ -1241,8 +1243,9 @@ pub(crate) fn run(
                         cache.raw_set("play", play.clone())?;
                         return Ok(Value::Table(play.clone()));
                     }
-                    let (v, keep) =
-                        resolve(lua, st, env, &name, &call_verb, &print, &percent, &params)?;
+                    let (v, keep) = resolve(
+                        lua, st, env, &name, &call_verb, &print, &percent, &pairs, &params,
+                    )?;
                     if keep {
                         cache.raw_set(name.as_str(), v.clone())?;
                     }
@@ -1387,6 +1390,7 @@ fn resolve(
     call_verb: &mlua::Function,
     print: &mlua::Function,
     percent: &mlua::Function,
+    pairs: &mlua::Function,
     params: &Table,
 ) -> mlua::Result<(Value, bool)> {
     if matches!(name, "sel" | "selection") {
@@ -1418,7 +1422,7 @@ fn resolve(
         }
         "math" | "table" => return Ok((Value::Table(safe_library(lua, name)?), true)),
         "param" => return Ok((Value::Table(params.clone()), true)),
-        "pairs" => return Ok((Value::Function(ordered_pairs(lua)?), true)),
+        "pairs" => return Ok((Value::Function(pairs.clone()), true)),
         "tostring" => return Ok((Value::Function(plain_tostring(lua)?), true)),
         n if STDLIB.contains(&n) => return Ok((lua.globals().get(n)?, true)),
         _ => {}
@@ -1494,14 +1498,20 @@ impl KeyOrder {
 /// ([`KeyOrder`]), not Luau's, which for a table or layer key follows where
 /// the allocator put it, so the app, the exported page and a take's replay
 /// would walk a set of layers differently. A key removed during the walk is
-/// skipped and a value is read as it stands when its key comes up.
-fn ordered_pairs(lua: &Lua) -> mlua::Result<mlua::Function> {
-    lua.create_function(|lua, t: Table| {
+/// skipped and a value is read as it stands when its key comes up. Each call
+/// reads and sorts every key in one Rust call, so it is charged per key
+/// ([`CELLS_PER_UNIT`]): a loop over `pairs` of a big table spends the budget.
+fn ordered_pairs<'s>(
+    scope: &'s mlua::Scope<'s, '_>,
+    state: &'s RefCell<State<'_>>,
+) -> mlua::Result<mlua::Function> {
+    scope.create_function(move |lua, t: Table| {
         let mut keys: Vec<(KeyOrder, Value)> = Vec::new();
         for pair in t.clone().pairs::<Value, Value>() {
             let (k, _) = pair?;
             keys.push((KeyOrder::of(lua, &k)?, k));
         }
+        state.borrow().charge_items(keys.len(), CELLS_PER_UNIT);
         keys.sort_by(|a, b| a.0.cmp(&b.0));
         let keys: Vec<Value> = keys.into_iter().map(|(_, k)| k).collect();
         let at = std::cell::Cell::new(0_usize);

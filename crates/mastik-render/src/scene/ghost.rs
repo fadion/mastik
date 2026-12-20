@@ -45,48 +45,62 @@ pub(super) fn ghost_box(ghost: &GhostNode) -> Option<Rect> {
 
 /// The world box a ghost's own ink covers: [`effect_bounds`]'s answer for a node
 /// `Resolved` has never seen. A container is its children's boxes grown by their
-/// stacks, a boolean uses `GhostNode::path`, anything else is
-/// [`mastik_core::geometry::world_ink_of_parts`]. Hidden or masking children
-/// contribute nothing.
-fn ghost_ink(ghost: &GhostNode, world: Affine) -> Option<Rect> {
-    match &ghost.kind {
-        NodeKind::Group | NodeKind::Root => {
-            // A run a mask clips draws no further than the mask's box.
-            let mut mask_box: Option<Rect> = None;
-            ghost
-                .children
-                .iter()
-                .filter(|c| c.visible)
-                .filter_map(|c| {
-                    let child_world = world * c.transform;
-                    if c.mask {
-                        mask_box = ghost_box(c)
-                            .filter(|_| !c.mask_inverted)
-                            .map(|b| child_world.transform_rect_bbox(b));
-                        return None;
-                    }
-                    let base = ghost_ink(c, child_world)?;
-                    let ink = mastik_core::effect::escaped(
-                        base,
-                        mastik_core::effect::stack_escape(&c.effects),
-                        child_world,
-                    );
-                    match mask_box {
-                        Some(m) => Some(ink.intersect(m)).filter(|i| i.x1 >= i.x0 && i.y1 >= i.y0),
-                        None => Some(ink),
-                    }
-                })
-                .reduce(|a, b| a.union(b))
-        }
-        NodeKind::Boolean { .. } => ghost.path.as_ref().and_then(|p| {
-            mastik_core::geometry::world_ink_of_path(p, &ghost.paint, &ghost.kind, world)
-        }),
-        kind => mastik_core::geometry::world_ink_of_parts(
-            kind,
+/// stacks, and a frame that does not clip its own parts and its children's; a
+/// boolean uses `GhostNode::path`, anything else is
+/// [`mastik_core::geometry::world_ink_of_parts`], with a live brush's ink
+/// ([`brush_ink_box`]). Hidden or masking children contribute nothing.
+fn ghost_ink(
+    (doc, ov): (&Document, &RenderOverrides),
+    ghost: &GhostNode,
+    world: Affine,
+) -> Option<Rect> {
+    // A run a mask clips draws no further than the mask's box.
+    let children = || {
+        let mut mask_box: Option<Rect> = None;
+        ghost
+            .children
+            .iter()
+            .filter(|c| c.visible)
+            .filter_map(|c| {
+                let child_world = world * c.transform;
+                if c.mask {
+                    mask_box = ghost_box(c)
+                        .filter(|_| !c.mask_inverted)
+                        .map(|b| child_world.transform_rect_bbox(b));
+                    return None;
+                }
+                let base = ghost_ink((doc, ov), c, child_world)?;
+                let ink = mastik_core::effect::escaped_by(base, &c.effects, child_world);
+                match mask_box {
+                    Some(m) => Some(ink.intersect(m)).filter(|i| i.x1 >= i.x0 && i.y1 >= i.y0),
+                    None => Some(ink),
+                }
+            })
+            .reduce(|a, b| a.union(b))
+    };
+    let own = || {
+        let parts = mastik_core::geometry::world_ink_of_parts(
+            &ghost.kind,
             &ghost.paint,
             world,
             ghost.text.as_ref(),
-        ),
+        );
+        let brush = match &ghost.brush {
+            Some((brush, Some(ink))) => brush_ink_box(doc, ov, *brush, ink, world),
+            _ => None,
+        };
+        parts.into_iter().chain(brush).reduce(|a, b| a.union(b))
+    };
+    match &ghost.kind {
+        NodeKind::Group | NodeKind::Root => children(),
+        NodeKind::Artboard { .. } if !ghost.clip => own()
+            .into_iter()
+            .chain(children())
+            .reduce(|a, b| a.union(b)),
+        NodeKind::Boolean { .. } => ghost.path.as_ref().and_then(|p| {
+            mastik_core::geometry::world_ink_of_path(p, &ghost.paint, &ghost.kind, world)
+        }),
+        _ => own(),
     }
 }
 
@@ -94,7 +108,12 @@ fn ghost_ink(ghost: &GhostNode, world: Affine) -> Option<Rect> {
 /// frame's own box, a boolean's outline or a leaf's parts, before effects, and
 /// ink that cannot be measured counts as too large. A group is never, its
 /// children being asked in turn.
-fn ghost_too_large(ghost: &GhostNode, world: Affine, base: Affine) -> bool {
+fn ghost_too_large(
+    at: (&Document, &RenderOverrides),
+    ghost: &GhostNode,
+    world: Affine,
+    base: Affine,
+) -> bool {
     let (extent, ink) = match &ghost.kind {
         NodeKind::Group | NodeKind::Root => return false,
         NodeKind::Artboard { .. } => {
@@ -104,11 +123,11 @@ fn ghost_too_large(ghost: &GhostNode, world: Affine, base: Affine) -> bool {
         }
         NodeKind::Boolean { .. } => (
             ghost.path.as_ref().is_some_and(|p| !p.is_empty()),
-            ghost_ink(ghost, world),
+            ghost_ink(at, ghost, world),
         ),
         kind => (
             geometry::local_bounds(kind, ghost.text.as_ref()).is_some(),
-            ghost_ink(ghost, world),
+            ghost_ink(at, ghost, world),
         ),
     };
     extent && ink.is_none_or(|b| too_large(b, base))
@@ -141,7 +160,10 @@ pub(super) fn paint_ghost<P: ScenePainter>(
     // A copy too large to draw is skipped, as the walk skips the layer it will
     // become; never a mask or anything inside one, whose skip would erase what
     // it masks.
-    if !masking && !ghost.mask && ghost_too_large(ghost, world, painter.flatten_base(base)) {
+    if !masking
+        && !ghost.mask
+        && ghost_too_large((doc, ov), ghost, world, painter.flatten_base(base))
+    {
         return;
     }
     // Not in the document yet, so a bound paint reads in the default mode, but
@@ -183,7 +205,7 @@ pub(super) fn paint_ghost<P: ScenePainter>(
         };
     let effects = pass.map_or(&own[..], |p| &p.effects[..]);
     let ghost_effects = crate::effects::any_ink(effects)
-        .then(|| ghost_ink(ghost, world))
+        .then(|| ghost_ink((doc, ov), ghost, world))
         .flatten()
         .map(|base| {
             let ink = mastik_core::effect::escaped_by(base, &own, world);

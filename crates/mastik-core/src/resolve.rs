@@ -1215,14 +1215,16 @@ impl Resolved {
             kind_in(&self.used, b),
             Affine::IDENTITY,
         )?;
-        let escape = effect::stack_escape(&doc.resolved_effects(brush, b.effects()));
+        // Each contributor apart: a place is turned, and merged insets would read
+        // a turned shadow short.
+        let effects = doc.resolved_effects(brush, b.effects());
         ink.places
             .iter()
             .filter_map(|p| {
                 let at = world * *p;
-                geometry::measurable(effect::escaped(
+                geometry::measurable(effect::escaped_by(
                     geometry::transform_rect(at, local),
-                    escape,
+                    &effects,
                     at,
                 ))
             })

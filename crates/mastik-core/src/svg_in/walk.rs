@@ -165,6 +165,18 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         false
     }
 
+    /// Charge `bytes` a node is about to carry to [`MAX_SVG_CARRIED`]; `false`, with
+    /// the skip reported, once that budget is spent. `0` asks whether it already is,
+    /// before the work of parsing what would be charged.
+    pub(super) fn carry(&mut self, bytes: usize) -> bool {
+        self.carried = self.carried.saturating_add(bytes);
+        if self.carried > MAX_SVG_CARRIED {
+            self.skip("too many elements");
+            return false;
+        }
+        true
+    }
+
     /// The next child index under `parent`. Read before the `CreateNode` it indexes,
     /// never after: [`Self::push`] bumps the count.
     pub(super) fn index_in(&self, parent: NodeId) -> usize {
@@ -228,18 +240,11 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         match el.tag_name().name() {
             // Containers. `<a>` is a group; its href is not held.
             "g" | "a" | "svg" => {
-                let mut transform = element_transform(el);
-                // A nested `<svg>` (the root is read apart) sets a viewport at
-                // its `x`/`y` and fits its `viewBox` into it, as the root does;
-                // the viewport's clip is not held.
-                if el.tag_name().name() == "svg" {
-                    let x = el.attribute("x").and_then(parse_len).unwrap_or(0.0);
-                    let y = el.attribute("y").and_then(parse_len).unwrap_or(0.0);
-                    transform = transform * Affine::translate((x, y)) * super::view_transform(el);
-                    if el.has_attribute("width") || el.has_attribute("height") {
-                        self.approximate("nested svg (not clipped)");
-                    }
-                }
+                let outer_viewport = self.viewport;
+                let transform = match el.tag_name().name() {
+                    "svg" => self.nested_viewport(el),
+                    _ => element_transform(el),
+                };
                 let id = self.ids.mint();
                 self.push(Operation::CreateNode {
                     id,
@@ -251,6 +256,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 });
                 self.chrome(el, id, style.current, false, None);
                 self.children(el, id, &style);
+                self.viewport = outer_viewport;
                 Some(id)
             }
             // A group drawing its first child whose conditions pass, as a
@@ -310,13 +316,14 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 }
                 let x = el.attribute("x").and_then(parse_len).unwrap_or(0.0);
                 let y = el.attribute("y").and_then(parse_len).unwrap_or(0.0);
+                let transform = self.compose(element_transform(el), Affine::translate((x, y)));
                 let id = self.ids.mint();
                 self.push(Operation::CreateNode {
                     id,
                     parent,
                     index,
                     kind: NodeKind::Group,
-                    transform: Some(element_transform(el) * Affine::translate((x, y))),
+                    transform: Some(transform),
                     name: element_name(el),
                 });
                 self.chrome(el, id, style.current, false, None);
@@ -403,8 +410,14 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             // A point list is a `Path`: `NodeKind::Polygon` is a regular n-gon, which
             // would regularize an arbitrary outline.
             "polygon" | "polyline" => {
+                if !self.carry(0) {
+                    return None;
+                }
                 let pts = numbers(el.attribute("points").unwrap_or_default());
                 if pts.len() < 4 {
+                    return None;
+                }
+                if !self.carry(pts.len() / 2 * std::mem::size_of::<kurbo::PathEl>()) {
                     return None;
                 }
                 let mut path = BezPath::new();
@@ -431,6 +444,9 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             }
             // One text node per positioned run — see [`Builder::text`].
             "text" => {
+                if !self.carry(0) {
+                    return None;
+                }
                 let made = self.text(el, parent, &style);
                 made.last().copied()
             }
@@ -516,10 +532,16 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             }
             "path" => {
                 let d = el.attribute("d")?;
+                if !self.carry(0) {
+                    return None;
+                }
                 let Ok(path) = BezPath::from_svg(d) else {
                     self.skip("path (bad d)");
                     return None;
                 };
+                if !self.carry(std::mem::size_of_val(path.elements())) {
+                    return None;
+                }
                 // kurbo accepts `1e999`; a non-finite coordinate makes the saved document
                 // unopenable and `Document::apply` refuse the transaction.
                 if !crate::node::path_is_finite(&path) {
@@ -548,6 +570,40 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 None
             }
         }
+    }
+
+    /// A nested `<svg>`'s transform, which makes its viewport [`Self::viewport`] for
+    /// its children (the caller restores the enclosing one).
+    ///
+    /// The viewport sits at `x`/`y`, 100% of the enclosing one unless sized, and its
+    /// `viewBox` is fitted into it as the root's is; its clip is not held. Kept out
+    /// of [`Self::node_ignoring`], whose frame each nesting level stacks.
+    #[inline(never)]
+    fn nested_viewport(&mut self, el: roxmltree::Node<'_, '_>) -> Affine {
+        let x = el.attribute("x").and_then(parse_len).unwrap_or(0.0);
+        let y = el.attribute("y").and_then(parse_len).unwrap_or(0.0);
+        let outer = self.viewport;
+        let side = |name: &str, of: Option<f64>| match el.attribute(name).map(str::trim) {
+            Some(v) => match v.strip_suffix('%') {
+                Some(p) => Some(parse_len(p)? / 100.0 * of?),
+                None => super::parse_abs_len(v),
+            },
+            None => of,
+        };
+        let size = side("width", outer.map(|s| s.width))
+            .zip(side("height", outer.map(|s| s.height)))
+            .filter(|(w, h)| *w > 0.0 && *h > 0.0)
+            .map(|(w, h)| Size::new(w, h));
+        let view_box = super::view_box(el);
+        if size.is_none() && view_box.is_some() {
+            self.approximate("nested svg (viewBox not fitted)");
+        }
+        if el.has_attribute("width") || el.has_attribute("height") {
+            self.approximate("nested svg (not clipped)");
+        }
+        self.viewport = view_box.map(|r| r.size()).or(size);
+        let local = Affine::translate((x, y)) * super::fit_view(el, size);
+        self.compose(element_transform(el), local)
     }
 
     /// A `<rect>` with its two corner radii already clamped, as whichever of the
@@ -638,15 +694,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
     ) -> NodeId {
         let id = self.ids.mint();
         // `rotate(45)` on a `<rect x="10">` turns about the user origin, not the corner.
-        // Each is finite, their product need not be (`scale(10)` on `x="1e308"`):
-        // one that overflows keeps the shape's own placement.
-        let transform = match element_transform(el) * local {
-            t if crate::limits::affine_is_invertible(t) => t,
-            _ => {
-                self.approximate("transform (out of range)");
-                local
-            }
-        };
+        let transform = self.compose(element_transform(el), local);
         let bounds = crate::geometry::local_path(&kind)
             .map(|p| kurbo::Shape::bounding_box(&p))
             .unwrap_or_default();
@@ -719,6 +767,21 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         id
     }
 
+    /// `outer * local`, or `local` alone (else the identity), reported, when the
+    /// product overflows: each is finite, their product need not be (`scale(10)` on
+    /// `x="1e308"`), and `Document::apply` refuses the whole import over one
+    /// non-finite transform.
+    pub(super) fn compose(&mut self, outer: Affine, local: Affine) -> Affine {
+        let fits = crate::limits::affine_is_invertible;
+        match outer * local {
+            t if fits(t) => t,
+            _ => {
+                self.approximate("transform (out of range)");
+                if fits(local) { local } else { Affine::IDENTITY }
+            }
+        }
+    }
+
     /// The heads `el`'s `marker-start` and `marker-end` (or `marker`) name, read
     /// as the model's nearest ([`head_of`]), and the size the stroke draws them at.
     ///
@@ -759,8 +822,17 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             self.skip("marker");
             return (Marker::None, Marker::None, 1.0);
         }
-        let read =
-            |def: Option<roxmltree::Node<'_, '_>>| def.and_then(|d| head_of(d, style.stroke_width));
+        let mut read = |def: Option<roxmltree::Node<'_, '_>>| {
+            let def = def?;
+            let (marker, span) = (*self.heads.entry(def.id()).or_insert_with(|| head_of(def)))?;
+            // `userSpaceOnUse` is in the stroke's units, so the size is per stroke.
+            let span = match def.attribute("markerUnits").map(str::trim) {
+                Some("userSpaceOnUse") => span / style.stroke_width,
+                _ => span,
+            };
+            let size = span / crate::marker::SPAN;
+            (size.is_finite() && size > 0.0).then_some((marker, size))
+        };
         let (s, e) = (read(start), read(end));
         if (start.is_some() && s.is_none()) || (end.is_some() && e.is_none()) {
             self.skip("marker");
@@ -898,18 +970,16 @@ pub(super) fn numbers(v: &str) -> Vec<f64> {
         .collect()
 }
 
-/// The model's head nearest a `<marker>`'s first shape, and its size as a
-/// [`crate::Stroke::marker_size`] for a stroke `stroke_width` wide.
+/// The model's head nearest a `<marker>`'s first shape, and the drawing's span in
+/// its `viewBox`-fitted units, which [`Builder::line_ends`] turns into a
+/// [`crate::Stroke::marker_size`] per stroke.
 ///
 /// The shape is judged by its outline: a closed curve is a circle (or a bar when
 /// long, or an open arrow when thin), a closed straight outline that fills its box
 /// a square or a bar, one with up to four corners an arrow and more an open arrow;
 /// an open line of one segment a bar, of more an open arrow. This app's own heads
 /// read back as themselves.
-fn head_of(
-    def: roxmltree::Node<'_, '_>,
-    stroke_width: f64,
-) -> Option<(crate::marker::Marker, f64)> {
+fn head_of(def: roxmltree::Node<'_, '_>) -> Option<(crate::marker::Marker, f64)> {
     use crate::marker::Marker;
     use kurbo::{PathEl, Rect, Shape};
     let shape = def.descendants().find(|n| {
@@ -992,7 +1062,7 @@ fn head_of(
         }
     };
     // The drawing's units in stroke widths: a `viewBox` fits `markerWidth` ×
-    // `markerHeight` (3 × 3 by default), and `userSpaceOnUse` is in the stroke's units.
+    // `markerHeight` (3 × 3 by default).
     let mut scale = 1.0;
     let vb = def.attribute("viewBox").map(numbers).unwrap_or_default();
     if let [_, _, w, h] = vb[..]
@@ -1009,12 +1079,7 @@ fn head_of(
             .unwrap_or(3.0);
         scale = (mw / w).min(mh / h);
     }
-    if def.attribute("markerUnits").map(str::trim) == Some("userSpaceOnUse") {
-        scale /= stroke_width;
-    }
-    let span = bounds.width().max(bounds.height()) * scale;
-    let size = span / crate::marker::SPAN;
-    (size.is_finite() && size > 0.0).then_some((marker, size))
+    Some((marker, bounds.width().max(bounds.height()) * scale))
 }
 
 pub(super) fn element_transform(el: roxmltree::Node<'_, '_>) -> Affine {

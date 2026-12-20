@@ -1270,17 +1270,16 @@ fn paint_node_pass<P: ScenePainter>(
             let drawn = ((spills || matches!(painted.kind, NodeKind::Group | NodeKind::Root))
                 && (ov.moved(id) || walk.grown(doc, ov, id)))
             .then(|| {
-                let e = mastik_core::effect::stack_escape(stack);
-                let back = kurbo::Insets::new(e.x1, e.y1, e.x0, e.y0);
                 let grown: Vec<Rect> = view
                     .iter()
-                    .map(|v| mastik_core::effect::escaped(*v, back, world))
+                    .map(|v| mastik_core::effect::escaped_back_by(*v, stack, world))
                     .collect();
                 let at = (world, painter.flatten_base(base));
                 drawn_children_ink((doc, res, ov), node, id, at, &grown, walk)
             })
             .flatten();
-            effect_bounds(res, id, &painted, world, stack, (drawn, spills))
+            let brush = brush_ink.and_then(|(b, ink)| brush_ink_box(doc, ov, b, ink, world));
+            effect_bounds(res, id, &painted, world, stack, (drawn, spills), brush)
         })
         .flatten();
     // The layer's effects carry a child's ink past the child's own box, so the
@@ -1291,11 +1290,9 @@ fn paint_node_pass<P: ScenePainter>(
     let own_view = view;
     let child_view: std::borrow::Cow<'_, [Rect]> = match !bare && crate::effects::any_ink(stack) {
         true => {
-            let e = mastik_core::effect::stack_escape(stack);
-            let back = kurbo::Insets::new(e.x1, e.y1, e.x0, e.y0);
             let grown = view
                 .iter()
-                .map(|v| mastik_core::effect::escaped(*v, back, world));
+                .map(|v| mastik_core::effect::escaped_back_by(*v, stack, world));
             std::borrow::Cow::Owned(grown.collect())
         }
         false => std::borrow::Cow::Borrowed(view),
@@ -1480,6 +1477,13 @@ fn paint_node_pass<P: ScenePainter>(
         parent_world,
         isolates: layers.isolates(),
     });
+    // A layer leaving the frame draws outside its layers, so a background blur
+    // in it reads its backdrop from further out while the outer layers are shut.
+    let outer_open = |on: bool| {
+        if let Some(o) = walk.open.borrow_mut().last_mut() {
+            o.isolates = on && layers.isolates();
+        }
+    };
     // Children and ghosts in one z-order, as the commit will stack them.
     for slot in ov.merged_children(doc, id) {
         let child = match slot {
@@ -1504,11 +1508,13 @@ fn paint_node_pass<P: ScenePainter>(
                     if outer {
                         layers.pop_outer(painter);
                         outer = false;
+                        outer_open(false);
                     }
                 } else {
                     if !outer {
                         layers.push_outer(painter);
                         outer = true;
+                        outer_open(true);
                     }
                     reopen(painter, &mut open, &mut mask);
                 }
@@ -1553,11 +1559,13 @@ fn paint_node_pass<P: ScenePainter>(
             if outer {
                 layers.pop_outer(painter);
                 outer = false;
+                outer_open(false);
             }
         } else {
             if !outer {
                 layers.push_outer(painter);
                 outer = true;
+                outer_open(true);
             }
             reopen(painter, &mut open, &mut mask);
         }

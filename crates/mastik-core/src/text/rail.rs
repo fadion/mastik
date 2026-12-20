@@ -91,11 +91,16 @@ impl PathWarp {
         }
         // A closed rail wraps, so its offset is reduced to one lap before it is
         // scaled: a huge offset times the length would overflow to NaN glyphs.
-        // An open rail lands nothing past either end, so ±2 laps suffice.
+        // An open rail lands nothing past either end, so two laps beyond the
+        // text's own length suffice and move no glyph that lands.
         let closed = matches!(path.elements().last(), Some(PathEl::ClosePath));
+        let laps = match len > 0.0 {
+            true => (2.0 + width.abs() / len).min(1e12),
+            false => 2.0,
+        };
         let offset = match closed {
             true if offset.is_finite() => offset.rem_euclid(1.0),
-            _ => offset.clamp(-2.0, 2.0),
+            _ => offset.clamp(-laps, laps),
         };
         // `shape` skips alignment on a rail, so it is applied here; `Justify` acts as `Start`.
         let start = offset * len
@@ -547,6 +552,28 @@ mod rail_session_tests {
             .collect();
         assert!(points.iter().all(|p| p.is_finite()), "finite");
         assert_eq!(huge, warped(0.0), "1e307 laps is a whole number of them");
+    }
+
+    /// An open rail's offset is held only past where it could move a landing
+    /// glyph: text three laps long at −2.5 laps lands its x 260 at arc 10, as
+    /// the SVG export's `startOffset` places it; a huge offset stays finite.
+    /// flip: `PathWarp::of` clamping an open rail's offset to ±2 → fails at "arc 10".
+    #[test]
+    fn an_open_rails_offset_moves_no_landing_glyph() {
+        let warp = PathWarp::of(&straight(100.0), false, -2.5, 0.0, TextAlign::Start, 300.0)
+            .expect("a rail");
+        let (p, _) = warp.place(260.0, 0.0).expect("it lands");
+        assert!((p.x - 10.0).abs() < 1e-6, "arc 10: {p:?}");
+        let far = PathWarp::of(
+            &straight(100.0),
+            false,
+            -1e300,
+            0.0,
+            TextAlign::Start,
+            300.0,
+        )
+        .expect("a rail");
+        assert!(far.start.is_finite(), "finite");
     }
 
     /// The centre of the first quad a caret draws as.

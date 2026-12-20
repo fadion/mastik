@@ -274,8 +274,10 @@ const MAX_SFNT_BYTES: u64 = 64 * 1024 * 1024;
 /// inflates within `cap`, counted as it inflates. `woff2-patched` sizes its
 /// output from the header unchecked and inflates into an unbounded buffer, so a
 /// stream of a few MB expanding to gigabytes would abort the app on every
-/// launch that prefetches it. A collection (`ttcf`) or a directory this cannot
-/// walk answers false.
+/// launch that prefetches it. The directory is walked by the decoder's own
+/// rules, and the stream weighed is the one it inflates: everything after the
+/// directory. A collection (`ttcf`), a directory this cannot walk, or tables
+/// whose lengths sum past `cap` answer false.
 pub(super) fn woff2_within(raw: &[u8], cap: u64) -> bool {
     use std::io::Read;
     let u32_at = |at: usize| Some(u32::from_be_bytes(raw.get(at..at + 4)?.try_into().ok()?));
@@ -284,10 +286,9 @@ pub(super) fn woff2_within(raw: &[u8], cap: u64) -> bool {
         let flavor = u32_at(4)?;
         let tables = u16_at(12)?;
         let total_sfnt = u32_at(16)?;
-        let compressed = u32_at(20)?;
-        Some((flavor, tables, total_sfnt, compressed))
+        Some((flavor, tables, total_sfnt))
     })();
-    let Some((flavor, tables, total_sfnt, compressed)) = header else {
+    let Some((flavor, tables, total_sfnt)) = header else {
         return false;
     };
     if flavor == u32::from_be_bytes(*b"ttcf") || u64::from(total_sfnt) > cap {
@@ -310,30 +311,49 @@ pub(super) fn woff2_within(raw: &[u8], cap: u64) -> bool {
         }
         None
     };
+    // What the decoder reserves before inflating: every table's source length.
+    let mut sources = 0u64;
     for _ in 0..tables {
         let Some(&flags) = raw.get(at) else {
             return false;
         };
         at += 1;
-        let tag = flags & 0x3f;
-        if tag == 0x3f {
-            at += 4;
-        }
-        if base128(&mut at).is_none() {
-            return false;
-        }
-        // `glyf` (10) and `loca` (11) carry a transform length at version 0,
-        // every other table at any version but 0.
-        let version = flags >> 6;
-        let transformed = match tag {
-            10 | 11 => version == 0,
-            _ => version != 0,
+        // The tag resolved, as the decoder does: an index into the known tags
+        // (`glyf` 10, `loca` 11), or spelled out after index 63.
+        let index = flags & 0x3f;
+        let glyf_or_loca = match index {
+            0x3f => {
+                let Some(tag) = raw.get(at..at + 4) else {
+                    return false;
+                };
+                at += 4;
+                tag == b"glyf" || tag == b"loca"
+            }
+            i => i == 10 || i == 11,
         };
-        if transformed && base128(&mut at).is_none() {
+        let Some(orig) = base128(&mut at) else {
             return false;
-        }
+        };
+        // `glyf` and `loca` carry a transform length at every version but 3,
+        // every other table at every version but 0.
+        let version = flags >> 6;
+        let transformed = match glyf_or_loca {
+            true => version != 3,
+            false => version != 0,
+        };
+        let source = match transformed {
+            true => match base128(&mut at) {
+                Some(n) => n,
+                None => return false,
+            },
+            false => orig,
+        };
+        sources += u64::from(source);
     }
-    let Some(stream) = raw.get(at..at.saturating_add(compressed as usize)) else {
+    if sources > cap {
+        return false;
+    }
+    let Some(stream) = raw.get(at..) else {
         return false;
     };
     let mut inflated = brotli_decompressor::Decompressor::new(stream, 64 * 1024).take(cap + 1);
@@ -409,4 +429,56 @@ pub(super) fn is_whole_sfnt(bytes: &[u8]) -> bool {
             }
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::woff2_within;
+
+    /// A one-table woff2 whose directory entry is `entry`, followed by `stream`.
+    fn woff2(entry: &[u8], stream: &[u8]) -> Vec<u8> {
+        let mut f = Vec::new();
+        f.extend_from_slice(b"wOF2");
+        f.extend_from_slice(&0x0001_0000u32.to_be_bytes()); // flavor
+        f.extend_from_slice(&0u32.to_be_bytes()); // length
+        f.extend_from_slice(&1u16.to_be_bytes()); // numTables
+        f.extend_from_slice(&0u16.to_be_bytes()); // reserved
+        f.extend_from_slice(&40u32.to_be_bytes()); // totalSfntSize, within every cap below
+        f.extend_from_slice(&1u32.to_be_bytes()); // totalCompressedSize
+        f.extend_from_slice(&[0u8; 24]); // versions, meta and private
+        f.extend_from_slice(entry);
+        f.extend_from_slice(stream);
+        f
+    }
+
+    /// The directory is walked as the decoder walks it: a spelled-out `glyf` at
+    /// version 0 carries a transform length, so a decoy empty stream (`0x06`) in
+    /// that slot does not hide the stream the decoder inflates; and a declared
+    /// table length past the cap is refused before the decoder reserves it.
+    /// flip: `woff2_within` resolving transforms by the tag index alone → fails
+    /// at "the decoder's stream".
+    #[test]
+    fn the_woff2_directory_is_walked_by_the_decoders_rules() {
+        // One stored (uncompressed) brotli meta-block of 100 bytes, then the last.
+        let mut stream = vec![0x30, 0x06, 0x10];
+        stream.extend_from_slice(&[7u8; 100]);
+        stream.push(0x03);
+        let mut glyf = vec![0x3f];
+        glyf.extend_from_slice(b"glyf");
+        glyf.extend_from_slice(&[0x01, 0x06]); // origLength 1, transformLength 6
+        assert!(
+            !woff2_within(&woff2(&glyf, &stream), 50),
+            "the decoder's stream, past the cap"
+        );
+        assert!(
+            woff2_within(&woff2(&glyf, &stream), 1_000),
+            "control: within the cap"
+        );
+        // An untransformed `cmap` declaring 2^28 bytes.
+        let huge = [0x00, 0x81, 0x80, 0x80, 0x80, 0x00];
+        assert!(
+            !woff2_within(&woff2(&huge, &stream), 1_000),
+            "a declared length past the cap"
+        );
+    }
 }

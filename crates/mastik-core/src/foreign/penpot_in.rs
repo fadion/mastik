@@ -633,7 +633,7 @@ impl Builder<'_> {
             && let Some(first) = children.first()
             && let Some(&mask) = self.nodes.get(first)
         {
-            if self.holds_board(first, 0) {
+            if self.holds_board(first) {
                 self.session.count(
                     Row {
                         what: "Boards used as masks",
@@ -653,17 +653,32 @@ impl Builder<'_> {
         true
     }
 
-    /// Whether shape `sid` is a board or holds one at any depth, read off the
-    /// file so it answers before the shapes' nodes are committed.
-    fn holds_board(&self, sid: &str, depth: usize) -> bool {
-        let Some(shape) = self.shapes.get(sid) else {
-            return false;
-        };
-        str_of(shape, "type") == "frame"
-            || (depth < MAX_NESTING
-                && child_ids(shape)
-                    .iter()
-                    .any(|c| self.holds_board(c, depth + 1)))
+    /// Whether shape `sid` is a board or holds one within [`MAX_NESTING`] levels,
+    /// read off the file so it answers before the shapes' nodes are committed.
+    /// Level by level, each shape once: a file listing a child twice at every
+    /// level would otherwise be walked exponentially.
+    fn holds_board(&self, sid: &str) -> bool {
+        let mut seen: FxHashSet<String> = FxHashSet::default();
+        let mut level = vec![sid.to_owned()];
+        for _ in 0..=MAX_NESTING {
+            let mut next = Vec::new();
+            for id in level {
+                let Some(shape) = self.shapes.get(&id) else {
+                    continue;
+                };
+                if str_of(shape, "type") == "frame" {
+                    return true;
+                }
+                if seen.insert(id) {
+                    next.extend(child_ids(shape));
+                }
+            }
+            if next.is_empty() {
+                break;
+            }
+            level = next;
+        }
+        false
     }
 
     /// A shape's `exports` (`{type, scale, suffix}`) as its export settings, the

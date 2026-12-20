@@ -50,8 +50,11 @@ pub fn decode(bytes: &[u8], format: ImageFormat) -> Result<ImageData, DecodeErro
     if !signature_is_accepted(bytes) {
         return Err(DecodeError::Corrupt);
     }
+    // The hint is tried only when the sniffed format was another (or none):
+    // the same decoder again would repeat the whole allocation and failure.
+    let sniffed = image::guess_format(bytes).ok();
     let (decoded, icc) = match read(bytes, None) {
-        Err(DecodeError::Corrupt) => read(bytes, Some(hinted))?,
+        Err(DecodeError::Corrupt) if sniffed != Some(hinted) => read(bytes, Some(hinted))?,
         other => other?,
     };
     let (width, height) = (decoded.width(), decoded.height());
@@ -81,6 +84,8 @@ fn read(
     format: Option<image::ImageFormat>,
 ) -> Result<(image::DynamicImage, Option<Vec<u8>>), DecodeError> {
     use image::ImageDecoder;
+    #[cfg(test)]
+    tests::READS.set(tests::READS.get() + 1);
     let corrupt = |_: image::ImageError| DecodeError::Corrupt;
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes));
     match format {
@@ -204,5 +209,37 @@ impl ToSrgb {
             }
         }
         rgba
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    thread_local! {
+        /// How many times `read` ran on this thread.
+        pub(super) static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    /// A truncated PNG labelled PNG is decoded once, not again by the hint;
+    /// bytes whose signature says nothing still fall back to the hint.
+    /// flip: `decode` retrying the hint on every `Corrupt` → fails at "once".
+    #[test]
+    fn a_picture_that_fails_to_decode_is_decoded_once() {
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(64, 64, image::Rgba([1, 2, 3, 255]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .expect("encode");
+        png.truncate(png.len() / 2);
+        READS.set(0);
+        assert!(decode(&png, ImageFormat::Png).is_err());
+        assert_eq!(READS.get(), 1, "once");
+        READS.set(0);
+        assert!(decode(&[0u8; 16], ImageFormat::Png).is_err());
+        assert_eq!(
+            READS.get(),
+            2,
+            "control: an unknown signature tries the hint"
+        );
     }
 }

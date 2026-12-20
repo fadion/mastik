@@ -89,6 +89,15 @@ const MAX_SVG_NESTING: usize = 64;
 /// above real artwork.
 const MAX_SVG_NODES: usize = 50_000;
 
+/// How many bytes of path and text the import's nodes may carry, all copies counted,
+/// before the rest is skipped and reported.
+///
+/// [`MAX_SVG_NODES`] counts nodes, not what each holds: 25,000 `<use>` of one
+/// megabyte-long path would ask for hundreds of gigabytes. A path element is
+/// counted at its in-memory size, a text at its bytes; 128 MiB sits far above real
+/// artwork.
+const MAX_SVG_CARRIED: usize = 128 << 20;
+
 /// How many CSS rules one stylesheet may declare before the rest is skipped and
 /// reported.
 ///
@@ -235,11 +244,21 @@ pub const MAX_XML_DEPTH: usize = 96;
 ///
 /// Conservative in the direction that refuses. Comments, CDATA, processing
 /// instructions and quoted attribute values are stepped over. A doctype entity may
-/// hold markup that `roxmltree` expands ten deep, so the deepest markup in any quoted
-/// doctype string counts ten times. Malformed text answers `false` for the parser.
+/// hold markup that `roxmltree` expands ten deep, so the deepest markup in any entity
+/// counts ten times. A doctype [`prolog`] cannot follow answers `true`; other
+/// malformed text answers `false`, since the parser stops there before going deeper.
 fn nests_deeper_than(svg: &str, limit: usize) -> bool {
     /// `roxmltree`'s own entity-reference depth (its `EntityReferenceLoop`).
     const ENTITY_DEPTH: usize = 10;
+    let Some(prolog) = prolog(svg) else {
+        return true;
+    };
+    let entity_depth = prolog
+        .entities
+        .iter()
+        .map(|(_, value)| markup_depth(value))
+        .max()
+        .unwrap_or(0);
     let b = svg.as_bytes();
     let find = |from: usize, needle: &[u8]| -> Option<usize> {
         b.get(from..)?
@@ -248,12 +267,13 @@ fn nests_deeper_than(svg: &str, limit: usize) -> bool {
             .map(|i| from + i)
     };
     let mut depth = 0usize;
-    let mut entity_depth = 0usize;
     let mut i = 0usize;
     while let Some(off) = b.get(i..).and_then(|r| r.iter().position(|&c| c == b'<')) {
         i += off;
         let rest = &b[i..];
-        if rest.starts_with(b"<!--") {
+        if i == prolog.doctype.start && !prolog.doctype.is_empty() {
+            i = prolog.doctype.end;
+        } else if rest.starts_with(b"<!--") {
             let Some(end) = find(i + 4, b"-->") else {
                 return false;
             };
@@ -269,31 +289,12 @@ fn nests_deeper_than(svg: &str, limit: usize) -> bool {
             };
             i = end + 2;
         } else if rest.starts_with(b"<!") {
-            // A doctype, possibly with an internal subset in brackets; a quoted
-            // string in it may be an entity value holding markup.
-            let mut j = i + 2;
-            let mut brackets = 0usize;
-            loop {
-                match b.get(j) {
-                    None => return false,
-                    Some(b'[') => brackets += 1,
-                    Some(b']') => brackets = brackets.saturating_sub(1),
-                    Some(b'>') if brackets == 0 => break,
-                    Some(&q @ (b'"' | b'\'')) => {
-                        let Some(close) =
-                            b.get(j + 1..).and_then(|r| r.iter().position(|&c| c == q))
-                        else {
-                            return false;
-                        };
-                        let value = &svg[j + 1..j + 1 + close];
-                        entity_depth = entity_depth.max(markup_depth(value));
-                        j += close + 1;
-                    }
-                    Some(_) => {}
-                }
-                j += 1;
-            }
-            i = j + 1;
+            // Declaration markup outside the prolog's doctype is malformed, and
+            // the parser stops at it.
+            let Some(end) = find(i + 2, b">") else {
+                return false;
+            };
+            i = end + 1;
         } else {
             let closing = rest.starts_with(b"</");
             // Step to the tag's `>`, over quoted attribute values.
@@ -338,35 +339,16 @@ pub const MAX_ENTITY_EXPANSIONS: u64 = 10_000;
 /// `roxmltree` limits only references per top-level reference, so a body that
 /// repeats one has no bound overall, and it appends each expansion to the text
 /// node by copying it whole: a 10 KB file ran for hours. Conservative in the
-/// direction that refuses; a reference loop counts as past the budget.
+/// direction that refuses: a reference loop, or a doctype [`prolog`] cannot follow,
+/// counts as past the budget.
 fn entities_expand_past(svg: &str) -> bool {
-    // Name → value, and the declarations' own spans, whose references count
-    // only through the entities that use them.
+    let Some(prolog) = prolog(svg) else {
+        return true;
+    };
+    // Name → value; the parser binds a reference to a name's first declaration.
     let mut values: rustc_hash::FxHashMap<&str, &str> = rustc_hash::FxHashMap::default();
-    let mut spans = Vec::new();
-    let mut from = 0;
-    while let Some(off) = svg[from..].find("<!ENTITY") {
-        let start = from + off;
-        let rest = svg[start + 8..].trim_start();
-        let name_end = rest.find(|c: char| c.is_whitespace()).unwrap_or(rest.len());
-        let name = &rest[..name_end];
-        let after = rest[name_end..].trim_start();
-        let value_at = svg.len() - after.len();
-        let end = match after.chars().next() {
-            Some(q @ ('"' | '\'')) => match after[1..].find(q) {
-                Some(close) => {
-                    if !name.starts_with('%') {
-                        values.insert(name, &after[1..1 + close]);
-                    }
-                    value_at + 1 + close + 1
-                }
-                None => return false,
-            },
-            // External (`SYSTEM`, `PUBLIC`): never resolved.
-            _ => value_at,
-        };
-        spans.push(start..end);
-        from = end;
+    for &(name, value) in &prolog.entities {
+        values.entry(name).or_insert(value);
     }
     if values.is_empty() {
         return false;
@@ -415,7 +397,8 @@ fn entities_expand_past(svg: &str) -> bool {
     let mut memo = rustc_hash::FxHashMap::default();
     let (mut bytes, mut expansions) = (0u64, 0u64);
     for (i, _) in svg.match_indices('&') {
-        if spans.iter().any(|s| s.contains(&i)) {
+        // References inside the doctype count only through the entities that use them.
+        if prolog.doctype.contains(&i) {
             continue;
         }
         let Some((name, _)) = references(&svg[i..]).next() else {
@@ -431,6 +414,141 @@ fn entities_expand_past(svg: &str) -> bool {
         }
     }
     false
+}
+
+/// What precedes a document's root element, as the pre-scans need it.
+struct Prolog<'a> {
+    /// The doctype's byte range, empty when there is none.
+    doctype: std::ops::Range<usize>,
+    /// Every internal entity, general or parameter, as `(name, value)` in declaration
+    /// order: `roxmltree` binds both kinds to the name and resolves a reference to its
+    /// first declaration.
+    entities: Vec<(&'a str, &'a str)>,
+}
+
+/// `svg`'s prolog, read by `roxmltree`'s own grammar so that the pre-scans see the
+/// entities the parser will: comments and PIs are stepped over, and `ELEMENT`,
+/// `ATTLIST` and `NOTATION` end at their first `>`. `None` for a doctype this cannot
+/// follow; an unreadable comment or PI before it answers no doctype, since the parser
+/// stops there.
+fn prolog(svg: &str) -> Option<Prolog<'_>> {
+    let b = svg.as_bytes();
+    let space = |c: &u8| matches!(c, b' ' | b'\t' | b'\n' | b'\r');
+    let skip_spaces = |i: &mut usize| {
+        while b.get(*i).is_some_and(space) {
+            *i += 1;
+        }
+    };
+    let find = |from: usize, needle: &[u8]| -> Option<usize> {
+        b.get(from..)?
+            .windows(needle.len())
+            .position(|w| w == needle)
+            .map(|i| from + i)
+    };
+    let none = Prolog {
+        doctype: 0..0,
+        entities: Vec::new(),
+    };
+    let mut i = if b.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        3
+    } else {
+        0
+    };
+    loop {
+        skip_spaces(&mut i);
+        let (open, close): (&[u8], &[u8]) = if b[i..].starts_with(b"<!--") {
+            (b"<!--", b"-->")
+        } else if b[i..].starts_with(b"<?") {
+            (b"<?", b"?>")
+        } else {
+            break;
+        };
+        let Some(end) = find(i + open.len(), close) else {
+            return Some(none);
+        };
+        i = end + close.len();
+    }
+    if !b[i..].starts_with(b"<!DOCTYPE") {
+        return Some(none);
+    }
+    let start = i;
+    // Past `quote`'s closing match, from the byte after the opening one.
+    let past_quote = |from: usize, quote: u8| -> Option<usize> {
+        b.get(from..)?
+            .iter()
+            .position(|&c| c == quote)
+            .map(|at| from + at + 1)
+    };
+    // The name and external id, whose literals may hold `[` or `>`.
+    i += 9;
+    loop {
+        match *b.get(i)? {
+            b'[' => break,
+            b'>' => {
+                return Some(Prolog {
+                    doctype: start..i + 1,
+                    entities: Vec::new(),
+                });
+            }
+            q @ (b'"' | b'\'') => i = past_quote(i + 1, q)?,
+            _ => i += 1,
+        }
+    }
+    i += 1;
+    let mut entities = Vec::new();
+    loop {
+        skip_spaces(&mut i);
+        let rest = b.get(i..).filter(|r| !r.is_empty())?;
+        if rest.starts_with(b"<!ENTITY") {
+            i += 8;
+            skip_spaces(&mut i);
+            if b.get(i) == Some(&b'%') {
+                i += 1;
+                skip_spaces(&mut i);
+            }
+            let name_at = i;
+            while b
+                .get(i)
+                .is_some_and(|c| !space(c) && !matches!(c, b'"' | b'\'' | b'>'))
+            {
+                i += 1;
+            }
+            let name = &svg[name_at..i];
+            skip_spaces(&mut i);
+            if let q @ (b'"' | b'\'') = *b.get(i)? {
+                let end = past_quote(i + 1, q)?;
+                entities.push((name, &svg[i + 1..end - 1]));
+                i = end;
+            }
+            // To the declaration's `>`, over an external id's literals.
+            loop {
+                match *b.get(i)? {
+                    b'>' => break,
+                    q @ (b'"' | b'\'') => i = past_quote(i + 1, q)?,
+                    _ => i += 1,
+                }
+            }
+            i += 1;
+        } else if rest.starts_with(b"<!--") {
+            i = find(i + 4, b"-->")? + 3;
+        } else if rest.starts_with(b"<?") {
+            i = find(i + 2, b"?>")? + 2;
+        } else if rest.starts_with(b"<!ELEMENT")
+            || rest.starts_with(b"<!ATTLIST")
+            || rest.starts_with(b"<!NOTATION")
+        {
+            i = find(i, b">")? + 1;
+        } else if rest.starts_with(b"]") {
+            i += 1;
+            skip_spaces(&mut i);
+            return (b.get(i) == Some(&b'>')).then_some(Prolog {
+                doctype: start..i + 1,
+                entities,
+            });
+        } else {
+            return None;
+        }
+    }
 }
 
 /// The deepest element nesting in an entity value, stepped as [`nests_deeper_than`]
@@ -534,6 +652,11 @@ pub fn import<'s>(
         ids,
         ops: Vec::new(),
         created: 0,
+        viewport: view_box(root)
+            .map(|r| r.size())
+            .or_else(|| declared_pair(root)),
+        carried: 0,
+        heads: rustc_hash::FxHashMap::default(),
         child_counts: rustc_hash::FxHashMap::default(),
         shapes: 0,
         skipped: Vec::new(),
@@ -854,10 +977,15 @@ fn view_box(root: roxmltree::Node<'_, '_>) -> Option<kurbo::Rect> {
 /// `preserveAspectRatio` is not read; the default `xMidYMid meet` (fit, centred) is
 /// what this computes, so only markup that deliberately distorts itself differs.
 fn view_transform(root: roxmltree::Node<'_, '_>) -> Affine {
-    let Some(vb) = view_box(root) else {
+    fit_view(root, declared_pair(root))
+}
+
+/// `el`'s `viewBox` fitted into a viewport `size` wide and high, as one affine.
+fn fit_view(el: roxmltree::Node<'_, '_>, size: Option<Size>) -> Affine {
+    let Some(vb) = view_box(el) else {
         return Affine::IDENTITY;
     };
-    let Some(size) = declared_pair(root) else {
+    let Some(size) = size else {
         // No box to fit into (a non-positive size lands here too): the drawing's own
         // units are the space and the viewBox only gives its origin.
         return Affine::translate((-vb.x0, -vb.y0));
@@ -989,6 +1117,13 @@ struct Builder<'a, 'd, 'input> {
     ops: Vec<Operation>,
     /// Nodes emitted, against [`MAX_SVG_NODES`]; unlike [`Self::shapes`] it counts all.
     created: usize,
+    /// The nearest viewport's size in user units, which a nested `<svg>`'s missing or
+    /// percentage `width`/`height` is read against; `None` when the root declares none.
+    viewport: Option<Size>,
+    /// Bytes of path and text the nodes carry, against [`MAX_SVG_CARRIED`].
+    carried: usize,
+    /// Each `<marker>`'s head and drawing span, read once however many strokes name it.
+    heads: rustc_hash::FxHashMap<roxmltree::NodeId, Option<(crate::marker::Marker, f64)>>,
     /// Children given to each parent so far, so [`Self::index_in`] is a lookup.
     child_counts: rustc_hash::FxHashMap<NodeId, usize>,
     shapes: usize,
@@ -1068,12 +1203,17 @@ mod tests {
     /// Arithmetic on finite numbers that overflows, a transform product (within a
     /// list, or an element's with its shape's own placement), a `viewBox` fit, a
     /// radial radius past `f32` and a `NaN%` start offset, is dropped or held
-    /// rather than refused by the commit.
-    /// flip: `parse_transform` keeping a product that overflows, or `shape`
-    /// keeping the element × placement product → `imported` panics at the commit.
+    /// rather than refused by the commit; a nested `<svg>`, a `<use>` and a
+    /// `<text>`'s placement too.
+    /// flip: `Builder::compose` keeping the element × placement product →
+    /// `imported` panics at the commit.
     #[test]
     fn overflowing_arithmetic_does_not_fail_the_import() {
         for svg in [
+            r#"<svg xmlns="http://www.w3.org/2000/svg"><svg x="1e308" transform="scale(10)"><rect width="1" height="1"/></svg></svg>"#,
+            r##"<svg xmlns="http://www.w3.org/2000/svg"><defs><rect id="r" width="1" height="1"/></defs><use href="#r" x="1e308" transform="scale(10)"/></svg>"##,
+            r#"<svg xmlns="http://www.w3.org/2000/svg"><text x="1e308" dx="1e308">A</text></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg"><text x="1e308" transform="scale(10)">A</text></svg>"#,
             r#"<svg xmlns="http://www.w3.org/2000/svg"><g transform="scale(1e200) scale(1e200)"><rect width="10" height="10"/></g></svg>"#,
             r#"<svg xmlns="http://www.w3.org/2000/svg"><rect transform="scale(10)" x="1e308" width="10" height="10"/></svg>"#,
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 1e-310 1e-310"><rect width="10" height="10"/></svg>"#,
@@ -4482,6 +4622,98 @@ mod tests {
         );
     }
 
+    /// One long path copied by `<use>` or by a reused `clip-path` stops at
+    /// `MAX_SVG_CARRIED` and says so, and a single copy imports whole.
+    /// flip: `Builder::carry` always answering `true` → fails at "the user is told".
+    #[test]
+    fn copies_of_one_long_path_stop_at_the_carried_budget() {
+        let d = format!("M0 0{}", " L1 1".repeat(4_000));
+        let path_bytes = |out: &Import| -> usize {
+            out.tx
+                .0
+                .iter()
+                .map(|op| match op {
+                    Operation::CreateNode {
+                        kind: NodeKind::Path { path, .. },
+                        ..
+                    } => std::mem::size_of_val(path.elements()),
+                    _ => 0,
+                })
+                .sum()
+        };
+        let read = |svg: &str| {
+            let mut ids = IdSource::new(1);
+            let root = ids.mint();
+            import(svg, &mut ids, root, 0, None).expect("valid SVG")
+        };
+        let uses = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg'><defs><path id='p' d='{d}'/></defs>{}</svg>",
+            "<use href='#p'/>".repeat(5_000)
+        );
+        let clips = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg'><clipPath id='c'><path d='{d}'/></clipPath>{}</svg>",
+            "<rect width='1' height='1' clip-path='url(#c)'/>".repeat(5_000)
+        );
+        for svg in [uses, clips] {
+            let out = read(&svg);
+            assert!(
+                out.skipped.iter().any(|s| s == "too many elements"),
+                "the user is told: {:?}",
+                out.skipped
+            );
+            assert!(path_bytes(&out) <= MAX_SVG_CARRIED, "{}", path_bytes(&out));
+        }
+        let one = read(&format!(
+            "<svg xmlns='http://www.w3.org/2000/svg'><defs><path id='p' d='{d}'/></defs><use href='#p'/></svg>"
+        ));
+        assert!(one.skipped.is_empty(), "control: {:?}", one.skipped);
+        assert_eq!(one.shapes, 1);
+    }
+
+    /// A `<marker>` read once for many strokes is still sized by each stroke's own
+    /// width under `userSpaceOnUse`.
+    /// flip: `line_ends` reading the memo's size without the per-stroke division →
+    /// fails at "a stroke twice as wide draws the head half as large".
+    #[test]
+    fn a_marker_is_read_once_and_sized_per_stroke() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg">
+            <marker id="m" markerUnits="userSpaceOnUse"><circle r="6"/></marker>
+            <path d="M0 0H10" stroke="#000" stroke-width="2" marker-end="url(#m)"/>
+            <path d="M0 5H10" stroke="#000" stroke-width="4" marker-end="url(#m)"/>
+            </svg>"##;
+        let (doc, out) = imported(svg);
+        let sizes: Vec<f64> = shapes(&doc, &out)
+            .into_iter()
+            .map(|id| doc.get(id).unwrap().paint().strokes[0].marker_size)
+            .collect();
+        assert_eq!(sizes.len(), 2, "{sizes:?}");
+        assert!(
+            (sizes[0] - 2.0 * sizes[1]).abs() < 1e-9,
+            "a stroke twice as wide draws the head half as large: {sizes:?}"
+        );
+    }
+
+    /// A nested `<svg>` with no `width`/`height`, or percentages, fills the
+    /// enclosing viewport, as a browser draws it.
+    /// flip: the nested arm fitting into `declared_pair` again → fails at "48 wide".
+    #[test]
+    fn a_nested_svg_without_a_size_fills_its_viewport() {
+        for nested in [
+            r#"<svg viewBox="0 0 24 24">"#,
+            r#"<svg width="100%" height="100%" viewBox="0 0 24 24">"#,
+        ] {
+            let svg = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">{nested}<rect width="24" height="24"/></svg></svg>"#
+            );
+            let (doc, out) = imported(&svg);
+            let world = world_box(&doc, shapes(&doc, &out)[0]);
+            assert!(
+                (world.width() - 48.0).abs() < 1e-6,
+                "48 wide: {nested} {world:?}"
+            );
+        }
+    }
+
     /// A gradient stop offset of `nan` still saves and reloads; the infinities are controls (they clamp).
     ///
     /// flip: removing `.filter(|f| !f.is_nan())` from `stop_of` → fails at the `io::load` assertion.
@@ -4790,6 +5022,94 @@ mod tests {
         let illustrator = "<!DOCTYPE svg [<!ENTITY ns_svg \"http://www.w3.org/2000/svg\">]>\
                            <svg xmlns=\"&ns_svg;\"><rect width=\"1\" height=\"1\"/></svg>";
         assert_eq!(read(illustrator), Ok(()));
+    }
+
+    /// The entity budget weighs the declarations the parser binds: the first of a
+    /// redeclared name, a parameter entity, and a doctype behind a comment holding a
+    /// lone quote.
+    /// flip: `entities_expand_past` keeping the last declaration of a name → fails at
+    /// "the first declaration binds".
+    #[test]
+    fn entity_declarations_are_weighed_as_the_parser_binds_them() {
+        let body = "&b;".repeat(3_000);
+        let a = "x".repeat(1_000);
+        let b = "&a;".repeat(254);
+        // The pre-scan first, so a flip fails rather than running the parser for hours.
+        let refused = |text: &str| {
+            if !entities_expand_past(text) {
+                return false;
+            }
+            let mut ids = IdSource::new(1);
+            let root = ids.mint();
+            let started = std::time::Instant::now();
+            let answer = import(text, &mut ids, root, 0, None).map(|_| ());
+            assert!(started.elapsed().as_secs() < 2, "refused at once");
+            answer == Err(SvgError::TooLarge)
+        };
+        let svg = |prefix: &str, subset: &str| {
+            format!(
+                "{prefix}<!DOCTYPE svg [{subset}]><svg xmlns=\"http://www.w3.org/2000/svg\">\
+                 <text>{body}</text></svg>"
+            )
+        };
+        let decls = format!("<!ENTITY a \"{a}\"><!ENTITY b \"{b}\">");
+        assert!(
+            refused(&svg("", &format!("{decls}<!ENTITY b \"\">"))),
+            "the first declaration binds"
+        );
+        assert!(
+            refused(&svg(
+                "",
+                &format!("<!ENTITY a \"{a}\"><!ENTITY % b \"{b}\">")
+            )),
+            "a parameter entity binds its name too"
+        );
+        assert!(
+            refused(&svg("", &format!("<!-- <!ENTITY z ' -->{decls}"))),
+            "a lone quote in a comment inside the subset"
+        );
+        assert!(
+            refused(&svg("<!-- <!ENTITY b \"\"> ' -->", &decls)),
+            "a comment before the doctype declares nothing"
+        );
+        assert!(
+            entities_expand_past(&format!("<!DOCTYPE svg [{decls} %p;]><svg/>")),
+            "a subset the prolog reader cannot follow is refused"
+        );
+        let mut ids = IdSource::new(1);
+        let root = ids.mint();
+        let control = "<!-- it's --><!DOCTYPE svg [<!-- don't --><!ENTITY e \"x\">]>\
+                       <svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"1\" height=\"1\"/>\
+                       <text>&e;</text></svg>";
+        assert!(
+            import(control, &mut ids, root, 0, None).is_ok(),
+            "control: apostrophes in comments and a small entity still import"
+        );
+    }
+
+    /// A doctype whose comment holds a lone quote no longer hides the nesting after it.
+    /// flip: `prolog` without its subset comment arm, with `nests_deeper_than`
+    /// answering `false` where `prolog` cannot read → fails at `Err(TooDeep)`.
+    #[test]
+    fn a_quote_in_a_doctype_comment_does_not_hide_the_nesting() {
+        let deep = format!(
+            "<!DOCTYPE svg [<!-- ' -->]><svg xmlns=\"http://www.w3.org/2000/svg\">{}{}</svg>",
+            "<g>".repeat(2_000),
+            "</g>".repeat(2_000)
+        );
+        let answer = on_the_main_threads_stack(move || {
+            let mut ids = IdSource::new(1);
+            let root = ids.mint();
+            import(&deep, &mut ids, root, 0, None).map(|_| ())
+        });
+        assert_eq!(answer, Err(SvgError::TooDeep));
+        assert!(
+            !nests_deeper_than(
+                r#"<!DOCTYPE svg [<!-- it's -->]><svg><g><g></g></g></svg>"#,
+                8
+            ),
+            "control: shallow content behind the same comment"
+        );
     }
 
     /// At `MAX_XML_DEPTH` the document still imports on the main thread's stack, with what lies past `MAX_SVG_NESTING` skipped and reported.
