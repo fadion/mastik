@@ -237,8 +237,8 @@ impl MastikApp {
                         // session (itself an undo step) before acting.
                         // A compare is read-only, so it has nothing to undo.
                         let comparing = self.session.compare.is_some();
-                        let can_undo = !comparing && self.session.history.can_undo();
-                        let can_redo = !comparing && self.session.history.can_redo();
+                        let dabs = self.retouch.as_ref().map(|r| r.dabs());
+                        let (can_undo, can_redo) = self.undo_redo_enabled();
                         // Redo first: the mirror again.
                         if icon_button_as(
                             ui,
@@ -247,9 +247,10 @@ impl MastikApp {
                             false,
                             can_redo,
                         )
-                        .on_hover_text(match comparing {
-                            true => "Redo — not while comparing".into(),
-                            false => crate::input::keys("Redo (Ctrl+Shift+Z)"),
+                        .on_hover_text(match (comparing, dabs.is_some()) {
+                            (true, _) => "Redo — not while comparing".into(),
+                            (false, true) => "Redo — not while retouching".into(),
+                            (false, false) => crate::input::keys("Redo (Ctrl+Shift+Z)"),
                         })
                         .clicked()
                             && can_redo
@@ -264,9 +265,10 @@ impl MastikApp {
                             false,
                             can_undo,
                         )
-                        .on_hover_text(match comparing {
-                            true => "Undo — not while comparing".into(),
-                            false => crate::input::keys("Undo (Ctrl+Z)"),
+                        .on_hover_text(match (comparing, dabs.is_some()) {
+                            (true, _) => "Undo — not while comparing".into(),
+                            (false, true) => crate::input::keys("Undo dab (Ctrl+Z)"),
+                            (false, false) => crate::input::keys("Undo (Ctrl+Z)"),
                         })
                         .clicked()
                             && can_undo
@@ -367,6 +369,22 @@ impl MastikApp {
                 }
             }
         });
+    }
+
+    /// Whether the top bar's Undo and Redo apply: neither while comparing, and
+    /// while retouching Undo takes back a dab and Redo is refused, as
+    /// [`Self::undo`] and [`Self::redo`] answer.
+    pub(crate) fn undo_redo_enabled(&self) -> (bool, bool) {
+        if self.session.compare.is_some() {
+            return (false, false);
+        }
+        match &self.retouch {
+            Some(r) => (r.dabs() > 0, false),
+            None => (
+                self.session.history.can_undo(),
+                self.session.history.can_redo(),
+            ),
+        }
     }
 
     /// Zoom to the percentage typed in the zoom dropdown, about the canvas's centre;
@@ -820,5 +838,22 @@ mod zoom_entry_tests {
         assert_eq!(app.session.camera.zoom, crate::view::MAX_ZOOM);
         app.apply_typed_zoom("nonsense");
         assert_eq!(app.session.camera.zoom, crate::view::MAX_ZOOM, "unchanged");
+    }
+
+    /// Retouching, Undo is live once a dab is laid, whatever the document's
+    /// history holds, and Redo is not.
+    /// flip: `undo_redo_enabled` reading the document's history while retouching
+    /// → fails at "no dab yet" (the fixture's history has a step) or at "a dab
+    /// to take back".
+    #[test]
+    fn retouching_the_history_doors_answer_for_the_dabs() {
+        use mastik_core::kurbo::Point;
+        let ctx = crate::theme::test_context();
+        let (mut app, _) = crate::cards::retouch::tests::retouching(&ctx);
+        assert_eq!(app.undo_redo_enabled(), (false, false), "no dab yet");
+        app.set_clone_source(Point::new(15.0, 15.0));
+        app.begin_dab(Point::new(35.0, 15.0));
+        app.end_dab();
+        assert_eq!(app.undo_redo_enabled(), (true, false), "a dab to take back");
     }
 }
