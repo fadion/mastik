@@ -15,6 +15,7 @@
 
 pub mod flow_map;
 
+use mastik_core::peniko::FontData;
 use mastik_core::prototype::{FlowRef, PlayExport};
 use mastik_core::take::{Keep, take};
 use mastik_core::variable;
@@ -482,30 +483,69 @@ pub struct FontFile {
     pub alias: Option<String>,
 }
 
-/// Every font file `doc`'s text was laid out in, once each, as the file the
-/// layout drew from: whole, whatever its licence, since a viewer types into
-/// text fields. Fallbacks count, since a run is the face that drew it; the
-/// bundled Inter does not, since the player carries it.
-///
-/// Play can switch a collection's mode, so a text whose family or weight a
-/// variable binds is laid out in each mode of that variable's collection too,
-/// and those faces go in beside the mode the file opens in.
+/// Every font file `doc`'s text may be laid out in while it plays
+/// ([`faces_played`]), once each, as the file the layout drew from: whole,
+/// whatever its licence, since a viewer types into text fields. Fallbacks
+/// count, since a run is the face that drew it; the bundled Inter does not,
+/// since the player carries it.
 pub fn fonts_used(doc: &Document, res: &Resolved) -> Vec<FontFile> {
+    faces_played(doc, res)
+        .into_iter()
+        .filter(|f| !mastik_core::text::is_bundled(f))
+        .map(|f| FontFile {
+            bytes: f.data.data().to_vec(),
+            alias: mastik_core::text::font_alias(&f),
+        })
+        .collect()
+}
+
+/// Every face `doc`'s text may draw in while it plays, once each, bundled ones
+/// included: what a thread that packs the prototype registers before it lays
+/// the text out again, since its text engine holds only what it is handed.
+///
+/// Play can switch a collection's mode and set a variable, so a text whose
+/// family or weight a variable binds is laid out again in each mode of every
+/// collection its alias chain passes through, and with each literal a *Set
+/// variable* writes to it, beside the state the file opens in.
+pub fn faces_played(doc: &Document, res: &Resolved) -> Vec<FontData> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     collect_fonts(doc, res, &mut seen, &mut out);
     let t = doc.variables();
-    let mut switched: Vec<mastik_core::variable::CollectionId> = Vec::new();
+    let mut bound: Vec<variable::VarId> = Vec::new();
     for n in doc.node_ids().filter_map(|id| doc.get(id)) {
         let vars = n.text_vars();
         for slot in [variable::TEXT_FAMILY, variable::TEXT_WEIGHT] {
-            if let Some(c) = vars[slot].and_then(|v| t.collection_of(v))
-                && c.modes.len() > 1
-                && !switched.contains(&c.id)
+            if let Some(v) = vars[slot]
+                && !bound.contains(&v)
             {
-                switched.push(c.id);
+                bound.push(v);
             }
         }
+    }
+    // An alias reads its target in the mode in force for the target's own
+    // collection, so every collection along the chain can switch the face.
+    let mut switched: Vec<mastik_core::variable::CollectionId> = Vec::new();
+    let mut walked: Vec<variable::VarId> = Vec::new();
+    let mut stack = bound.clone();
+    while let Some(v) = stack.pop() {
+        if walked.contains(&v) {
+            continue;
+        }
+        walked.push(v);
+        if let Some(c) = t.collection_of(v)
+            && c.modes.len() > 1
+            && !switched.contains(&c.id)
+        {
+            switched.push(c.id);
+        }
+        let cells = t.get(v).map(|v| v.cells.values());
+        stack.extend(
+            cells
+                .into_iter()
+                .flatten()
+                .filter_map(variable::Cell::target),
+        );
     }
     for c in switched {
         let modes: Vec<mastik_core::ModeId> = t
@@ -518,21 +558,60 @@ pub fn fonts_used(doc: &Document, res: &Resolved) -> Vec<FontFile> {
             collect_fonts(&d, &r, &mut seen, &mut out);
         }
     }
+    for (var, value) in set_literals(doc, &bound) {
+        let mut d = doc.clone();
+        let Some(v) = t.get(var) else { continue };
+        let cell = variable::Cell::from(value);
+        let var = variable::Variable {
+            cells: v.cells.keys().map(|m| (*m, cell.clone())).collect(),
+            ..v.clone()
+        };
+        // A value the table refuses (the wrong kind) is one play never draws.
+        if d.apply(&Transaction(vec![Operation::SetVariable { var }]))
+            .is_ok()
+        {
+            let r = Resolved::settled(&mut d);
+            collect_fonts(&d, &r, &mut seen, &mut out);
+        }
+    }
     out
 }
 
-/// The font files `res` laid `doc`'s text out in, past those in `seen`.
-fn collect_fonts(doc: &Document, res: &Resolved, seen: &mut HashSet<u64>, out: &mut Vec<FontFile>) {
+/// Each literal a *Set variable* on a layer writes to one of `vars`, once.
+fn set_literals(
+    doc: &Document,
+    vars: &[variable::VarId],
+) -> Vec<(variable::VarId, variable::Value)> {
+    use mastik_core::prototype::{Action, VarChange};
+    let mut out: Vec<(variable::VarId, variable::Value)> = Vec::new();
+    for n in doc.node_ids().filter_map(|id| doc.get(id)) {
+        for r in n.reactions() {
+            mastik_core::prototype::each_action(&r.value.actions, &mut |a| {
+                if let Action::SetVariable {
+                    var,
+                    change: VarChange::Set { to },
+                } = a
+                    && vars.contains(var)
+                    && to.vars().is_empty()
+                    && let Ok(v) = to.eval(&|_| None)
+                    && !out.contains(&(*var, v.clone()))
+                {
+                    out.push((*var, v));
+                }
+            });
+        }
+    }
+    out
+}
+
+/// The faces `res` laid `doc`'s text out in, past those in `seen`.
+fn collect_fonts(doc: &Document, res: &Resolved, seen: &mut HashSet<u64>, out: &mut Vec<FontData>) {
     let ids: BTreeSet<NodeId> = doc.node_ids().collect();
     for layout in ids.iter().filter_map(|id| res.text_layout(*id)) {
         for run in &layout.runs {
-            if mastik_core::text::is_bundled(&run.font) || !seen.insert(run.font.data.id()) {
-                continue;
+            if seen.insert(run.font.data.id()) {
+                out.push(run.font.clone());
             }
-            out.push(FontFile {
-                bytes: run.font.data.data().to_vec(),
-                alias: mastik_core::text::font_alias(&run.font),
-            });
         }
     }
 }
