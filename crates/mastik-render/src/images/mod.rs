@@ -2991,6 +2991,45 @@ mod tests {
         );
     }
 
+    /// A tab switch while stills decode keeps the decodes already started, so
+    /// no more than `DECODERS` run, and what they decode is held for the tab
+    /// that asked rather than decoded again when it comes back.
+    ///
+    /// flip: `land_decoded` dropping a started decode the document stopped
+    /// carrying → fails at "still owned".
+    #[test]
+    fn a_tab_switch_keeps_the_decodes_already_started() {
+        let a = doc_with(&["a1", "a2", "a3", "a4"], 8);
+        let b = doc_with(&["b1", "b2", "b3", "b4"], 8);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut store = ImageStore::new().with_video(Arc::new(WakingCodec(Mutex::new(tx))));
+        let started = ImageStore::decoders_running;
+        store.prepare(&a);
+        assert_eq!(started(&store), DECODERS, "fixture: A's first three start");
+        store.prepare(&b);
+        assert!(started(&store) <= DECODERS, "B's wait their turn");
+        // Pending, or held already if its worker finished before B's prepare.
+        for s in ["a1", "a2", "a3"] {
+            assert!(
+                store.pending(&id(s)) || store.get(&id(s)).is_some(),
+                "{s} still owned"
+            );
+        }
+        for _ in 0..DECODERS {
+            rx.recv_timeout(std::time::Duration::from_secs(10))
+                .expect("woken");
+        }
+        store.prepare(&b);
+        assert!(started(&store) <= DECODERS, "then B's start");
+        for s in ["a1", "a2", "a3"] {
+            assert!(store.get(&id(s)).is_some(), "{s} held for its tab");
+        }
+        store.settle_opens();
+        for s in ["b1", "b2", "b3", "b4"] {
+            assert!(store.get(&id(s)).is_some(), "{s} held once settled");
+        }
+    }
+
     /// A video is counted at the frames it holds, and the store keeps no more
     /// than `STALE_VIDEOS` videos the document dropped, each holding a decoder
     /// and its thread, however far under budget it is; one another open
