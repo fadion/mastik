@@ -986,6 +986,11 @@ impl RenderOverrides {
             prepared_text: shaped,
             ..Self::default()
         };
+        // A preview that carries copies is a round of the ghosts kept; one that
+        // carries none leaves them be.
+        if (tx.0.iter().chain(&follows.0)).any(|op| matches!(op, Operation::InsertSubtree { .. })) {
+            crate::ghost::next_ghost_round();
+        }
         for op in tx.0.iter().chain(&follows.0) {
             out.absorb(doc, res, op)?;
         }

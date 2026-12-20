@@ -1964,7 +1964,8 @@ fn a_ghost_boolean_previews_its_own_result_and_not_its_operands() {
 }
 
 /// An Alt-drag's copy, carried frame after frame with only its place changing,
-/// shapes its text once for the gesture, not once per frame.
+/// shapes its text once for the gesture, not once per frame, and is let go once
+/// later gestures stop asking for it.
 /// flip: `ghost_subtree` building its ghost afresh on every call → fails at
 /// "the next frames shape nothing".
 #[test]
@@ -2029,18 +2030,34 @@ fn a_carried_copy_shapes_its_text_once() {
         0,
         "the next frames shape nothing"
     );
+
+    // Gestures that carry other copies let it go after a few previews.
+    // flip: `next_ghost_round` keeping every list → fails at "let go".
+    for _ in 0..8 {
+        let (other, _) = mastik_core::document::remap_subtree(&template, &mut ids).expect("remap");
+        let carried = Transaction(vec![Operation::InsertSubtree {
+            nodes: other,
+            parent: root,
+            index: 1,
+        }]);
+        RenderOverrides::from_transaction(&doc, &res, &carried).expect("a preview");
+    }
+    let at = mastik_core::text::shapes();
+    RenderOverrides::from_transaction(&doc, &res, &frame(50.0)).expect("a preview");
+    assert!(mastik_core::text::shapes() > at, "let go");
 }
 
-/// A multi-selection Alt-drag carries one list per copy in each frame, and
-/// each copy still shapes its text once for the gesture.
-/// flip: `KEPT_GHOSTS` = 1 → fails at "the next frames shape nothing".
+/// A multi-selection Alt-drag of forty copies carries one list per copy in each
+/// frame, and each copy still shapes its text once for the gesture.
+/// flip: `ghost_subtree` keeping 32 lists → fails at "the next frames shape
+/// nothing".
 #[test]
 fn copies_carried_together_shape_their_text_once() {
     let mut ids = IdSource::new(0xC3A1);
     let root = ids.mint();
     let mut doc = Document::new(root);
-    let labels = [ids.mint(), ids.mint()];
-    for (i, label) in labels.into_iter().enumerate() {
+    let labels: Vec<NodeId> = (0..40).map(|_| ids.mint()).collect();
+    for (i, label) in labels.iter().copied().enumerate() {
         doc.apply(&Transaction(vec![Operation::CreateNode {
             id: label,
             parent: root,
@@ -2092,8 +2109,8 @@ fn copies_carried_together_shape_their_text_once() {
         let ov = RenderOverrides::from_transaction(&doc, &res, &frame(x)).expect("a preview");
         assert_eq!(
             ov.ghosts_of(root).count(),
-            2,
-            "fixture: both copies carried"
+            40,
+            "fixture: every copy carried"
         );
     }
     assert_eq!(

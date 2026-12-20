@@ -40,40 +40,70 @@ pub(crate) fn frame_barred(nodes: &[mastik_core::Node], above_ok: bool) -> bool 
 /// root, or a child id the list does not contain — the conditions `Document::apply`
 /// rejects the op for.
 ///
-/// The latest lists' ghosts are kept, [`KEPT_GHOSTS`] of them, most recent
-/// first: an Alt-drag carries the same captured nodes, under ids minted for that
+/// Every list asked in the last [`KEPT_ROUNDS`] rounds keeps its ghost, however
+/// many: an Alt-drag carries the same captured nodes, under ids minted for that
 /// gesture, on every frame, one list per copy, and only each root's transform
 /// beside them changes, so their text is shaped and their booleans cut once per
-/// gesture rather than per pointer move.
+/// gesture rather than per pointer move, for any number of copies.
 pub(crate) fn ghost_subtree(
     doc: &Document,
     res: &mastik_core::Resolved,
     nodes: &[mastik_core::Node],
 ) -> Option<GhostNode> {
-    type Kept = Vec<(Vec<mastik_core::Node>, Option<GhostNode>)>;
-    thread_local! {
-        static KEPT: std::cell::RefCell<Kept> = const { std::cell::RefCell::new(Vec::new()) };
-    }
     if let Some(kept) = KEPT.with_borrow_mut(|kept| {
-        let at = kept.iter().position(|(was, _)| was.as_slice() == nodes)?;
-        let hit = kept.remove(at);
-        let ghost = hit.1.clone();
-        kept.insert(0, hit);
-        Some(ghost)
+        let round = kept.round;
+        let hit = kept
+            .lists
+            .iter_mut()
+            .find(|k| k.nodes.as_slice() == nodes)?;
+        hit.round = round;
+        Some(hit.ghost.clone())
     }) {
         return kept;
     }
     let built = build_subtree(doc, res, nodes);
     KEPT.with_borrow_mut(|kept| {
-        kept.insert(0, (nodes.to_vec(), built.clone()));
-        kept.truncate(KEPT_GHOSTS);
+        let round = kept.round;
+        kept.lists.push(KeptList {
+            nodes: nodes.to_vec(),
+            ghost: built.clone(),
+            round,
+        });
     });
     built
 }
 
-/// How many captured lists [`ghost_subtree`] keeps the ghost of: the copies of
-/// one multi-selection Alt-drag, which ask in turn every frame.
-const KEPT_GHOSTS: usize = 32;
+/// Starts a round of [`ghost_subtree`]'s asks, one preview's: a list no round of
+/// the last [`KEPT_ROUNDS`] asked for is let go.
+pub(crate) fn next_ghost_round() {
+    KEPT.with_borrow_mut(|kept| {
+        kept.round += 1;
+        let round = kept.round;
+        kept.lists.retain(|k| round - k.round < KEPT_ROUNDS);
+    });
+}
+
+/// How many rounds a list [`ghost_subtree`] built is kept unasked: more than
+/// one, so a frame that previews two carried transactions in turn keeps both.
+const KEPT_ROUNDS: u64 = 4;
+
+/// One captured list and its ghost, with the round that last asked for it.
+struct KeptList {
+    nodes: Vec<mastik_core::Node>,
+    ghost: Option<GhostNode>,
+    round: u64,
+}
+
+/// [`ghost_subtree`]'s lists, and the round under way.
+#[derive(Default)]
+struct Kept {
+    lists: Vec<KeptList>,
+    round: u64,
+}
+
+thread_local! {
+    static KEPT: std::cell::RefCell<Kept> = std::cell::RefCell::new(Kept::default());
+}
 
 /// [`ghost_subtree`], built afresh.
 fn build_subtree(
