@@ -3660,6 +3660,86 @@ fn outline_stroke_turns_the_stroke_path_about_the_layers_pivot() {
     assert_eq!(at(path), at(id), "the pivot");
 }
 
+/// A turning layer replaced by its ink alone keeps turning about its own box's
+/// pivot, not the ink's: a bottom stroke outlined, and a wide text converted.
+/// flip: `outline_stroke`'s one-path branch without `with_pivot_kept` → fails
+/// at "the stroke's pivot"; `outline_text` without it → fails at "the text's
+/// pivot".
+#[test]
+fn a_layer_replaced_by_its_ink_keeps_its_pivot() {
+    use mastik_core::motion::{Ease, Key, Property, Track, Value};
+    let mut f = Fixture::new();
+    let turn = |ids: &mut IdSource| {
+        let key = |ms, deg| Key {
+            ms,
+            value: Value::Number(deg),
+            ease: Ease::default(),
+        };
+        vec![mastik_core::Keyed::new(
+            ids.mint_item(),
+            Track {
+                property: Property::Rotation,
+                keys: vec![key(0, 0.0), key(400, 90.0)],
+                by_parent: false,
+            },
+        )]
+    };
+    let at = |f: &Fixture, n| mastik_core::keying::pivot_of(&f.doc, &f.resolved(), n);
+
+    let id = f.add(f.artboard, rect(100.0, 50.0), (20.0, 30.0));
+    let tracks = turn(&mut f.ids);
+    f.commit(Transaction(vec![
+        Operation::SetStrokes {
+            id,
+            strokes: keyed_by_position([mastik_core::Stroke {
+                width: 4.0,
+                sides: mastik_core::StrokeSides::Bottom,
+                ..Default::default()
+            }]),
+        },
+        Operation::SetTracks { id, tracks },
+    ]));
+    let before = at(&f, id);
+    let (tx, made) = build::outline_stroke(&f.doc, &f.resolved(), &mut f.ids, id).unwrap();
+    f.commit(tx);
+    assert!(
+        matches!(f.doc.get(made).unwrap().kind(), NodeKind::Path { .. }),
+        "fixture: the one-path branch"
+    );
+    assert_eq!(at(&f, made), before, "the stroke's pivot");
+
+    let NodeKind::Text {
+        style,
+        spans,
+        para_spans,
+        paragraph,
+        block,
+        ..
+    } = text_node()
+    else {
+        unreachable!()
+    };
+    let wide = NodeKind::Text {
+        content: "Buy".into(),
+        style,
+        spans,
+        para_spans,
+        paragraph,
+        block,
+        sizing: mastik_core::TextSizing::Fixed(mastik_core::kurbo::Size::new(300.0, 40.0)),
+        on_path: None,
+        on_path_flip: false,
+        on_path_offset: 0.0,
+    };
+    let t = f.add(f.artboard, wide, (20.0, 120.0));
+    let tracks = turn(&mut f.ids);
+    f.commit(Transaction(vec![Operation::SetTracks { id: t, tracks }]));
+    let before = at(&f, t);
+    let (tx, made) = build::outline_text(&f.doc, &f.resolved(), &mut f.ids, t).unwrap();
+    f.commit(tx);
+    assert_eq!(at(&f, made), before, "the text's pivot");
+}
+
 /// An inside or outside stroke is cut to the shape as its fill reads it: two
 /// same-wound squares read even-odd leave their overlap a hole, where an inside
 /// stroke lays no ink and an outside one does.
@@ -4304,10 +4384,13 @@ fn converting_underlined_text_keeps_the_underline() {
 /// *Convert to path* keeps a run's own colour: two inks give a group of two
 /// paths, the node's paint and the run's red, where the text stood; one ink of
 /// the run's own (a style colour over the whole text) gives one path in it. A fill
-/// track goes to the path in the node's fills, a turn to the group.
+/// track goes to the path in the node's fills, a stroke's to every path, a turn
+/// to the group; the one path in a run's ink takes no fill track.
 /// flip: `outline_text` tracing `outline_with_decorations` into one path again →
 /// fails at "a group"; retargeting the tracks whole to the group → fails at "the
-/// turn on the group".
+/// turn on the group", as does its stroke-track arm sending them to the group;
+/// its one-ink return keeping fill tracks → fails at "no fill track on its one
+/// ink".
 #[test]
 fn converting_text_keeps_each_runs_colour() {
     use mastik_core::peniko::Color;
@@ -4354,15 +4437,32 @@ fn converting_text_keeps_each_runs_colour() {
     let two = f.add(f.artboard, coloured("Hello", false), (20.0, 20.0));
     let one = f.add(f.artboard, coloured("Hi", true), (20.0, 80.0));
     let fills_of = |f: &Fixture, id: NodeId| f.doc.get(id).unwrap().paint().fills.clone();
-    // The text's fill colour and its turn are animated.
-    f.commit(Transaction(vec![Operation::SetFills {
-        id: two,
-        fills: keyed_by_position([mastik_core::Fill {
+    // The text's fill colour, its stroke's colour and its turn are animated.
+    let black = || {
+        keyed_by_position([mastik_core::Fill {
             brush: mastik_core::Brush::Solid(Color::BLACK).into(),
             visible: true,
-        }]),
-    }]));
+        }])
+    };
+    f.commit(Transaction(vec![
+        Operation::SetFills {
+            id: two,
+            fills: black(),
+        },
+        Operation::SetStrokes {
+            id: two,
+            strokes: keyed_by_position([mastik_core::Stroke {
+                width: 1.0,
+                ..Default::default()
+            }]),
+        },
+        Operation::SetFills {
+            id: one,
+            fills: black(),
+        },
+    ]));
     let node_fills = fills_of(&f, two);
+    let stroke = f.doc.get(two).unwrap().paint().strokes[0].id;
     {
         use mastik_core::motion::{Ease, Key, Property, Track, Value};
         let track = |ids: &mut IdSource, property, a, b| {
@@ -4393,8 +4493,27 @@ fn converting_text_keeps_each_runs_colour() {
                 Value::Number(0.0),
                 Value::Number(90.0),
             ),
+            track(
+                &mut f.ids,
+                Property::StrokeColor(stroke),
+                Value::Color(Color::BLACK),
+                Value::Color(Color::WHITE),
+            ),
         ];
-        f.commit(Transaction(vec![Operation::SetTracks { id: two, tracks }]));
+        let one_fill = fills_of(&f, one)[0].id;
+        let blue = track(
+            &mut f.ids,
+            Property::Fill(one_fill),
+            Value::Color(Color::BLACK),
+            Value::Color(Color::from_rgb8(0, 0, 255)),
+        );
+        f.commit(Transaction(vec![
+            Operation::SetTracks { id: two, tracks },
+            Operation::SetTracks {
+                id: one,
+                tracks: vec![blue],
+            },
+        ]));
     }
     let res = f.resolved();
     let at = f.children_of(f.artboard).iter().position(|c| *c == two);
@@ -4433,10 +4552,17 @@ fn converting_text_keeps_each_runs_colour() {
     assert_eq!(props(made), [Property::Rotation], "the turn on the group");
     assert_eq!(
         props(parts[0]),
-        [Property::Fill(node_fills[0].id)],
-        "the fill's track on the path in the node's fills"
+        [
+            Property::StrokeColor(stroke),
+            Property::Fill(node_fills[0].id)
+        ],
+        "the fill's track on the path in the node's fills, the stroke's on each"
     );
-    assert_eq!(props(parts[1]), [], "none on the run's own ink");
+    assert_eq!(
+        props(parts[1]),
+        [Property::StrokeColor(stroke)],
+        "no fill track on the run's own ink"
+    );
 
     let res = f.resolved();
     let (tx, made) = build::outline_text(&f.doc, &res, &mut f.ids, one).expect("ink");
@@ -4446,6 +4572,11 @@ fn converting_text_keeps_each_runs_colour() {
         NodeKind::Path { .. }
     ));
     assert_eq!(brushes(&f, made), solid(red), "one path in its one ink");
+    let tracks = f.doc.get(made).unwrap().tracks();
+    assert!(
+        tracks.is_empty(),
+        "no fill track on its one ink: {tracks:?}"
+    );
 }
 
 /// **A group inside a boolean is one operand, and that is what it is for.**

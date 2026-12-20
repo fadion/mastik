@@ -1540,6 +1540,9 @@ pub fn outline_text(
         return Err(OpError::EmptyGeometry);
     };
     let (Transaction(ops), p) = replace_with_path(doc, ids, id, path)?;
+    // The ink box is not the text's layout box; with several inks the pivot
+    // goes to the group, which shares the text's local space too.
+    let ops = with_pivot_kept(ops, p, pivot_kept(doc, res, id));
     let solid = |c: peniko::Color| {
         crate::item::keyed_by_position([Fill {
             brush: crate::Brush::Solid(c).into(),
@@ -1564,7 +1567,25 @@ pub fn outline_text(
     };
     let rest: Vec<(Option<peniko::Color>, kurbo::BezPath)> = parts.collect();
     if rest.is_empty() {
-        return Ok((Transaction(recolour(ops)), p));
+        // Recoloured, the path's one fill is the run's colour, which the text's
+        // fill tracks never animated: they go, as on a path of a run's ink below.
+        let mut ops = recolour(ops);
+        if ink.is_some() {
+            for op in &mut ops {
+                if let Operation::SetTracks { id, tracks } = op
+                    && *id == p
+                {
+                    tracks.retain(|t| {
+                        !matches!(
+                            t.property,
+                            crate::motion::Property::Fill(_)
+                                | crate::motion::Property::StopColor { .. }
+                        )
+                    });
+                }
+            }
+        }
+        return Ok((Transaction(ops), p));
     }
     // Several inks: a group in the text's place carries what is the layer's
     // (transform, opacity, effects, mask, layout place, reactions…); each path in
@@ -1831,7 +1852,8 @@ pub fn outline_stroke(
     let has_fill = node.paint().fills.iter().any(|f| f.visible);
     if !has_fill && inks.len() == 1 {
         let (ink, brush, stroke) = inks.into_iter().next().expect("one ink");
-        let (mut tx, made) = replace_with_path(doc, ids, id, ink)?;
+        let (Transaction(ops), made) = replace_with_path(doc, ids, id, ink)?;
+        let mut tx = Transaction(with_pivot_kept(ops, made, pivot_kept(doc, res, id)));
         // The fills and strokes are repainted below, so their style links go: the
         // commit would otherwise write the styles' lists back over the ink.
         tx.0.retain(|op| {
@@ -1874,14 +1896,7 @@ pub fn outline_stroke(
     let local = res.used_local(doc, id).unwrap_or(node.transform());
     // The paths share the layer's transform and local space, so a turn or scale
     // track handed to them turns about the layer's pivot, not their own ink's centre.
-    let turns = node.tracks().iter().any(|t| {
-        use crate::motion::Property as P;
-        matches!(t.property, P::Rotation | P::ScaleX | P::ScaleY)
-    });
-    let pivot = turns.then(|| {
-        let layer_box = crate::query::local_box(doc, res, id).unwrap_or(kurbo::Rect::ZERO);
-        crate::node::Pivot::Local(crate::geometry::pivot_point(node.pivot(), layer_box))
-    });
+    let pivot = pivot_kept(doc, res, id);
     let mut paths = Vec::with_capacity(inks.len());
     for (i, (ink, brush, stroke)) in inks.into_iter().enumerate() {
         let made = ids.mint();
@@ -2070,6 +2085,36 @@ fn kept_by_ink(
         | P::StopColor { .. } => None,
         _ => Some(t.clone()),
     }
+}
+
+/// The pivot a layer replaced by its ink keeps, written in its local space,
+/// when a turn or scale track would read it: an unset or normalized pivot is a
+/// point of the layer's box, and read again against the smaller ink box it
+/// would turn the result about another point. `None` with no such track.
+fn pivot_kept(doc: &Document, res: &Resolved, id: NodeId) -> Option<crate::node::Pivot> {
+    let node = doc.get(id)?;
+    let turns = node.tracks().iter().any(|t| {
+        use crate::motion::Property as P;
+        matches!(t.property, P::Rotation | P::ScaleX | P::ScaleY)
+    });
+    turns.then(|| {
+        let layer_box = crate::query::local_box(doc, res, id).unwrap_or(kurbo::Rect::ZERO);
+        crate::node::Pivot::Local(crate::geometry::pivot_point(node.pivot(), layer_box))
+    })
+}
+
+/// `ops`, a [`replace_with_path`] of a layer by its ink as `made`, with the
+/// layer's pivot written as [`pivot_kept`] gives it.
+fn with_pivot_kept(
+    mut ops: Vec<Operation>,
+    made: NodeId,
+    pivot: Option<crate::node::Pivot>,
+) -> Vec<Operation> {
+    if pivot.is_some() {
+        ops.retain(|op| !matches!(op, Operation::SetPivot { id, .. } if *id == made));
+        ops.push(Operation::SetPivot { id: made, pivot });
+    }
+    ops
 }
 
 /// Whether [`outline_text`] would produce anything. Empty or all-space content
