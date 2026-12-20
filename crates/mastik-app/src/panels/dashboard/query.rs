@@ -636,10 +636,14 @@ impl MastikApp {
     /// started on, in *Best match* order.
     pub(super) fn open_results(&mut self, query: &str) {
         self.remember_search(query);
-        // A project's own search opens filtered to it.
-        if let Some(scope) = self.dash.search_scope.take() {
-            self.dash.filter = Some(scope.clone());
-            self.dash.scope_filter = Some(scope);
+        // A project's own search opens filtered to it; an unscoped one over a
+        // scoped page takes that page's filter back first.
+        match self.dash.search_scope.take() {
+            Some(scope) => {
+                self.dash.filter = Some(scope.clone());
+                self.dash.scope_filter = Some(scope);
+            }
+            None => self.dash.leave_results(),
         }
         self.dash.search_page = Some(query.trim().to_string());
         self.dash.page_sort = None;
