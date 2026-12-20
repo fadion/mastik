@@ -849,9 +849,11 @@ fn content_fill_leaves_a_lists_copies_out() {
 
 /// A colour merge over a list writes its template and leaves its copies,
 /// which the template's edit regenerates; colour review neither counts a
-/// copy's colours nor offers one only a copy draws.
+/// copy's colours nor offers one only a copy draws, which the eyedropper's
+/// census still holds.
 /// flip: `color_review`'s `rewrite` without its `copy_owner` test → fails at
-/// "no copy written"; `census` without it → fails at "not offered".
+/// "no copy written"; `census` without it → fails at "not offered";
+/// `census_drawn` skipping copies → fails at "the eyedropper's snap".
 #[test]
 fn a_colour_merge_leaves_a_lists_copies_out() {
     use mastik_core::color_review::{self, Group};
@@ -896,6 +898,11 @@ fn a_colour_merge_leaves_a_lists_copies_out() {
     assert!(
         merged.tx.subjects().iter().all(|id| *id != in_copy),
         "no copy written"
+    );
+    let drawn = color_review::census_drawn(&doc, &[l]);
+    assert!(
+        drawn.iter().any(|s| s.color == only),
+        "the eyedropper's snap"
     );
 }
 

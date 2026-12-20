@@ -122,16 +122,28 @@ pub fn roots(doc: &Document, selection: Option<&[NodeId]>) -> Vec<NodeId> {
     }
 }
 
-/// Every distinct colour inside the subtrees rooted at `roots`, most-used first.
+/// Every distinct colour inside the subtrees rooted at `roots` that a merge can
+/// rewrite, most-used first: what Colour review offers.
 ///
 /// Hidden paints count, as in Group Colors: a merge that skipped them would
 /// bring the old colour back when one is switched on.
 pub fn census(doc: &Document, roots: &[NodeId]) -> Vec<Swatch> {
+    census_of(doc, roots, false)
+}
+
+/// [`census`] with the colours a list's copies draw counted too: the colours
+/// the document shows, which the eyedropper snaps to, though a merge cannot
+/// reach a copy.
+pub fn census_drawn(doc: &Document, roots: &[NodeId]) -> Vec<Swatch> {
+    census_of(doc, roots, true)
+}
+
+fn census_of(doc: &Document, roots: &[NodeId], copies: bool) -> Vec<Swatch> {
     let mut out: Vec<(Key, Swatch)> = Vec::new();
     // A chart's parts are written only by its regeneration, and a list's copies
     // are made again from its template, so a merge cannot recolour them.
     for id in crate::build::writable_nodes(doc, roots) {
-        if crate::list::copy_owner(doc, id).is_some() {
+        if !copies && crate::list::copy_owner(doc, id).is_some() {
             continue;
         }
         each_place(doc, id, |key| {
