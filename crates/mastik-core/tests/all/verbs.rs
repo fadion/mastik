@@ -9755,11 +9755,14 @@ fn making_a_keyed_layer_a_component_says_where_its_keys_play() {
 
 /// `leave_instance` leaves an instance of the new main where the layer stood, at
 /// its index and box, and moves the main onto the page beside every layer there,
-/// its top at its screen's; a reaction naming the layer now names the instance's
-/// copy of it; a layer already on the page is refused.
+/// its top at its screen's; a reaction, a path track, a scroll effect and a
+/// scroll drive naming the layer now name the instance's copy of it; a layer
+/// already on the page is refused.
 ///
 /// flip: `leave_instance` reparenting the main into its old parent → fails at "the main sits on the page";
-/// `leave_instance` without `pointed_at_copies` → fails at "now names the instance's copy".
+/// `leave_instance` without `pointed_at_copies` → fails at "now names the instance's copy";
+/// `pointed_at_copies` without its tracks, play or timeline arm → fails at that one's
+/// "names the copy".
 #[test]
 fn make_component_can_leave_an_instance_in_its_place() {
     let (mut doc, mut ids, page) = blank();
@@ -9784,6 +9787,57 @@ fn make_component_can_leave_an_instance_in_its_place() {
             { "trigger": "Click", "actions": [{ "ScrollTo": { "layer": card.to_wire() } }] }
         ] }),
     );
+    // The button travels the card's outline and fades with its scroll; the
+    // screen's timeline follows the card's scroll.
+    {
+        use mastik_core::motion::{Drive, Ease, Key, Property, Timeline, Track, Value};
+        let key = |ms, v| Key {
+            ms,
+            value: Value::Number(v),
+            ease: Ease::default(),
+        };
+        let along = mastik_core::Keyed::new(
+            ids.mint_item(),
+            Track {
+                property: Property::Path {
+                    layer: card,
+                    turn: false,
+                },
+                keys: vec![key(0, 0.0), key(400, 1.0)],
+                by_parent: false,
+            },
+        );
+        doc.apply(&Transaction(vec![
+            Operation::SetTracks {
+                id: button,
+                tracks: vec![along],
+            },
+            Operation::SetPlay {
+                id: button,
+                play: mastik_core::prototype::LayerPlay {
+                    scroll_effect: Some(mastik_core::prototype::ScrollEffect {
+                        frame: Some(card),
+                        from: 0.0,
+                        to: 100.0,
+                        props: Vec::new(),
+                    }),
+                    ..Default::default()
+                },
+            },
+            Operation::SetTimeline {
+                id: screen,
+                timeline: Some(Timeline {
+                    drive: Drive::Scroll {
+                        frame: Some(card),
+                        from: 0.0,
+                        to: 100.0,
+                    },
+                    ..Default::default()
+                }),
+            },
+        ]))
+        .expect("fixture: the card named by a track, a play and a drive");
+    }
     let res = Resolved::rebuild(&doc);
     let was = res.world_bounds(card).unwrap();
     let index = doc
@@ -9833,6 +9887,24 @@ fn make_component_can_leave_an_instance_in_its_place() {
     assert!(
         matches!(go, mastik_core::prototype::Action::ScrollTo { layer, .. } if layer == copy),
         "a reaction naming the layer now names the instance's copy: {go:?}"
+    );
+    let b = doc.get(button).unwrap();
+    assert_eq!(
+        b.tracks()[0].property.path(),
+        Some((copy, false)),
+        "the path track names the copy"
+    );
+    assert_eq!(
+        b.play().layer_target(),
+        Some(copy),
+        "the scroll effect names the copy"
+    );
+    assert!(
+        matches!(
+            doc.get(screen).unwrap().timeline().map(|t| t.drive),
+            Some(mastik_core::motion::Drive::Scroll { frame: Some(f), .. }) if f == copy
+        ),
+        "the scroll drive names the copy"
     );
     let res = Resolved::rebuild(&doc);
     let now = res.world_bounds(instance).unwrap();
