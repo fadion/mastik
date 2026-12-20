@@ -1188,6 +1188,33 @@ mod canvas_tests {
         );
     }
 
+    /// A write that changes the mesh itself and no point (the fill's opacity)
+    /// leaves every picked point its own colour.
+    /// flip: `spread_mesh_colour` spreading on no changed point whatever else
+    /// moved → fails at "the other picked point".
+    #[test]
+    fn a_mesh_opacity_write_recolours_no_picked_point() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = app_with_a_mesh(&ctx, 2, 2);
+        let theirs = mesh_of(&app, id).points[3].colour;
+        assert_ne!(
+            mesh_of(&app, id).points[0].colour,
+            theirs,
+            "fixture: they differ"
+        );
+        if let Some(p) = &mut app.doc_now.picker {
+            p.mesh_points = vec![0, 3];
+        }
+        let brush = Brush::Mesh(mesh_of(&app, id));
+        let faded = crate::panels::paint::with_alpha(&brush, 0.5);
+        app.write_slot(id, PaintSlot::Fill(0), faded);
+        assert_eq!(
+            mesh_of(&app, id).points[3].colour,
+            theirs,
+            "the other picked point"
+        );
+    }
+
     /// An undo drops the picked points, whose indices would name other points
     /// on a mesh of other counts.
     /// flip: `document_rewound` without `clear_mesh_points` → fails at "unpicked".

@@ -218,8 +218,16 @@ impl MastikApp {
             .collect();
         // The first picked point given the colour it already has still asks for
         // it on every picked point: the controls read it while the rest differ.
+        // Not a write that changed the mesh itself (its opacity, smoothing,
+        // repeat): that one asks for no colour.
+        let mesh_moved = {
+            let mut as_was = was.clone();
+            as_was.points.clone_from(&next.points);
+            as_was != *next
+        };
         let one = match changed[..] {
             [one] => one,
+            [] if mesh_moved => return brush,
             [] => match p.mesh_points.first() {
                 Some(&first) if first < next.points.len() => first,
                 _ => return brush,
