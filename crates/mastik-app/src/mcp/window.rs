@@ -287,8 +287,10 @@ impl Documents for MastikApp {
             if self.doc_now.pen.is_some() {
                 self.finish_pen(false);
             }
-            // Point indexes may name other anchors once the agent's write lands.
+            // Point indexes may name other anchors, or other mesh points, once
+            // the agent's write lands.
             self.points.clear();
+            self.clear_mesh_points();
         }
     }
 
