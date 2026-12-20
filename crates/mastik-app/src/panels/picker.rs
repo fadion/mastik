@@ -1755,6 +1755,7 @@ impl MastikApp {
                     ui::bare_drag_value_parsed(
                         ui,
                         &mut v,
+                        10_f64.powi(-(decimals as i32)),
                         |d| {
                             d.range(0.0..=max)
                                 .speed(ui::scrub(speed))

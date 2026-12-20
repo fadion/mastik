@@ -347,7 +347,23 @@ pub fn moved_by_hand(resp: &egui::Response) -> bool {
             return true;
         }
     }
+    let pass = resp.ctx.cumulative_pass_nr();
+    if resp.ctx.data(|d| d.get_temp::<u64>(stepped_id(resp.id))) == Some(pass) {
+        return true;
+    }
     resp.ctx.memory(|m| m.has_focus(resp.id)) && resp.ctx.input(|i| i.events.iter().any(edits_text))
+}
+
+/// Mark the value control `id` stepped by a typed-into `↑`/`↓` this frame. The
+/// field consumes the arrow before [`moved_by_hand`] could see its event, so the
+/// step is told to it here.
+pub(crate) fn arrow_stepped(ctx: &egui::Context, id: egui::Id) {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| d.insert_temp(stepped_id(id), pass));
+}
+
+fn stepped_id(id: egui::Id) -> egui::Id {
+    id.with("arrow_stepped")
 }
 
 /// Mark the value control `id` dragged this frame with its number unmoved, so

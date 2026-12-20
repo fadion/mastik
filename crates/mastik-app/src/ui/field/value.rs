@@ -90,9 +90,11 @@ impl Scrub {
 /// steps `unit` a press, held by `clamp`. Matched as egui matches them, so
 /// `Shift` or `Alt` held still step. The `DragValue` then finds a value its
 /// typed text does not belong to and formats it afresh, so a clamped step reads
-/// as the bound. Whether an arrow was taken.
+/// as the bound. The step is marked on the field `id` for the edit valve
+/// (`ui::arrow_stepped`). Whether an arrow was taken.
 fn take_arrow_step(
     ctx: &egui::Context,
+    id: egui::Id,
     value: &mut f64,
     unit: f64,
     clamp: impl Fn(f64) -> f64,
@@ -107,6 +109,7 @@ fn take_arrow_step(
         return false;
     }
     *value = clamp(*value + unit * (up as f64 - down as f64));
+    crate::ui::arrow_stepped(ctx, id);
     true
 }
 
@@ -890,7 +893,7 @@ pub fn badge_field(
             let typing = boxed.memory(|m| m.has_focus(id))
                 && egui::TextEdit::load_state(boxed.ctx(), id).is_some();
             if typing {
-                take_arrow_step(boxed.ctx(), value, scrub.speed_for(true), |v| {
+                take_arrow_step(boxed.ctx(), id, value, scrub.speed_for(true), |v| {
                     scrub.settle(v)
                 });
             }
@@ -1123,7 +1126,9 @@ fn value_field_f64_marked(
             let typing = boxed.memory(|m| m.has_focus(number_id))
                 && egui::TextEdit::load_state(boxed.ctx(), number_id).is_some();
             if typing {
-                take_arrow_step(ui.ctx(), value, scrub.speed_for(true), |v| scrub.settle(v));
+                take_arrow_step(ui.ctx(), number_id, value, scrub.speed_for(true), |v| {
+                    scrub.settle(v)
+                });
             }
             let dv = build(
                 egui::DragValue::new(value)
@@ -1740,26 +1745,28 @@ pub fn bare_drag_value(
     value: &mut f64,
     build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
 ) -> egui::Response {
-    bare_drag_value_with(ui, value, Some(1.0), build, crate::ui::field_math::eval)
+    bare_drag_value_with(ui, value, 1.0, build, crate::ui::field_math::eval)
 }
 
 /// [`bare_drag_value`] reading typed text with `parser` rather than plain
 /// arithmetic — the picker's channel fields, which also take a whole colour.
-/// Their arrows step as the caller's speed says.
+/// Typed into, `↑`/`↓` step `unit`, the smallest step the field shows.
 pub fn bare_drag_value_parsed(
     ui: &mut egui::Ui,
     value: &mut f64,
+    unit: f64,
     build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
     parser: impl Fn(&str) -> Option<f64>,
 ) -> egui::Response {
-    bare_drag_value_with(ui, value, None, build, parser)
+    bare_drag_value_with(ui, value, unit, build, parser)
 }
 
-/// The bare number, its typed-into arrows stepping `unit` when there is one.
+/// The bare number, its typed-into arrows stepping `unit`, kept on a whole
+/// number of units.
 fn bare_drag_value_with(
     ui: &mut egui::Ui,
     value: &mut f64,
-    unit: Option<f64>,
+    unit: f64,
     build: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
     parser: impl Fn(&str) -> Option<f64>,
 ) -> egui::Response {
@@ -1772,10 +1779,8 @@ fn bare_drag_value_with(
             ui.memory(|m| m.has_focus(id)) && egui::TextEdit::load_state(ui.ctx(), id).is_some();
         // The range is the caller's, so the step is held to it below, by egui.
         let unstepped = *value;
-        let stepped = match unit {
-            Some(unit) if typing => take_arrow_step(ui.ctx(), value, unit, |v| v.round()),
-            _ => false,
-        };
+        let stepped =
+            typing && take_arrow_step(ui.ctx(), id, value, unit, |v| (v / unit).round() * unit);
         #[expect(
             clippy::disallowed_methods,
             reason = "the primitive the composed field rows' numbers are built on"
@@ -1792,6 +1797,8 @@ fn bare_drag_value_with(
         // egui saw the stepped value as its starting one.
         if stepped && *value != unstepped {
             resp.mark_changed();
+        } else if resp.dragged() && *value == before {
+            crate::ui::drag_moved_nothing(ui.ctx(), resp.id);
         }
         keep_typed(ui.ctx(), id, before, held, value);
         scrub_cursor(&resp);
@@ -3240,6 +3247,119 @@ mod expr_field_tests {
             100.0,
             "held to its range"
         );
+    }
+
+    /// A typed-into arrow step counts as moved for the edit valve, in a value field
+    /// and a bare one, so Enter commits it.
+    /// flip: `take_arrow_step` without its `arrow_stepped` mark → fails at "value
+    /// field".
+    #[test]
+    fn an_arrow_step_moves_the_valve() {
+        let moved = std::cell::Cell::new(false);
+        let field = |ui: &mut egui::Ui, v: &mut f64| {
+            let resp = value_field(
+                ui,
+                egui::vec2(120.0, 28.0),
+                Prefix::Text("W"),
+                v,
+                Scrub::whole(0.5),
+                |d| d,
+            );
+            moved.set(moved.get() | crate::ui::valve(&resp).moved);
+            resp
+        };
+        let none = egui::Modifiers::NONE;
+        assert_eq!(arrows(100.0, field, egui::Key::ArrowUp, none, 1), 101.0);
+        assert!(moved.take(), "value field");
+        let pct = |ui: &mut egui::Ui, v: &mut f64| {
+            ui.spacing_mut().interact_size.x = 60.0;
+            let resp = bare_drag_value(ui, v, |d| d.suffix("%").max_decimals(0));
+            moved.set(moved.get() | crate::ui::valve(&resp).moved);
+            resp
+        };
+        assert_eq!(arrows(50.0, pct, egui::Key::ArrowUp, none, 1), 51.0);
+        assert!(moved.take(), "bare field");
+    }
+
+    /// A picker channel's arrows step the unit it shows, whatever its scrub speed.
+    /// flip: `bare_drag_value_parsed` stepping by the caller's speed → fails at
+    /// "two ↑ are two".
+    #[test]
+    fn an_arrow_in_a_slow_channel_steps_its_unit() {
+        let channel = |ui: &mut egui::Ui, v: &mut f64| {
+            ui.spacing_mut().interact_size.x = 60.0;
+            bare_drag_value_parsed(
+                ui,
+                v,
+                1.0,
+                |d| {
+                    d.range(0.0..=100.0)
+                        .speed(crate::ui::scrub(0.5))
+                        .max_decimals(0)
+                        .update_while_editing(false)
+                },
+                crate::ui::field_math::eval,
+            )
+        };
+        let none = egui::Modifiers::NONE;
+        assert_eq!(
+            arrows(47.0, channel, egui::Key::ArrowUp, none, 2),
+            49.0,
+            "two ↑ are two"
+        );
+    }
+
+    /// A drag on a bare number that leaves it where it was moves no valve.
+    /// flip: `bare_drag_value_with` without its `drag_moved_nothing` → fails at
+    /// "not moved".
+    #[test]
+    fn a_bare_drag_that_moves_no_number_moves_no_valve() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let mut v = 40.0_f64;
+        let mut moved = false;
+        let mut field = |ctx: &egui::Context, events: Vec<egui::Event>| {
+            let mut rect = egui::Rect::NOTHING;
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.spacing_mut().interact_size.x = 60.0;
+                    let resp = bare_drag_value(ui, &mut v, |d| {
+                        d.suffix("%")
+                            .speed(crate::ui::scrub(0.5))
+                            .max_decimals(0)
+                            .range(0.0..=100.0)
+                    });
+                    moved |= crate::ui::valve(&resp).moved;
+                    rect = resp.rect;
+                },
+            );
+            rect
+        };
+        field(&ctx, Vec::new());
+        let rect = field(&ctx, Vec::new());
+        let from = rect.center();
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        field(
+            &ctx,
+            vec![egui::Event::PointerMoved(from), button(from, true)],
+        );
+        // Along `x = y`, where a `DragValue`'s right and up cancel.
+        for step in 1..=30 {
+            let at = from + egui::vec2(step as f32, step as f32);
+            field(&ctx, vec![egui::Event::PointerMoved(at)]);
+        }
+        field(&ctx, vec![button(from + egui::vec2(30.0, 30.0), false)]);
+        assert_eq!(v, 40.0, "fixture: the number did not move");
+        assert!(!moved, "not moved");
     }
 
     /// A value field at its bound stays there under `↑`, with `Shift` held too.
