@@ -853,19 +853,35 @@ pub fn de_collide(wanted: String, taken: &mut Vec<String>) -> String {
 ///
 /// Folders are implied by `/` in a name; no directory entries are written.
 pub fn zip(files: &[(String, Vec<u8>)]) -> std::io::Result<Vec<u8>> {
-    use std::io::Write as _;
-    let mut out = std::io::Cursor::new(Vec::new());
-    {
-        let mut w = zip::ZipWriter::new(&mut out);
-        let opts: zip::write::FileOptions<'_, ()> =
-            zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-        for (name, bytes) in files {
-            w.start_file(name.clone(), opts)?;
-            w.write_all(bytes)?;
-        }
-        w.finish()?;
-    }
+    let out = zip_into(
+        std::io::Cursor::new(Vec::new()),
+        files
+            .iter()
+            .map(|(name, bytes)| Ok((name.clone(), &bytes[..]))),
+    )?;
     Ok(out.into_inner())
+}
+
+/// Stream named files into a zip archive written to `out`, one at a time, and
+/// hand `out` back. Every archive Mastik writes goes through here, so they are
+/// all formed alike; a file that fails to open stops the archive with its error.
+pub fn zip_into<W, R>(
+    out: W,
+    files: impl IntoIterator<Item = std::io::Result<(String, R)>>,
+) -> std::io::Result<W>
+where
+    W: std::io::Write + std::io::Seek,
+    R: std::io::Read,
+{
+    let mut w = zip::ZipWriter::new(out);
+    let opts: zip::write::FileOptions<'_, ()> =
+        zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    for file in files {
+        let (name, mut read) = file?;
+        w.start_file(name, opts)?;
+        std::io::copy(&mut read, &mut w)?;
+    }
+    Ok(w.finish()?)
 }
 
 #[cfg(test)]

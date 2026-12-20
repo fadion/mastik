@@ -341,19 +341,14 @@ impl Spool {
     fn zip_to(&self, to: &std::path::Path) -> std::io::Result<()> {
         use std::io::Write as _;
         let file = std::io::BufWriter::new(std::fs::File::create(to)?);
-        let mut w = zip::ZipWriter::new(file);
-        let opts: zip::write::FileOptions<'_, ()> =
-            zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-        for (name, file) in &self.files {
-            w.start_file(name.clone(), opts)?;
-            match file {
-                Spooled::Memory(bytes) => w.write_all(bytes)?,
-                Spooled::Disk(from) => {
-                    std::io::copy(&mut std::fs::File::open(from)?, &mut w)?;
-                }
-            }
-        }
-        w.finish()?.flush()
+        let files = self.files.iter().map(|(name, file)| {
+            let read: Box<dyn std::io::Read + '_> = match file {
+                Spooled::Memory(bytes) => Box::new(&bytes[..]),
+                Spooled::Disk(from) => Box::new(std::fs::File::open(from)?),
+            };
+            Ok((name.clone(), read))
+        });
+        mastik_export::plan::zip_into(file, files)?.flush()
     }
 }
 
