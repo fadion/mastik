@@ -710,6 +710,11 @@ mod tests {
                 )),
                 "{usage}"
             );
+            // Never read as a document, whatever the working folder holds.
+            assert!(
+                cli::document_arg::COMMANDS.contains(&name),
+                "{name} is a subcommand"
+            );
             // Dispatched: a bare command is never "unknown".
             let bare = parse(&args(&[name]));
             assert!(

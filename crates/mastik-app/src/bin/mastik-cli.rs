@@ -168,4 +168,19 @@ mod tests {
         assert!(!of(&["gui", "--help"]));
         assert!(!of(&["serve"]));
     }
+
+    /// A subcommand's name is never a document, even beside a file of that name.
+    /// flip: `names_a_document_in` without its subcommand check → fails at "serve".
+    #[test]
+    fn a_subcommand_beside_a_file_of_its_name_is_not_a_document() {
+        let dir = std::env::temp_dir().join(format!("mastik-twin-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("serve"), b"").unwrap();
+        std::fs::write(dir.join("notes"), b"").unwrap();
+        let named = |arg: &str| document_arg::names_a_document_in(arg, &dir);
+        let (notes, serve) = (named("notes"), named("serve"));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(notes, "fixture: an existing file names a document");
+        assert!(!serve, "serve");
+    }
 }
