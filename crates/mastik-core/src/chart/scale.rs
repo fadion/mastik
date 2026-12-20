@@ -13,9 +13,11 @@ pub struct Ticks {
 
 impl Ticks {
     /// Where `v` falls across the domain, 0 at `min` and 1 at `max`.
+    /// Held within a million domains either side, so a value far past a thin
+    /// typed range is a far point, never infinite geometry; the plot clips it.
     pub fn t(&self, v: f64) -> f64 {
         if self.max > self.min {
-            (v - self.min) / (self.max - self.min)
+            ((v - self.min) / (self.max - self.min)).clamp(-FAR_SHARE, FAR_SHARE)
         } else {
             0.0
         }
@@ -26,6 +28,10 @@ impl Ticks {
         decimals_of(self.step)
     }
 }
+
+/// How many domains past either end [`Ticks::t`] places a value at most: far
+/// enough that a clipped line's slope is unchanged to the eye.
+const FAR_SHARE: f64 = 1e6;
 
 /// A step of 1, 2 or 5 times a power of ten, the smallest at least `raw`.
 pub fn nice_step(raw: f64) -> f64 {

@@ -454,6 +454,23 @@ fn a_chart_round_trips_and_a_bad_one_refuses_the_file() {
         n["kind"] = serde_json::json!({"Rect": {"size": {"width": 1.0, "height": 1.0}}});
     });
     assert!(io::load(on_a_rect.as_bytes()).is_err(), "a chart on a rect");
+    // flip: `typed_range_ok` with an absolute span floor → fails at "a thin range".
+    let thin = edited(&mut v, &|n| {
+        n["chart"]["options"]["value_axis"]["range"] = serde_json::json!([1e-11, 4e-11]);
+    });
+    let loaded = io::load(thin.as_bytes()).expect("a thin range on small values loads");
+    assert_eq!(
+        loaded
+            .get(f.chart)
+            .unwrap()
+            .chart()
+            .unwrap()
+            .options
+            .value_axis
+            .range,
+        Some((1e-11, 4e-11)),
+        "a thin range"
+    );
 }
 
 /// A copy carries the description and its table but never the linked file, at
