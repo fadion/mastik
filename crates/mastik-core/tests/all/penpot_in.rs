@@ -470,6 +470,34 @@ fn a_board_as_a_mask_or_in_a_boolean_does_not_fail_the_export() {
     assert_eq!(r.doc.get(o).unwrap().children(), [one(&r.doc, "OR")]);
 }
 
+/// A masked group whose mask lists each child twice at every level is asked
+/// whether it holds a board in time linear in its shapes, and comes in masked.
+/// flip: `holds_board` walking every listing again with no seen set → the
+/// test does not return.
+#[test]
+fn a_mask_listing_its_children_twice_is_read_at_once() {
+    let mut group = shape("G", "group", ROOT, (0.0, 0.0, 10.0, 10.0));
+    group["maskedGroup"] = json!(true);
+    group["shapes"] = json!(["s1", "GR"]);
+    let mut shapes = vec![group, shape("GR", "rect", "G", (0.0, 0.0, 10.0, 10.0))];
+    for i in 1..60 {
+        let parent = if i == 1 {
+            "G".to_string()
+        } else {
+            format!("s{}", i - 1)
+        };
+        let mut s = shape(&format!("s{i}"), "group", &parent, (0.0, 0.0, 10.0, 10.0));
+        let next = format!("s{}", i + 1);
+        s["shapes"] = json!([next.clone(), next]);
+        shapes.push(s);
+    }
+    shapes.push(shape("s60", "rect", "s59", (0.0, 0.0, 10.0, 10.0)));
+    let started = std::time::Instant::now();
+    let r = import(export(&["G"], shapes, &[]));
+    assert!(started.elapsed().as_secs() < 5, "read at once");
+    assert!(r.doc.get(one(&r.doc, "s1")).unwrap().mask(), "masked");
+}
+
 /// Penpot lists fills and strokes topmost first, so they come in reversed, and
 /// a dashed or dotted stroke takes Penpot's pattern for its width.
 /// flip: drop the `.rev()` on the fills in `style` → fails at the fill order.
