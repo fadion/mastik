@@ -40,30 +40,40 @@ pub(crate) fn frame_barred(nodes: &[mastik_core::Node], above_ok: bool) -> bool 
 /// root, or a child id the list does not contain — the conditions `Document::apply`
 /// rejects the op for.
 ///
-/// The last list's ghost is kept: an Alt-drag carries the same captured nodes,
-/// under ids minted for that gesture, on every frame, and only the root's
-/// transform beside them changes, so its text is shaped and its booleans cut
-/// once per gesture rather than per pointer move.
+/// The latest lists' ghosts are kept, [`KEPT_GHOSTS`] of them, most recent
+/// first: an Alt-drag carries the same captured nodes, under ids minted for that
+/// gesture, on every frame, one list per copy, and only each root's transform
+/// beside them changes, so their text is shaped and their booleans cut once per
+/// gesture rather than per pointer move.
 pub(crate) fn ghost_subtree(
     doc: &Document,
     res: &mastik_core::Resolved,
     nodes: &[mastik_core::Node],
 ) -> Option<GhostNode> {
+    type Kept = Vec<(Vec<mastik_core::Node>, Option<GhostNode>)>;
     thread_local! {
-        static LAST: std::cell::RefCell<Option<(Vec<mastik_core::Node>, Option<GhostNode>)>> =
-            const { std::cell::RefCell::new(None) };
+        static KEPT: std::cell::RefCell<Kept> = const { std::cell::RefCell::new(Vec::new()) };
     }
-    if let Some(kept) = LAST.with_borrow(|last| {
-        last.as_ref()
-            .filter(|(was, _)| was.as_slice() == nodes)
-            .map(|(_, g)| g.clone())
+    if let Some(kept) = KEPT.with_borrow_mut(|kept| {
+        let at = kept.iter().position(|(was, _)| was.as_slice() == nodes)?;
+        let hit = kept.remove(at);
+        let ghost = hit.1.clone();
+        kept.insert(0, hit);
+        Some(ghost)
     }) {
         return kept;
     }
     let built = build_subtree(doc, res, nodes);
-    LAST.with_borrow_mut(|last| *last = Some((nodes.to_vec(), built.clone())));
+    KEPT.with_borrow_mut(|kept| {
+        kept.insert(0, (nodes.to_vec(), built.clone()));
+        kept.truncate(KEPT_GHOSTS);
+    });
     built
 }
+
+/// How many captured lists [`ghost_subtree`] keeps the ghost of: the copies of
+/// one multi-selection Alt-drag, which ask in turn every frame.
+const KEPT_GHOSTS: usize = 32;
 
 /// [`ghost_subtree`], built afresh.
 fn build_subtree(

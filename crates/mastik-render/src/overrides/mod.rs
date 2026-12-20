@@ -284,8 +284,26 @@ pub struct RenderOverrides {
 /// The layouts a preview shaped, by the kind shaped. A text's layout depends on
 /// its kind alone, so a flex pass measuring a text at its slot's size and then
 /// applying that size, and every copy following it there, shape it once.
+/// Bucketed by a hash of the content and the sizing ([`memo_key`]), so a
+/// preview over thousands of texts compares a kind with its few look-alikes,
+/// not with every kind before it.
 #[derive(Default, Debug)]
-struct ShapeMemo(std::sync::Mutex<Vec<(NodeKind, TextLayout)>>);
+struct ShapeMemo(std::sync::Mutex<FxHashMap<u64, Vec<(NodeKind, TextLayout)>>>);
+
+/// [`ShapeMemo`]'s bucket for `text`: its content and its sizing's numbers.
+fn memo_key(text: &mastik_core::TextRef<'_>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = rustc_hash::FxHasher::default();
+    text.content.hash(&mut h);
+    match *text.sizing {
+        mastik_core::TextSizing::Auto => 0u8.hash(&mut h),
+        mastik_core::TextSizing::AutoHeight(w) => (1u8, w.to_bits()).hash(&mut h),
+        mastik_core::TextSizing::Fixed(s) => {
+            (2u8, s.width.to_bits(), s.height.to_bits()).hash(&mut h)
+        }
+    }
+    h.finish()
+}
 
 impl Clone for ShapeMemo {
     fn clone(&self) -> Self {
@@ -300,11 +318,12 @@ impl RenderOverrides {
     pub(super) fn shape_once(&self, kind: &NodeKind) -> Option<TextLayout> {
         let text = mastik_core::TextRef::of(kind)?;
         let mut memo = self.shaped.0.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((_, laid)) = memo.iter().find(|(k, _)| k == kind) {
+        let bucket = memo.entry(memo_key(&text)).or_default();
+        if let Some((_, laid)) = bucket.iter().find(|(k, _)| k == kind) {
             return Some(laid.clone());
         }
         let laid = mastik_core::text::layout(text);
-        memo.push((kind.clone(), laid.clone()));
+        bucket.push((kind.clone(), laid.clone()));
         Some(laid)
     }
 }

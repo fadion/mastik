@@ -2031,6 +2031,78 @@ fn a_carried_copy_shapes_its_text_once() {
     );
 }
 
+/// A multi-selection Alt-drag carries one list per copy in each frame, and
+/// each copy still shapes its text once for the gesture.
+/// flip: `KEPT_GHOSTS` = 1 → fails at "the next frames shape nothing".
+#[test]
+fn copies_carried_together_shape_their_text_once() {
+    let mut ids = IdSource::new(0xC3A1);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let labels = [ids.mint(), ids.mint()];
+    for (i, label) in labels.into_iter().enumerate() {
+        doc.apply(&Transaction(vec![Operation::CreateNode {
+            id: label,
+            parent: root,
+            index: i,
+            kind: NodeKind::Text {
+                content: format!("Label {i} carried"),
+                style: Box::new(TextStyle::default()),
+                spans: Default::default(),
+                para_spans: Default::default(),
+                paragraph: Default::default(),
+                block: Default::default(),
+                sizing: TextSizing::Auto,
+                on_path: None,
+                on_path_flip: false,
+                on_path_offset: 0.0,
+            },
+            transform: None,
+            name: None,
+        }]))
+        .expect("a label");
+    }
+    let res = Resolved::rebuild(&doc);
+    let copies: Vec<_> = labels
+        .iter()
+        .map(|l| {
+            let template = doc.capture_subtree(*l).expect("capture");
+            mastik_core::document::remap_subtree(&template, &mut ids).expect("remap")
+        })
+        .collect();
+    let frame = |x: f64| {
+        let ops = copies.iter().enumerate().flat_map(|(i, (nodes, copy))| {
+            [
+                Operation::InsertSubtree {
+                    nodes: nodes.clone(),
+                    parent: root,
+                    index: 2 + i,
+                },
+                Operation::SetTransform {
+                    id: *copy,
+                    transform: Affine::translate((x, 0.0)),
+                },
+            ]
+        });
+        Transaction(ops.collect())
+    };
+    RenderOverrides::from_transaction(&doc, &res, &frame(10.0)).expect("a preview");
+    let at = mastik_core::text::shapes();
+    for x in [20.0, 30.0, 40.0] {
+        let ov = RenderOverrides::from_transaction(&doc, &res, &frame(x)).expect("a preview");
+        assert_eq!(
+            ov.ghosts_of(root).count(),
+            2,
+            "fixture: both copies carried"
+        );
+    }
+    assert_eq!(
+        mastik_core::text::shapes() - at,
+        0,
+        "the next frames shape nothing"
+    );
+}
+
 /// A preview retyping a text in a flex row shapes each kind once: the text's
 /// new kind, and the slot's sized kind the row both measures and applies (the
 /// app's default text, box-trimmed, is placed at one).
