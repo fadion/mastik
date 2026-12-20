@@ -283,13 +283,19 @@ pub(crate) fn mark_names(
         (_, R::LegendSwatch | R::LegendLabel | R::LegendItem) if key.index != 0 => (None, None),
         (ChartKind::Pie, R::Slice | R::ValueLabel) => (read.get(key.index as usize).cloned(), None),
         (ChartKind::Scatter, R::Point | R::LegendSwatch | R::LegendLabel | R::LegendItem) => {
-            let name = series_name(key.series).or_else(|| {
+            // A grouped scatter keys its clouds past every column id, and a
+            // column may hold the same number: it names no column.
+            let group = || {
                 chart::named_marks(chart).and_then(|m| {
                     m.into_iter()
                         .nth(key.series.checked_sub(chart::MAX_COLUMNS as u32)? as usize)
                         .map(|(n, _)| n)
                 })
-            });
+            };
+            let name = match chart.mapping.group {
+                Some(_) => group(),
+                None => series_name(key.series),
+            };
             (None, name)
         }
         // A waterfall is one series: a step names its category, counted over its steps.
@@ -444,13 +450,14 @@ fn series_values(chart: &Chart, col: chart::ColumnId) -> Vec<f64> {
     let Some(c) = t.index_of(col) else {
         return Vec::new();
     };
-    let rows = chart::category_rows(chart);
+    // The rows alone: drawn for every series on every repaint, it reads no name.
+    let rows = chart::read_rows(chart);
     let order = chart::category_order(chart).unwrap_or_else(|| (0..rows.len()).collect());
     let all: Vec<f64> = order
         .iter()
         .filter_map(|i| {
             rows.get(*i)
-                .and_then(|(r, _)| chart::parse_number(&t.rows[*r][c]))
+                .and_then(|r| chart::parse_number(&t.rows[*r][c]))
         })
         .collect();
     if all.len() <= SPARK_POINTS {
@@ -3822,6 +3829,64 @@ mod tests {
             (None, None),
             "a waterfall's legend"
         );
+    }
+
+    /// A right-clicked mark names what the generator drew it as: a slice of a
+    /// pie with no category column its row number, and a grouped scatter's
+    /// point its group, though a column holds the group's key as its id.
+    /// flip: `mark_names` reading no names with no category → fails at "a row
+    /// number"; reading a grouped scatter's key as a column first → fails at
+    /// "not the column".
+    #[test]
+    fn a_mark_names_what_the_generator_drew() {
+        let ctx = crate::theme::test_context();
+        let mark_at = |app: &MastikApp, id: NodeId, role: chart::PartRole, series: Option<u32>| {
+            let n = chart_at(app, id)
+                .parts
+                .iter()
+                .find(|(k, _)| k.role == role && series.is_none_or(|s| k.series == s))
+                .map(|(_, n)| *n)
+                .expect("the mark is drawn");
+            app.session
+                .resolved
+                .world_bounds(n)
+                .expect("drawn")
+                .center()
+        };
+        let (mut app, id) = charted(&ctx, ChartKind::Pie);
+        let mut c = chart_at(&app, id);
+        c.mapping.category = None;
+        app.chart_commit(id, "Category", c);
+        pass(&ctx, &mut app);
+        let first = chart_at(&app, id)
+            .parts
+            .iter()
+            .find(|(k, _)| k.role == chart::PartRole::Slice && k.index == 0)
+            .map(|(_, n)| *n)
+            .expect("slice 0");
+        let at = app.session.resolved.world_bounds(first).unwrap().center();
+        assert_eq!(
+            mark_names(&app, id, at),
+            (Some("1".into()), None),
+            "a row number"
+        );
+
+        let (mut app, id) = charted(&ctx, ChartKind::Scatter);
+        let mut c = chart_at(&app, id);
+        c.mapping.series.truncate(1);
+        c.mapping.group = Some(chart::ColumnId(2));
+        let at = c.table.index_of(c.mapping.series[0]).unwrap();
+        let clash = chart::ColumnId(chart::MAX_COLUMNS as u32);
+        c.table.columns[at].id = clash;
+        c.mapping.series = vec![clash];
+        let column = c.table.columns[at].name.clone();
+        let group = chart::named_marks(&c).expect("groups")[0].0.clone();
+        app.chart_commit(id, "Group", c);
+        pass(&ctx, &mut app);
+        let at = mark_at(&app, id, chart::PartRole::Point, Some(clash.0));
+        let (_, named) = mark_names(&app, id, at);
+        assert_ne!(named.as_deref(), Some(column.as_str()), "not the column");
+        assert_eq!(named, Some(group), "the group");
     }
 
     /// The *Below zero* legend entry names no series and no category, on a line

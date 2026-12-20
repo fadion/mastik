@@ -242,12 +242,7 @@ fn read(chart: &Chart) -> Data {
             left_out.push(format!("Row {}: no category", i + 1));
         }
     }
-    let rows = match cat {
-        Some(_) => category_rows(chart),
-        None => (0..t.rows.len())
-            .map(|i| (i, format!("{}", i + 1)))
-            .collect(),
-    };
+    let rows = category_rows(chart);
     let mut series = Vec::new();
     for (n, &col) in chart.mapping.series.iter().enumerate() {
         let Some(at) = t.index_of(col).filter(|_| chart.draws_series(col)) else {
@@ -285,17 +280,18 @@ fn read(chart: &Chart) -> Data {
 }
 
 /// The categories the chart reads, in table order, each with the table row it
-/// was read from: the rows with a category, the name trimmed. Empty when the
-/// chart maps no category column, where the categories are row numbers. A
+/// was read from: the rows with a category, the name trimmed, or every row
+/// named by its number from 1 when the chart maps no category column. A
 /// category mark's index counts drawn places: map it through [`category_order`].
 pub fn category_rows(chart: &Chart) -> Vec<(usize, String)> {
     let t = &chart.table;
-    let Some(cat) = chart.mapping.category.and_then(|c| t.index_of(c)) else {
-        return Vec::new();
-    };
+    let cat = chart.mapping.category.and_then(|c| t.index_of(c));
     read_rows(chart)
         .into_iter()
-        .map(|r| (r, t.rows[r][cat].trim().to_string()))
+        .map(|r| match cat {
+            Some(c) => (r, t.rows[r][c].trim().to_string()),
+            None => (r, format!("{}", r + 1)),
+        })
         .collect()
 }
 
@@ -1171,8 +1167,9 @@ fn named_fill(chart: &Chart, name: &str) -> Option<BrushSource> {
 }
 
 /// The table row each category [`read`] keeps was read from, in order: the rows
-/// with a category. A note about a category's value names its row by this.
-fn read_rows(chart: &Chart) -> Vec<usize> {
+/// with a category, or every row when none is mapped. A note about a
+/// category's value names its row by this; [`category_rows`] without the names.
+pub fn read_rows(chart: &Chart) -> Vec<usize> {
     let t = &chart.table;
     let cat = chart.mapping.category.and_then(|c| t.index_of(c));
     (0..t.rows.len())

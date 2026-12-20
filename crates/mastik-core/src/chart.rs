@@ -25,7 +25,7 @@ pub use colours::{
 };
 pub use generate::{
     Generated, Part, Refusal, category_order, category_rows, generate, generate_on, palette,
-    waterfall_step_categories, waterfall_steps,
+    read_rows, waterfall_step_categories, waterfall_steps,
 };
 use ground::{AUTO_AXIS, AUTO_GRID};
 pub use ground::{
