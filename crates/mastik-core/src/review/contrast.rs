@@ -509,8 +509,8 @@ pub fn fix_transaction(
         if onto_fill && !fill_fails && !same_binding {
             // The fill is about to change under the runs that drew in it and
             // passed. A bound fill draws differently by mode, which no colour
-            // pinned onto those runs can keep.
-            if top_bound.is_some() {
+            // pinned onto those runs can keep; with no such run, nothing is lost.
+            if top_bound.is_some() && runs.iter().any(|(_, s)| s.color.is_none()) {
                 return None;
             }
             for (range, style) in &runs {
@@ -971,6 +971,67 @@ mod tests {
             fix_transaction(&doc, title, &finding, Level::Aa, Fix::Var(other), key).is_none(),
             "another variable"
         );
+    }
+
+    /// A variable fix on a text whose fill is bound but whose every run has a
+    /// colour of its own binds the fill to another variable: no run draws in
+    /// the fill, so none would lose its look.
+    /// flip: `fix_transaction` refusing a bound fill whatever the runs → fails
+    /// at "a fix".
+    #[test]
+    fn a_variable_fix_rebinds_a_fill_no_run_draws_in() {
+        let (mut doc, mut ids, _, title) = titled();
+        let (light, _, fg) = light_and_dark(&mut doc, &mut ids);
+        let grey = Color::from_rgba8(0x77, 0x77, 0x77, 255);
+        let len = crate::TextRef::of(doc.get(title).unwrap().kind())
+            .unwrap()
+            .content
+            .len();
+        let mut spans = crate::CharSpans::default();
+        spans.set(
+            0..len,
+            CharAttr::Color(Some(Color::BLACK)),
+            &Default::default(),
+        );
+        spans.set(0..6, CharAttr::Color(Some(grey)), &Default::default());
+        doc.apply(&Transaction(vec![Operation::SetTextSpans {
+            id: title,
+            spans,
+        }]))
+        .unwrap();
+        let bind = crate::build::bind_brush_at_all(&doc, &[title], crate::PaintTarget::Fill, 0, fg);
+        doc.apply(&bind).unwrap();
+        assert!(
+            run_colours(&doc, title).iter().all(Option::is_some),
+            "fixture: every run coloured"
+        );
+        let other = ids.mint_var();
+        doc.apply(&Transaction(vec![Operation::AddVariable {
+            var: crate::Variable {
+                id: other,
+                name: "ink".into(),
+                kind: crate::VarKind::Color,
+                cells: doc.variables().get(fg).unwrap().cells.clone(),
+                scope: None,
+                origin: None,
+                forked: None,
+                description: String::new(),
+            },
+        }]))
+        .unwrap();
+        let mut finding = on_white(title, grey, 4.48, 4.5, false);
+        finding.samples[0].mode = Some(light);
+        let key = ids.mint_item();
+        let tx =
+            fix_transaction(&doc, title, &finding, Level::Aa, Fix::Var(other), key).expect("a fix");
+        let after_fix = after(&doc, &tx);
+        assert_eq!(
+            run_colours(&after_fix, title)[0],
+            None,
+            "the failing run clears"
+        );
+        let fill = &after_fix.get(title).unwrap().paint().fills[0].brush;
+        assert_eq!(fill.var(), Some(other), "the fill takes the variable");
     }
 
     /// A variable fix binds at full strength, as it was scored: a faded fill's
