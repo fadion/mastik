@@ -262,6 +262,10 @@ pub struct EditorSession {
     /// Bumped with `drawn` when text is re-shaped for a landed font, so the canvas
     /// can tell that from a preview changing, whose damage it can bound.
     shaped: u64,
+    /// Lists a landed font carried across a width breakpoint
+    /// ([`Self::fonts_changed`]), made again inside the next edit's undo step: a
+    /// font landing is no edit, so it writes no step of its own.
+    width_lists: Vec<NodeId>,
     /// What each recent commit, undo and redo did to the drawing.
     ink: InkLog,
     /// How many commits this session has seen — `revision` without undo and redo.
@@ -409,6 +413,7 @@ impl EditorSession {
             revision: next_revision(),
             drawn: next_revision(),
             shaped: next_revision(),
+            width_lists: Vec::new(),
             ink: InkLog::default(),
             commits: 0,
             flex_receipt: None,
@@ -675,6 +680,7 @@ impl EditorSession {
         // Serials go on from the old history: the command log and the
         // assistant's cards still hold its serials.
         self.history = History::after(&self.history);
+        self.width_lists.clear();
         self.selection.clear();
         self.clear_preview();
         self.run = None;
@@ -707,7 +713,9 @@ impl EditorSession {
     ///
     /// The new measures can move a hugging frame across a width query, so the
     /// derived widths and charts settle as after a commit; a move there is a
-    /// document change and moves `revision`, a plain re-shape only `shaped`.
+    /// derived change and moves `revision`, a plain re-shape only `shaped`.
+    /// Nothing here touches history or marks the document unsaved: a list the
+    /// move carried across a breakpoint is made again in the next edit's step.
     pub fn fonts_changed(&mut self) {
         // `shaped` tells the canvas the re-shaped text needs the whole page drawn:
         // `drawn`, which `clear_preview` moves, alone reads as a preview change,
@@ -715,28 +723,12 @@ impl EditorSession {
         self.resolved.invalidate_text(&self.doc);
         let revision = next_revision();
         let (widths, moved) = self.settle_derived((self.revision, revision));
-        // A list whose filter reads a variable under a frame the new measures
-        // carried across a breakpoint is made again, as a commit's width settle
-        // does: joined onto the last step, the edit that asked for the font.
-        let lists = mastik_core::list::by_width(&self.doc, &widths);
-        if !lists.is_empty() {
-            let mut more = DirtySet::default();
-            if let Err(e) = mastik_core::list::regenerate_by_width_in_history(
-                &mut self.history,
-                &mut self.doc,
-                &mut self.ids,
-                &lists,
-                &mut more,
-            ) {
-                self.fail(format!("A list could not be filled: {e}"));
+        for l in mastik_core::list::by_width(&self.doc, &widths) {
+            if !self.width_lists.contains(&l) {
+                self.width_lists.push(l);
             }
-            self.ink
-                .record((self.revision, revision), &self.doc, &self.resolved, &more);
-            self.resolved.update(&self.doc, &more);
-            self.settle_derived((self.revision, revision));
-            self.save.dirty = true;
         }
-        if moved || !lists.is_empty() {
+        if moved {
             self.revision = revision;
         }
         self.shaped = next_revision();

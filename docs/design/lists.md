@@ -216,7 +216,10 @@ list's description as it drops a misplaced one.
   propagated into them, a variable detach); a regeneration outside history would leave those
   steps naming copies a later regeneration replaced. This is where
   lists part from charts, whose parts nothing else writes and whose settle runs outside history
-  (`charts.md`, *Regeneration*).
+  (`charts.md`, *Regeneration*). A font landing is no edit, so a list its new measures carried
+  across a width breakpoint keeps its rows until the next edit, whose step makes them again
+  (`EditorSession::width_lists`); a step of its own would clear redo, or join whatever step was
+  on top.
 - **Copies are saved**, so a load, an export or the CLI draws them as saved and regenerates
   nothing. In play a regeneration applies to the played copy directly (*Play*).
 - **A list whose data set the document lacks** (one pasted from another document: the clipboard

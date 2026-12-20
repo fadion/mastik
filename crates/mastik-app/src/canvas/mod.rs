@@ -3282,11 +3282,12 @@ mod tests {
 
     /// A list filtered by a variable, in a frame resized across its width
     /// query's breakpoint, passes the new mode's rows in the resize's own step,
-    /// and undo takes both back; a move outside any commit (a font landing) does
-    /// the same in `fonts_changed`.
+    /// and undo takes both back; a move outside any commit (a font landing)
+    /// writes no step and has its rows made in the next edit's.
     /// flip: `commit_inner` without its `list::by_width` regeneration → fails at
-    /// "Mobile's rows"; `fonts_changed` without it → fails at "a font landing's
-    /// rows".
+    /// "Mobile's rows"; `fonts_changed` not holding its lists → fails at "a font
+    /// landing's rows"; `fonts_changed` committing them → fails at "a font
+    /// landing writes no step".
     #[test]
     fn a_resize_across_a_breakpoint_refilters_a_list_inside() {
         use mastik_core::chart::{Column, ColumnId, Table};
@@ -3397,7 +3398,9 @@ mod tests {
         assert_eq!(titles(&s), ["Linen", "Camp"], "undo takes both back");
 
         // Narrowed with no commit, as a font landing re-measures a hugging
-        // frame: `fonts_changed` re-picks the mode and makes the rows again.
+        // frame: `fonts_changed` re-picks the mode and writes no step, so the
+        // undone resize stays redoable; the next edit makes the rows again.
+        let before = s.history.current();
         let dirty = s
             .doc
             .apply(&Transaction(vec![Operation::SetGeometry {
@@ -3410,9 +3413,16 @@ mod tests {
             .dirty;
         s.resolved.update(&s.doc, &dirty);
         s.fonts_changed();
+        assert!(
+            s.history.can_redo() && s.history.current() == before,
+            "a font landing writes no step"
+        );
+        assert!(s.commit(Transaction(vec![Operation::SetName {
+            id: home,
+            name: "Home".into(),
+        }])));
         assert_eq!(titles(&s), ["Wool"], "a font landing's rows");
     }
-
     /// Alt while drawing puts the press point at the centre, not at a corner.
     #[test]
     fn alt_grows_the_drawn_box_out_from_the_press_point() {

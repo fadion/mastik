@@ -402,7 +402,14 @@ impl EditorSession {
         // A list whose filter reads a variable, under a frame the edit resized
         // across a breakpoint, draws the other mode's rows until made again: the
         // pick moves only in the settle, after the lists above were regenerated.
-        let lists = mastik_core::list::by_width(&self.doc, &widths);
+        // Those a landed font carried across one since the last edit join them.
+        let mut lists = mastik_core::list::by_width(&self.doc, &widths);
+        for l in std::mem::take(&mut self.width_lists) {
+            let is_list = self.doc.get(l).is_some_and(|n| n.list().is_some());
+            if is_list && !lists.contains(&l) {
+                lists.push(l);
+            }
+        }
         if !lists.is_empty() {
             let mut more = DirtySet::default();
             if let Err(e) = mastik_core::list::regenerate_by_width_in_history(
