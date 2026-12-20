@@ -1930,7 +1930,7 @@ mod tests {
     fn a_half_typed_name_survives_a_window_switch() {
         let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
-        let id = egui::Id::new("variant-name-test");
+        let id = egui::Id::unique("variant-name-test");
         let frame = |events: Vec<egui::Event>, focused: bool| {
             let mut rect = egui::Rect::NOTHING;
             let _ = ctx.run_ui(

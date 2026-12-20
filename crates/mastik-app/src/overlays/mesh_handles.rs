@@ -1215,6 +1215,31 @@ mod canvas_tests {
         );
     }
 
+    /// An opacity written over its own preview, as a valve's commit frame does,
+    /// recolours no picked point either.
+    /// flip: `spread_mesh_colour` judging the mesh's own change only against the
+    /// previewed brush → fails at "the other picked point".
+    #[test]
+    fn a_mesh_opacity_committed_over_its_preview_recolours_no_picked_point() {
+        let ctx = crate::theme::test_context();
+        let (mut app, id) = app_with_a_mesh(&ctx, 2, 2);
+        let theirs = mesh_of(&app, id).points[3].colour;
+        if let Some(p) = &mut app.doc_now.picker {
+            p.mesh_points = vec![0, 3];
+        }
+        let brush = Brush::Mesh(mesh_of(&app, id));
+        let faded = crate::panels::paint::with_alpha(&brush, 0.5);
+        app.preview_slot(id, PaintSlot::Fill(0), faded.clone());
+        app.write_slot(id, PaintSlot::Fill(0), faded);
+        let m = mesh_of(&app, id);
+        assert!(
+            (m.opacity - 0.5).abs() < 1e-6,
+            "fixture: the opacity landed, {}",
+            m.opacity
+        );
+        assert_eq!(m.points[3].colour, theirs, "the other picked point");
+    }
+
     /// An undo drops the picked points, whose indices would name other points
     /// on a mesh of other counts.
     /// flip: `document_rewound` without `clear_mesh_points` → fails at "unpicked".

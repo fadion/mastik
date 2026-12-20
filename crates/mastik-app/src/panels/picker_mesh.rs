@@ -219,12 +219,27 @@ impl MastikApp {
         // The first picked point given the colour it already has still asks for
         // it on every picked point: the controls read it while the rest differ.
         // Not a write that changed the mesh itself (its opacity, smoothing,
-        // repeat): that one asks for no colour.
-        let mesh_moved = {
-            let mut as_was = was.clone();
+        // repeat): that one asks for no colour. Judged against the committed mesh
+        // as well, since `was` reads through the preview, and a valve's commit
+        // frame writes the value its last frame previewed.
+        let committed = self.session.committed_node(id).and_then(|n| {
+            let paint = n.paint();
+            let b = match slot {
+                PaintSlot::Fill(i) => &paint.fills.get(i)?.brush,
+                PaintSlot::Stroke(i) => &paint.strokes.get(i)?.brush,
+                _ => return None,
+            };
+            match self.session.doc.resolve_brush(id, b).into_owned() {
+                Brush::Mesh(m) => Some(m),
+                _ => None,
+            }
+        });
+        let moved_from = |m: &MeshGradient| {
+            let mut as_was = m.clone();
             as_was.points.clone_from(&next.points);
             as_was != *next
         };
+        let mesh_moved = moved_from(&was) || committed.as_ref().is_some_and(moved_from);
         let one = match changed[..] {
             [one] => one,
             [] if mesh_moved => return brush,
