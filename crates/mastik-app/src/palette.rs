@@ -579,21 +579,19 @@ impl MastikApp {
 
         let none = sel.is_empty();
         let need_sel = none.then_some(menu::NEEDS_SELECTION);
-        let history = &self.session.history;
-        push(
-            &mut out,
-            Cmd::verb(
-                Item::Undo,
-                (!history.can_undo()).then_some("Nothing to undo"),
-            ),
-        );
-        push(
-            &mut out,
-            Cmd::verb(
-                Item::Redo,
-                (!history.can_redo()).then_some("Nothing to redo"),
-            ),
-        );
+        // As the top bar answers: a dab while retouching, nothing while comparing.
+        let (can_undo, can_redo) = self.undo_redo_enabled();
+        let busy = if self.session.compare.is_some() {
+            Some("Not while comparing")
+        } else {
+            None
+        };
+        let undo_why = busy.or((!can_undo).then_some("Nothing to undo"));
+        let redo_why = busy
+            .or(self.retouch.is_some().then_some("Not while retouching"))
+            .or((!can_redo).then_some("Nothing to redo"));
+        push(&mut out, Cmd::verb(Item::Undo, undo_why));
+        push(&mut out, Cmd::verb(Item::Redo, redo_why));
         for tool in TOOLS {
             let why = (tool == Tool::ShapeBuilder && !self.builder_slot_usable())
                 .then_some(crate::tools::shape_builder::UNAVAILABLE);
@@ -2194,6 +2192,31 @@ pub(crate) mod tests {
         assert!(
             row.is_some_and(|r| r.enabled && !r.absent),
             "a live command"
+        );
+    }
+
+    /// Retouching, the palette's Undo is live once a dab is laid and its Redo is
+    /// dimmed with the retouch's reason, as the top bar's are.
+    /// flip: the palette's Undo and Redo reading the document's history → fails
+    /// at "Undo takes the dab back".
+    #[test]
+    fn retouching_the_palettes_undo_answers_for_the_dabs() {
+        use mastik_core::kurbo::Point;
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let (mut app, _) = crate::cards::retouch::tests::retouching(&ctx);
+        app.set_clone_source(Point::new(15.0, 15.0));
+        app.begin_dab(Point::new(35.0, 15.0));
+        app.end_dab();
+        app.toggle_palette(&ctx);
+        let pal = app.palette.take().expect("the palette opened");
+        let cmds = app.palette_commands(&pal);
+        let row = |item| cmds.iter().find(|c| c.item == item).expect("listed");
+        assert!(row(Item::Undo).enabled, "Undo takes the dab back");
+        let redo = row(Item::Redo);
+        assert!(
+            !redo.enabled && redo.why.as_deref() == Some("Not while retouching"),
+            "Redo dimmed with its reason"
         );
     }
 
