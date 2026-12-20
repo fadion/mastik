@@ -825,7 +825,7 @@ pub enum PaintSummary {
         /// The rectangle `crop` shows, `[x0, y0, x1, y1]` normalized to the
         /// picture as `orient` leaves it, kept under every fit; absent when whole.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        crop: Option<[f64; 4]>,
+        crop: Option<Box<[f64; 4]>>,
         /// The adjustments that are not at rest, by name — `{"exposure": 0.3}`;
         /// absent when none has moved. Values are the model's `-1..=1`, not the
         /// panel's percentages.
@@ -1875,7 +1875,7 @@ fn paint_summary(doc: &Document, brush: &Brush) -> PaintSummary {
             tile_scale: (img.image.tile_scale != 1.0).then_some(img.image.tile_scale),
             crop: {
                 let c = img.image.crop;
-                (c != mastik_core::image::whole_crop()).then_some([c.x0, c.y0, c.x1, c.y1])
+                (c != mastik_core::image::whole_crop()).then(|| Box::new([c.x0, c.y0, c.x1, c.y1]))
             },
             adjust: mastik_core::Adjustment::ALL
                 .iter()

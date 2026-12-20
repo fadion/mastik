@@ -762,7 +762,7 @@ mod tests {
     /// to the group's layout".
     #[test]
     fn a_layer_in_a_laid_out_group_is_left_to_its_layout() {
-        let (doc, [g, inner, item]) = doc_of(|root, [g, inner, item]| {
+        let (doc, [g, _, item]) = doc_of(|root, [g, inner, item]| {
             vec![
                 group(g, root, Affine::IDENTITY),
                 Operation::SetDisplay {

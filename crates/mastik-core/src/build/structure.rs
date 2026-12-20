@@ -461,7 +461,7 @@ fn pointed_at_copies(
         }
         let timeline = n.timeline().map(|t| crate::motion::Timeline {
             drive: t.drive.map_layers(&mut f),
-            ..t.clone()
+            ..*t
         });
         if timeline.as_ref() != n.timeline() {
             ops.push(Operation::SetTimeline { id, timeline });

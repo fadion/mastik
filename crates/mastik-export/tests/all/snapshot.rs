@@ -98,7 +98,7 @@ fn a_pictures_read_carries_its_turn_scale_and_crop() {
                 tile_scale,
                 crop,
                 ..
-            } => (*orient, *tile_scale, *crop),
+            } => (*orient, *tile_scale, crop.as_deref().copied()),
             other => panic!("not a picture: {other:?}"),
         }
     };
