@@ -348,8 +348,11 @@ impl MastikApp {
                     {
                         open = true;
                     }
+                    // Over *Mixed* the word, as the paint rows show it, so a click
+                    // through the field parses nothing and writes nothing.
                     let mut text = match &self.char_hex {
                         Some((s, buf)) if *s == slot => buf.clone(),
+                        _ if mixed => ui::MIXED_WORD.to_string(),
                         _ => ui::hex_of(shown),
                     };
                     let resp = ui::hex_edit(ui, ui::HEX_FIELD_W, CELL, &mut text);
