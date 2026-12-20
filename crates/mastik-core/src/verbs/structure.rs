@@ -458,8 +458,17 @@ pub(super) fn distribute(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbEr
         _ => Axis::Y,
     };
     let ids = existing_layers(ctx, a)?;
-    if ids.len() < 3 {
-        return Err(VerbError::Nothing("distribute needs three or more layers"));
+    // Counted as the build counts them: a layer inside another named, or one
+    // with no box, takes no part, and fewer than three is a refusal, never
+    // "already evenly spaced".
+    let taking_part = build::outermost(ctx.doc, &ids)
+        .into_iter()
+        .filter(|id| ctx.res.world_bounds(*id).is_some())
+        .count();
+    if taking_part < 3 {
+        return Err(VerbError::Nothing(
+            "distribute needs three or more layers, none inside another",
+        ));
     }
     nothing_if_empty(
         build::distribute(ctx.doc, ctx.res, &ids, axis),

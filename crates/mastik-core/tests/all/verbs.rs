@@ -7773,9 +7773,11 @@ fn reparent_into_its_own_parent_puts_it_on_top() {
     assert_eq!(kids(&doc, page), [c, a, b]);
 }
 
-/// `distribute` spaces three layers evenly along each axis, and refuses two.
+/// `distribute` spaces three layers evenly along each axis, and refuses two,
+/// counted as outermost layers.
 /// flip: `distribute` mapping `horizontal` to `Axis::Y` → the first call is refused,
-/// the three sharing one top.
+/// the three sharing one top; counting the ids as given → fails at "a layer
+/// inside another".
 #[test]
 fn distribute_spaces_three_layers_and_refuses_two() {
     let (mut doc, mut ids, page) = blank();
@@ -7804,6 +7806,19 @@ fn distribute_spaces_three_layers_and_refuses_two() {
     assert!(
         matches!(two, Err(VerbError::Nothing(_))),
         "two layers: {two:?}"
+    );
+    // A group named with one of its layers is two layers taking part, not three.
+    let g = run(
+        &mut doc,
+        &mut ids,
+        "group",
+        json!({ "nodes": [a.to_wire(), b.to_wire()] }),
+    )[0];
+    let nested = json!({ "nodes": [g.to_wire(), a.to_wire(), c.to_wire()], "axis": "vertical" });
+    let nested = answer(&doc, &mut ids, "distribute", nested);
+    assert!(
+        matches!(nested, Err(VerbError::Nothing(_))),
+        "a layer inside another: {nested:?}"
     );
 }
 
