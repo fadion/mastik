@@ -581,8 +581,10 @@ impl ScenePainter for Isolations {
 
 /// A top-level frame holding a layer brushed with a blending brush is isolated,
 /// as one holding a blending layer is, so it looks the same on the canvas as
-/// exported alone: the page and the frame each open one isolation group.
-/// flip: `holds_blend` without its brushed term → fails at "the frame too".
+/// exported alone: the page and the frame each open one isolation group, and
+/// so does an Alt-drag copy of the frame.
+/// flip: `holds_blend` without its brushed term → fails at "the frame too";
+/// `ghost_blends` without its brush term → fails at "the frame and its copy".
 #[test]
 fn a_frame_holding_a_blending_brush_is_isolated() {
     let (mut doc, path, leaf) = fixture();
@@ -625,6 +627,26 @@ fn a_frame_holding_a_blending_brush_is_isolated() {
     let mut f = Isolations::default();
     scene::build(&doc, &res, &vp, &RenderOverrides::default(), root, &mut f);
     assert_eq!(f.0, 2, "the page, and the frame too");
+
+    // An Alt-drag copy of the frame is isolated as the committed copy will be.
+    let mut ids = IdSource::new(0x50B);
+    let template = doc.capture_subtree(frame).expect("capture");
+    let (nodes, copy) = mastik_core::document::remap_subtree(&template, &mut ids).expect("remap");
+    let tx = Transaction(vec![
+        Operation::InsertSubtree {
+            nodes,
+            parent: root,
+            index: 1,
+        },
+        Operation::SetTransform {
+            id: copy,
+            transform: Affine::translate((0.0, 250.0)),
+        },
+    ]);
+    let ov = RenderOverrides::from_transaction(&doc, &res, &tx).expect("previewable");
+    let mut f = Isolations::default();
+    scene::build(&doc, &res, &vp, &ov, root, &mut f);
+    assert_eq!(f.0, 3, "the page, the frame and its copy");
 }
 
 /// A blending brush link the preview writes isolates the frame before it is

@@ -199,9 +199,14 @@ fn holds_blend(doc: &Document, res: &Resolved, ov: &RenderOverrides, id: NodeId)
             })
 }
 
-/// Whether `g`, or a ghost under it, blends: its mode or a shadow's.
+/// Whether `g`, or a ghost under it, blends: its mode or a shadow's. A ghost
+/// carrying a live brush counts as blending whatever its brush's look, which a
+/// ghost does not hold: one isolation layer too many changes no pixel.
 pub(crate) fn ghost_blends(g: &GhostNode) -> bool {
-    blends(g.blend) || shadows_blend(&g.effects) || g.children.iter().any(ghost_blends)
+    blends(g.blend)
+        || shadows_blend(&g.effects)
+        || g.brush.is_some()
+        || g.children.iter().any(ghost_blends)
 }
 
 /// Whether a visible shadow in `effects` blends.

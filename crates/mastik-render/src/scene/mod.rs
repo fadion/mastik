@@ -1477,6 +1477,13 @@ fn paint_node_pass<P: ScenePainter>(
         parent_world,
         isolates: layers.isolates(),
     });
+    // A layer leaving the frame draws outside its layers, so a background blur
+    // in it reads its backdrop from further out while the outer layers are shut.
+    let outer_open = |on: bool| {
+        if let Some(o) = walk.open.borrow_mut().last_mut() {
+            o.isolates = on && layers.isolates();
+        }
+    };
     // Children and ghosts in one z-order, as the commit will stack them.
     for slot in ov.merged_children(doc, id) {
         let child = match slot {
@@ -1501,11 +1508,13 @@ fn paint_node_pass<P: ScenePainter>(
                     if outer {
                         layers.pop_outer(painter);
                         outer = false;
+                        outer_open(false);
                     }
                 } else {
                     if !outer {
                         layers.push_outer(painter);
                         outer = true;
+                        outer_open(true);
                     }
                     reopen(painter, &mut open, &mut mask);
                 }
@@ -1550,11 +1559,13 @@ fn paint_node_pass<P: ScenePainter>(
             if outer {
                 layers.pop_outer(painter);
                 outer = false;
+                outer_open(false);
             }
         } else {
             if !outer {
                 layers.push_outer(painter);
                 outer = true;
+                outer_open(true);
             }
             reopen(painter, &mut open, &mut mask);
         }
