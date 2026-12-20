@@ -126,9 +126,14 @@ fn css_family(name: &str) -> String {
         && words.join(" ") == name
         && words.iter().all(|w| ident(w))
         && !KEYWORDS.iter().any(|k| name.eq_ignore_ascii_case(k));
-    match bare {
-        true => name.to_owned(),
-        false => format!("'{}'", name.replace('\\', "\\\\").replace('\'', "\\'")),
+    // Quoted with the mark the name does not hold, so an apostrophe needs no
+    // escape, which an importer that only strips the quotes would keep.
+    let escaped = name.replace('\\', "\\\\");
+    match (bare, name.contains('\''), name.contains('"')) {
+        (true, ..) => name.to_owned(),
+        (false, false, _) => format!("'{escaped}'"),
+        (false, true, false) => format!("\"{escaped}\""),
+        (false, true, true) => format!("'{}'", escaped.replace('\'', "\\'")),
     }
 }
 
