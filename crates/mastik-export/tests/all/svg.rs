@@ -2145,9 +2145,11 @@ fn a_family_named_with_a_number_is_quoted() {
         "quoted:\n{out}"
     );
 
-    // A name with an apostrophe is quoted with the other mark, so Mastik's own
+    // A name with an apostrophe is quoted with the other mark, with no escape
+    // an importer that only strips the quotes would keep, and Mastik's own
     // import reads the family back.
-    // flip: `css_family` quoting it in apostrophes, escaped → fails at "read back".
+    // flip: `css_family` quoting it in apostrophes, escaped → fails at "the
+    // other mark".
     let named = "Bob's Svg";
     let noto = include_bytes!("../../../mastik-app/assets/fonts/NotoEmoji.ttf").to_vec();
     assert!(mastik_core::text::register_fonts_as(noto, named));
@@ -2164,6 +2166,10 @@ fn a_family_named_with_a_number_is_quoted() {
         .expect("the family");
     let res = Resolved::rebuild(&f.doc);
     let out = svg(&f.doc, &res, f.doc.first_page(), None);
+    assert!(
+        out.contains(r#"font-family="&quot;Bob's Svg&quot;""#) && !out.contains(r"\'"),
+        "the other mark:\n{out}"
+    );
     let mut ids = mastik_core::IdSource::new(0xB0B);
     let root = ids.mint();
     let back = mastik_core::svg_in::import(&out, &mut ids, root, 0, None).expect("our own SVG");

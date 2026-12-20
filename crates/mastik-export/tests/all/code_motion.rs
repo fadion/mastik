@@ -2178,10 +2178,12 @@ fn a_visibility_track_inside_a_hidden_ancestor_is_folded() {
 
 /// An ancestor's visibility key past the timeline's end never plays, so the
 /// fold leaves it out as the player does, and the child shows from the start;
-/// under a panel hidden in its design, it never shows.
+/// under a panel hidden in its design, it never shows; its own unplayed track
+/// folds as shown, so the panel's hidden start reaches it.
 /// flip: `all_shown` sampling keys past the length → fails at "shown at 0%";
 /// `all_shown` dropping a track with no played key → fails at "never shown
-/// under a hidden panel".
+/// under a hidden panel"; returning no keys when the first track has none
+/// played → fails at "hidden with the panel at 0%".
 #[test]
 fn a_visibility_key_past_the_end_does_not_fold() {
     let mut f = dressed();
@@ -2256,10 +2258,57 @@ fn a_visibility_key_past_the_end_does_not_fold() {
         .split("@keyframes inner-vis {")
         .nth(1)
         .and_then(|s| s.split("\n}").next())
-        .unwrap_or("");
+        .expect("the inner layer's keyframes under a hidden panel");
     assert!(
         !frames.contains("--m-vis: visible"),
         "never shown under a hidden panel: {frames}"
+    );
+
+    // The layer's own track whose only key is past the end folds as its design,
+    // shown, so the panel's own hidden start still reaches it.
+    let mut panel_tracks: Vec<Track> = f
+        .doc
+        .get(panel)
+        .unwrap()
+        .tracks()
+        .iter()
+        .map(|t| t.value.clone())
+        .filter(|t| t.property != Property::Visible)
+        .collect();
+    panel_tracks.push(track(
+        Property::Visible,
+        &[(0, n(0.0), lin), (length / 2, n(1.0), lin)],
+    ));
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetVisible {
+                id: panel,
+                visible: true,
+            },
+            Operation::SetTracks {
+                id: panel,
+                tracks: keyed_by_position(panel_tracks),
+            },
+            Operation::SetTracks {
+                id: inner,
+                tracks: keyed_by_position([track(
+                    Property::Visible,
+                    &[(length + 500, n(1.0), lin)],
+                )]),
+            },
+        ]))
+        .unwrap();
+    f.res = Resolved::rebuild(&f.doc);
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    let css = file(&out, "styles.css");
+    let frames = css
+        .split("@keyframes inner-vis {")
+        .nth(1)
+        .and_then(|s| s.split("\n}").next())
+        .expect("the inner layer's keyframes with its own track unplayed");
+    assert!(
+        frames.contains("0% { --m-vis: hidden"),
+        "hidden with the panel at 0%: {frames}"
     );
 }
 

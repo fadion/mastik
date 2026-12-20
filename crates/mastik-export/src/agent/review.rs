@@ -2253,6 +2253,71 @@ mod tests {
         assert_eq!(dangling, want);
     }
 
+    /// A copy holding its main's scroll effect on a frame that is gone is not
+    /// named; the main is.
+    ///
+    /// flip: `gone_targets` without its early return on the source's play →
+    /// fails at "the main alone".
+    #[test]
+    fn a_copys_inherited_scroll_effect_target_is_said_on_the_main() {
+        let mut ids = IdSource::new(0xda9);
+        let page = ids.mint();
+        let mut doc = Document::new(page);
+        let p = page.to_wire();
+        let steps = vec![
+            layer(&p, "screen", 300.0, 0.0, frame(200.0, 200.0, "#ffffff")),
+            layer(&p, "main", 0.0, 0.0, rect(40.0, 40.0, "#000000", 0.0)),
+            json!({ "verb": "make_component", "args": { "nodes": ["@main"] }, "as": "button" }),
+        ];
+        let made = mastik_core::verbs::run_script(
+            &mut doc,
+            &mut ids,
+            mastik_core::verbs::Lent::default(),
+            &Value::Array(steps),
+        )
+        .expect("the fixture builds");
+        let screen = NodeId::from_wire(&made[0][0]).unwrap();
+        let main = NodeId::from_wire(&made[2][0]).unwrap();
+        doc.apply(&mastik_core::Transaction(vec![Operation::SetPlay {
+            id: main,
+            play: mastik_core::prototype::LayerPlay {
+                scroll_effect: Some(mastik_core::prototype::ScrollEffect {
+                    frame: Some(screen),
+                    from: 0.0,
+                    to: 100.0,
+                    props: Vec::new(),
+                }),
+                ..Default::default()
+            },
+        }]))
+        .unwrap();
+        let made = mastik_core::verbs::run_script(
+            &mut doc,
+            &mut ids,
+            mastik_core::verbs::Lent::default(),
+            &json!([
+                { "verb": "create_instance", "args": { "main": main.to_wire(), "parent": p,
+                    "x": 0, "y": 100 } },
+                { "verb": "delete_node", "args": { "nodes": [screen.to_wire()] } },
+            ]),
+        )
+        .expect("a copy, and the screen deleted");
+        let plain = NodeId::from_wire(&made[0][0]).unwrap();
+        assert_eq!(
+            doc.get(plain).unwrap().play(),
+            doc.get(main).unwrap().play(),
+            "the copy holds its main's play"
+        );
+        let res = Resolved::rebuild(&doc);
+        let scope = Scope::new(&doc, &res, &[page]);
+        let named: Vec<NodeId> = review(&scope, Options::default())
+            .into_iter()
+            .filter(|f| f.code == "dangling_target")
+            .flat_map(|f| f.ids)
+            .collect();
+        assert_eq!(named, vec![main], "the main alone");
+    }
+
     /// A copy whose raw fill or off-scale gap is its main's is not named, as
     /// binding it there would only make it an override; a copy that overrides
     /// the fill with a variable's colour still is.
@@ -2338,12 +2403,13 @@ mod tests {
         assert!(off.is_empty(), "no off-scale copy: {off:?}");
     }
 
-    /// A copy holding its main's raw radius, gap and shadow is not named where
-    /// the main is: the radius and gap a number variable holds, the shadow an
-    /// effects style.
+    /// A copy holding its main's raw radius, gap, shadow, stroke and type is
+    /// not named where the main is: the radius and gap a number variable holds,
+    /// the stroke a colour variable, the shadow an effects style, the type a
+    /// text style.
     ///
-    /// flip: `raw_matches`' radius, spacing or effects-style arm without its
-    /// `inherited` test → fails at "no plain copy".
+    /// flip: `raw_matches`' radius, spacing, stroke, effects-style or
+    /// text-style arm without its `inherited` test → fails at "no plain copy".
     #[test]
     fn a_copy_holding_its_mains_radius_gap_and_shadow_is_not_named() {
         let mut ids = IdSource::new(0xc0a);
@@ -2355,12 +2421,15 @@ mod tests {
                 "value": 8 } }),
             json!({ "verb": "add_variable", "args": { "kind": "number", "name": "Gap",
                 "value": 7 } }),
+            json!({ "verb": "add_variable", "args": { "kind": "color", "name": "Line",
+                "value": { "color": "#3366cc" } } }),
             layer(&p, "home", 300.0, 0.0, frame(400.0, 300.0, "#ffffff")),
             layer(&p, "card", 0.0, 0.0, frame(100.0, 60.0, "#ffffff")),
             json!({ "verb": "set_display", "args": { "nodes": ["@card"],
                 "display": { "Flex": { "gap": 7 } } } }),
             layer("@card", "dot", 0.0, 0.0, rect(10.0, 10.0, "#000000", 0.0)),
             layer("@card", "dash", 0.0, 0.0, rect(10.0, 10.0, "#000000", 0.0)),
+            layer("@card", "label", 0.0, 0.0, text("#000000")),
             json!({ "verb": "make_component", "args": { "nodes": ["@card"] }, "as": "main" }),
         ];
         let made = mastik_core::verbs::run_script(
@@ -2378,7 +2447,30 @@ mod tests {
                 ..Default::default()
             }),
         )]);
+        let label = NodeId::from_wire(&made[8][0]).unwrap();
+        let type_of = match doc.get(label).unwrap().kind() {
+            NodeKind::Text { style, .. } => mastik_core::style::type_part(style),
+            _ => panic!("the label is a text"),
+        };
         doc.apply(&mastik_core::Transaction(vec![
+            Operation::SetStrokes {
+                id: main,
+                strokes: mastik_core::item::keyed_by_position([mastik_core::Stroke {
+                    brush: Brush::Solid(Color::from_rgb8(0x33, 0x66, 0xcc)).into(),
+                    width: 1.0,
+                    ..Default::default()
+                }]),
+            },
+            Operation::AddStyle {
+                style: mastik_core::style::Style {
+                    id: ids.mint_style(),
+                    name: "Body".into(),
+                    value: mastik_core::style::StyleValue::Text(Box::new(type_of)),
+                    origin: None,
+                    forked: None,
+                    description: String::new(),
+                },
+            },
             Operation::SetGeometry {
                 id: main,
                 geometry: mastik_core::GeometryPatch::CornerRadii(
@@ -2401,7 +2493,7 @@ mod tests {
             },
         ]))
         .unwrap();
-        let home = NodeId::from_wire(&made[2][0]).unwrap();
+        let home = NodeId::from_wire(&made[3][0]).unwrap();
         let made = mastik_core::verbs::run_script(
             &mut doc,
             &mut ids,
@@ -2411,19 +2503,28 @@ mod tests {
         )
         .expect("an instance");
         let plain = NodeId::from_wire(&made[0][0]).unwrap();
+        let copies = mastik_core::build::subtree_nodes(&doc, &[plain]);
         let res = Resolved::rebuild(&doc);
         let scope = Scope::new(&doc, &res, &[home, main]);
         let found = raw_values(&scope);
-        for what in ["A radius of 8", "A gap or padding of 7", "the style `Lift`"] {
+        for (what, owner) in [
+            ("A radius of 8", main),
+            ("A gap or padding of 7", main),
+            ("the style `Lift`", main),
+            ("A stroke of #3366cc", main),
+            ("the style `Body`", label),
+        ] {
             assert!(
                 found
                     .iter()
-                    .any(|f| f.message.contains(what) && f.ids.contains(&main)),
+                    .any(|f| f.message.contains(what) && f.ids.contains(&owner)),
                 "the main's {what}: {found:?}"
             );
         }
         assert!(
-            !found.iter().any(|f| f.ids.contains(&plain)),
+            !found
+                .iter()
+                .any(|f| f.ids.iter().any(|id| copies.contains(id))),
             "no plain copy: {found:?}"
         );
     }
