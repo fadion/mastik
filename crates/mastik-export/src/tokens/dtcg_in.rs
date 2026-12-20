@@ -2430,24 +2430,43 @@ impl Review {
                 at == Some(c)
             })
         };
+        let changed = |token: usize| {
+            let tk = &file.tokens[token];
+            before(tk) != Some(tk)
+        };
+        // The collections the file adds (one renamed or deleted here) that a
+        // kept variable lands in: its cells sit only in their modes, so those
+        // mode rows are kept with it. An untouched file adds nothing.
+        let needed: BTreeSet<CollectionId> = self
+            .rows
+            .iter()
+            .filter_map(|r| match r.item {
+                Item::Var { plan, token } if changed(token) => Some(plan),
+                _ => None,
+            })
+            .flat_map(|p| self.vars[p].var.cells.keys())
+            .filter_map(|m| {
+                self.added_modes
+                    .iter()
+                    .find(|(_, mode)| mode.id == *m)
+                    .map(|(c, _)| *c)
+            })
+            .filter(|c| self.added_collections.iter().any(|x| x.id == *c))
+            .collect();
         let keep: Vec<bool> = self
             .rows
             .iter()
             .map(|r| match &r.item {
-                // A collection the file adds (one renamed or deleted here)
-                // keeps every mode row: its variables' cells sit only there.
                 Item::Mode(i) => {
                     let (c, m) = &self.added_modes[*i];
-                    self.added_collections.iter().any(|x| x.id == *c)
-                        || !landed_in(*c).any(|oc| oc.modes.contains(&m.name))
+                    needed.contains(c) || !landed_in(*c).any(|oc| oc.modes.contains(&m.name))
                 }
                 Item::Widths(w) => {
                     let (c, now) = &self.widths[*w];
                     !landed_in(*c).any(|oc| oc.widths == *now)
                 }
                 Item::Var { token, .. } | Item::Style { token, .. } | Item::Kit { token } => {
-                    let tk = &file.tokens[*token];
-                    before(tk) != Some(tk)
+                    changed(*token)
                 }
                 Item::Remove { var, path } => old
                     .tokens
