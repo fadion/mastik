@@ -2177,8 +2177,11 @@ fn a_visibility_track_inside_a_hidden_ancestor_is_folded() {
 }
 
 /// An ancestor's visibility key past the timeline's end never plays, so the
-/// fold leaves it out as the player does, and the child shows from the start.
-/// flip: `all_shown` sampling keys past the length → fails at "shown at 0%".
+/// fold leaves it out as the player does, and the child shows from the start;
+/// under a panel hidden in its design, it never shows.
+/// flip: `all_shown` sampling keys past the length → fails at "shown at 0%";
+/// `all_shown` dropping a track with no played key → fails at "never shown
+/// under a hidden panel".
 #[test]
 fn a_visibility_key_past_the_end_does_not_fold() {
     let mut f = dressed();
@@ -2236,6 +2239,27 @@ fn a_visibility_key_past_the_end_does_not_fold() {
     assert!(
         frames.contains("60%, 100% { --m-vis: hidden; }"),
         "{frames}"
+    );
+
+    // Hidden in its design, the panel stays hidden the whole run, so its child
+    // never shows: the unplayed track folds as the design it leaves.
+    f.doc
+        .apply(&Transaction(vec![Operation::SetVisible {
+            id: panel,
+            visible: false,
+        }]))
+        .unwrap();
+    f.res = Resolved::rebuild(&f.doc);
+    let out = Target::Html.export(&f.doc, &f.res, &[f.board]);
+    let css = file(&out, "styles.css");
+    let frames = css
+        .split("@keyframes inner-vis {")
+        .nth(1)
+        .and_then(|s| s.split("\n}").next())
+        .unwrap_or("");
+    assert!(
+        !frames.contains("--m-vis: visible"),
+        "never shown under a hidden panel: {frames}"
     );
 }
 

@@ -1019,7 +1019,14 @@ impl Walk<'_> {
         };
         let (folded, nodes, apart) =
             motion::visibility_fold(doc, node, self.file.shown, &own.value, false, |_| true);
-        (Some(motion::all_shown(&folded, length_ms)), nodes, apart)
+        let designs: Vec<bool> = (std::iter::once(node.id()).chain(nodes.iter().copied()))
+            .map(|id| doc.shown(id))
+            .collect();
+        (
+            Some(motion::all_shown(&folded, &designs, length_ms)),
+            nodes,
+            apart,
+        )
     }
 
     /// Whether a timeline plays a visibility track on `node`.

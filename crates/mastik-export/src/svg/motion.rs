@@ -666,8 +666,11 @@ fn visibility_within(
         cm::visibility_fold(ctx.doc, ctx.node, ctx.shown, &own.value, main_side, |p| {
             ctx.ids.contains(&p)
         });
+    let designs: Vec<bool> = (std::iter::once(ctx.node.id()).chain(nodes.iter().copied()))
+        .map(|id| ctx.doc.shown(id))
+        .collect();
     (
-        (folded.len() > 1).then(|| cm::all_shown(&folded, length_ms)),
+        (folded.len() > 1).then(|| cm::all_shown(&folded, &designs, length_ms)),
         nodes,
         apart,
     )

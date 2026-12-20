@@ -867,30 +867,41 @@ pub(crate) fn visibility_fold<'a>(
 /// only while every one of them shows: a key wherever any of them changes.
 ///
 /// Each is read as the player plays it: its keys past the length dropped, and
-/// one with none left not folded, since its layer then draws its design. With
-/// the first, the layer's own, left with none, the fold has no keys either.
-pub(crate) fn all_shown(tracks: &[&Track], length_ms: u32) -> Track {
-    let played: Vec<Track> = tracks
-        .iter()
-        .map(|t| Track {
-            keys: t
-                .keys
-                .iter()
+/// one with none left folded as its layer's design, `designs` in the same order
+/// (`true` where the layer shows), since its layer then draws that. With none
+/// left in any, the fold has no keys either and the design shows.
+pub(crate) fn all_shown(tracks: &[&Track], designs: &[bool], length_ms: u32) -> Track {
+    let by_parent = tracks.first().is_some_and(|t| t.by_parent);
+    let mut any_played = false;
+    let played: Vec<Track> = (tracks.iter().enumerate())
+        .map(|(i, t)| {
+            let mut keys: Vec<Key> = (t.keys.iter())
                 .filter(|k| k.ms <= length_ms)
                 .cloned()
-                .collect(),
-            ..(*t).clone()
+                .collect();
+            any_played |= !keys.is_empty();
+            if keys.is_empty() {
+                let shows = designs.get(i).copied().unwrap_or(true);
+                keys.push(Key {
+                    ms: 0,
+                    value: Value::Number(if shows { 1.0 } else { 0.0 }),
+                    ease: Ease::default(),
+                });
+            }
+            Track {
+                keys,
+                ..(*t).clone()
+            }
         })
         .collect();
-    let by_parent = tracks.first().is_some_and(|t| t.by_parent);
-    if played.first().is_none_or(|t| t.keys.is_empty()) {
+    if !any_played {
         return Track {
             property: Property::Visible,
             keys: Vec::new(),
             by_parent,
         };
     }
-    let tracks: Vec<&Track> = played.iter().filter(|t| !t.keys.is_empty()).collect();
+    let tracks: Vec<&Track> = played.iter().collect();
     let mut times: Vec<u32> = tracks
         .iter()
         .flat_map(|t| t.keys.iter().map(|k| k.ms))
