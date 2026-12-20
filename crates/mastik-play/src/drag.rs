@@ -75,7 +75,7 @@ impl Player {
 
     /// `id`'s box in the axes `inv` takes the world into: its own box through
     /// its transforms, never the box of a turned box, else its drawn bounds.
-    fn box_through(&self, id: NodeId, inv: Affine) -> Option<mastik_core::kurbo::Rect> {
+    pub(crate) fn box_through(&self, id: NodeId, inv: Affine) -> Option<mastik_core::kurbo::Rect> {
         let size = self.res.used_kind(&self.doc, id).and_then(|k| k.box_size());
         match (size, self.res.world_transform(id)) {
             (Some(size), Some(t)) => Some((inv * t).transform_rect_bbox(

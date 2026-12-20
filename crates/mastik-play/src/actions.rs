@@ -822,10 +822,16 @@ impl Player {
     }
 
     /// `offset` held within how far `frame`'s content reaches past its box, on
-    /// the axes it scrolls.
+    /// the axes it scrolls. Measured in the frame's own axes, where the offset
+    /// is taken, so a turned frame's content reaches along its turn.
     pub(crate) fn clamp_scroll(&self, frame: NodeId, offset: Vec2) -> Vec2 {
         let axis = self.scrolls(frame);
-        let (Some(f), Some(n)) = (self.rect(frame), self.doc.get(frame)) else {
+        let inv = self
+            .res
+            .world_transform(frame)
+            .filter(|t| t.determinant().abs() > 1e-12)
+            .map_or(mastik_core::kurbo::Affine::IDENTITY, |t| t.inverse());
+        let (Some(f), Some(n)) = (self.box_through(frame, inv), self.doc.get(frame)) else {
             return Vec2::ZERO;
         };
         let mut reach = f;
@@ -834,7 +840,7 @@ impl Player {
                 .doc
                 .get(*c)
                 .is_some_and(|c| c.play().pin == prototype::Pin::Fixed);
-            if let (false, Some(r)) = (fixed, self.rect(*c)) {
+            if let (false, Some(r)) = (fixed, self.box_through(*c, inv)) {
                 reach = reach.union(r);
             }
         }

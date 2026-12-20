@@ -2169,6 +2169,41 @@ fn a_drag_scrolls_the_frame_that_scrolls_its_way() {
     );
 }
 
+/// A sideways carousel turned a quarter scrolls along its own content: an
+/// upward drag on screen runs along its x, so it scrolls by the drag's length.
+///
+/// flip: `pointer_move` scrolling by the screen's travel, not `travel_in`'s, or
+/// `clamp_scroll` measuring screen boxes → fails at "along its content".
+#[test]
+fn a_turned_frame_scrolls_along_its_content() {
+    let mut fx = Fx::new();
+    let a = fx.frame("A", 0.0, 400.0, 400.0);
+    let carousel = fx.node(a, "Carousel", frame_kind(200.0, 60.0), (200.0, 100.0));
+    fx.apply(vec![Operation::SetTransform {
+        id: carousel,
+        transform: Affine::translate((200.0, 100.0)) * Affine::rotate(std::f64::consts::FRAC_PI_2),
+    }]);
+    fx.rect(carousel, "Cards", 0.0, 0.0, 600.0, 60.0);
+    fx.play_settings(
+        carousel,
+        LayerPlay {
+            scroll: ScrollAxis::Horizontal,
+            ..LayerPlay::default()
+        },
+    );
+    let mut p = fx.play(a);
+    // Turned, the carousel stands at x 140..200, y 100..300 on screen.
+    p.input(Input::PointerMove(Point::new(170.0, 250.0)));
+    p.input(Input::PointerDown(Point::new(170.0, 250.0)));
+    p.input(Input::PointerMove(Point::new(170.0, 210.0)));
+    p.input(Input::PointerUp(Point::new(170.0, 210.0)));
+    let offset = p.scroll_offset(carousel);
+    assert!(
+        (offset - Vec2::new(40.0, 0.0)).hypot() < 1e-6,
+        "along its content: {offset:?}"
+    );
+}
+
 /// A drag nothing in the prototype takes is left to the shell, for its stage;
 /// one a scrolling frame takes is not, and neither is a press not yet a drag.
 /// A sideways carousel takes a sideways drag and leaves an upward one.
