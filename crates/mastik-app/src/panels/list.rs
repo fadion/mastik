@@ -1930,6 +1930,35 @@ pub(crate) mod tests {
         assert_eq!(count(&app), "No rows");
     }
 
+    /// The app's memo of a list's count takes the new theme's ink after a theme
+    /// switch, with no edit between.
+    /// flip: `MastikApp::list_count` keeping its memo across themes → fails at
+    /// "light ink".
+    #[test]
+    fn a_list_count_follows_a_theme_switch() {
+        use crate::theme::color::Theme;
+        let ctx = crate::theme::test_context();
+        let (mut app, inst) = with_row(&ctx);
+        let (l, set) = listed(&mut app, inst, &["A"]);
+        let mut empty = app.session.doc.data_set(set).unwrap().clone();
+        empty.table.rows.clear();
+        assert!(app.commit_edit(mastik_core::Transaction(vec![
+            mastik_core::Operation::SetDataSet {
+                id: set,
+                set: Some(Box::new(empty)),
+            }
+        ])));
+        crate::theme::apply(&ctx, Theme::Dark);
+        assert_eq!(app.list_count(l).1, crate::theme::color::warn(), "dark ink");
+        crate::theme::apply(&ctx, Theme::Light);
+        assert_eq!(
+            app.list_count(l).1,
+            crate::theme::color::warn(),
+            "light ink"
+        );
+        crate::theme::apply(&ctx, Theme::Dark);
+    }
+
     /// Deleting a row above a *Row* list's row records what the row was for the
     /// List card's note, and a gutter click in its data window picks a new row
     /// and drops the note.
