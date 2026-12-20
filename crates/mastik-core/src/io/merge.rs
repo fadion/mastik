@@ -317,19 +317,19 @@ fn merge3(
 
 /// Whether `a` and `b` are one-key objects naming different variants, or either
 /// names a different variant from `o`'s: an enum switched variant, one value
-/// whole. A variant's tag is PascalCase, as the diff reads it; a lowercase key is
-/// a struct with every other field at its skipped default, merged key by key.
+/// whole. A PascalCase key is a variant's tag. A lowercase key may be a
+/// lowercase-tagged enum (a variable's cell, a list's rows) or a struct with
+/// every other field at its skipped default: it counts as a variant only when
+/// the base is one-key too and the sides name different keys, since merged by
+/// key such an enum would hold two variants and not load.
 fn variant_differs(o: Option<&Value>, a: &Map<String, Value>, b: &Map<String, Value>) -> bool {
-    let tag = |m: &Map<String, Value>| {
-        (m.len() == 1)
-            .then(|| m.keys().next().cloned())
-            .flatten()
-            .filter(|k| k.starts_with(|c: char| c.is_ascii_uppercase()))
-    };
+    let tag = |m: &Map<String, Value>| (m.len() == 1).then(|| m.keys().next().cloned()).flatten();
+    let pascal = |k: &String| k.starts_with(|c: char| c.is_ascii_uppercase());
     let (ta, tb) = (tag(a), tag(b));
     let to = o.and_then(Value::as_object).and_then(tag);
     match (ta, tb) {
-        (Some(x), Some(y)) => x != y || to.is_some_and(|t| t != x),
+        (Some(x), Some(y)) if pascal(&x) && pascal(&y) => x != y || to.is_some_and(|t| t != x),
+        (Some(x), Some(y)) => x != y && to.is_some(),
         _ => false,
     }
 }

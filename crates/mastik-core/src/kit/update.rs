@@ -37,7 +37,9 @@ pub struct Update {
     /// Pairs `(a, b)` of vault tops this update changes, where
     /// `a` as the update leaves it reaches into `b` — a nested instance, a swap,
     /// a bound layer. Taking `a` without `b` would point `a`'s new version at
-    /// `b`'s old one, so a review that holds `b` back holds `a` too.
+    /// `b`'s old one, so a review that holds `b` back holds `a` too. A variant
+    /// lifted out of a set, and a lone main combined into one, pair with the
+    /// set both ways.
     pub needs: Vec<(NodeId, NodeId)>,
 }
 
@@ -155,6 +157,9 @@ struct Tally {
     /// Each variant lifted out of its set, with the set: the two are held or
     /// taken together ([`Update::needs`]).
     lifted: Vec<(NodeId, NodeId)>,
+    /// Each lone main the kit combined into a set the document holds, with
+    /// that set: taking the set alone would copy the main in a second time.
+    combined: Vec<(NodeId, NodeId)>,
 }
 
 /// [`update_all`] for `kits` in the order given.
@@ -222,7 +227,12 @@ fn update_in_order(
     }
     point_later(&mut b, kits, &mut tally.changed)?;
     point_later_reactions(&mut b, kits, &mut tally.changed)?;
-    let needs = needs_of(&b, &tally.changed, std::mem::take(&mut tally.lifted));
+    let needs = needs_of(
+        &b,
+        &tally.changed,
+        std::mem::take(&mut tally.lifted),
+        std::mem::take(&mut tally.combined),
+    );
     tally
         .made_local
         .retain(|t| !only_nested(&b.scratch, *t, kits));
@@ -266,6 +276,7 @@ fn sync_kit<'a>(
         styles_removed,
         named_over,
         lifted,
+        combined,
     } = tally;
     (b.kit, b.version, b.published, b.at) = (kit, version, published, at);
     let src = published.document();
@@ -393,7 +404,9 @@ fn sync_kit<'a>(
         }
         if let Some(s) = top_of(src, x).filter(|s| *s != x) {
             moving.insert(t);
-            if b.here(s).is_none() {
+            if let Some(set) = b.here(s) {
+                combined.push((t, set));
+            } else {
                 let vault = b.scratch.vault().ok_or(KitError::Incomplete(s))?;
                 let end = b.scratch.get(vault).map_or(0, |v| v.children.len());
                 let shell = b.insert_shell(ids, vault, end, s)?;
@@ -618,6 +631,7 @@ fn needs_of(
     b: &Builder<'_>,
     changed: &[NodeId],
     lifted: Vec<(NodeId, NodeId)>,
+    combined: Vec<(NodeId, NodeId)>,
 ) -> Vec<(NodeId, NodeId)> {
     let mut needs: Vec<(NodeId, NodeId)> = Vec::new();
     for &t in changed {
@@ -634,12 +648,16 @@ fn needs_of(
     }
     // A lifted variant and the set it left need each other: the variant's row
     // sits under the set in the document, so holding either holds both.
-    for (v, set) in lifted {
-        if changed.contains(&v) && changed.contains(&set) {
-            for pair in [(v, set), (set, v)] {
-                if !needs.contains(&pair) {
-                    needs.push(pair);
-                }
+    // A main combined into a set and that set the same, though the main's own
+    // row is the set's (its sync moves it in): holding it alone would leave
+    // the set's sync copying it in again.
+    let lifted = lifted
+        .into_iter()
+        .filter(|(v, set)| changed.contains(v) && changed.contains(set));
+    for (v, set) in lifted.chain(combined) {
+        for pair in [(v, set), (set, v)] {
+            if !needs.contains(&pair) {
+                needs.push(pair);
             }
         }
     }

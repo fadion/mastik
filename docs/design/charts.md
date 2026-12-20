@@ -585,7 +585,7 @@ it applies to; switching kind keeps the others' values.
   height),
   a title, and for a value axis its range (Auto or a typed min and max, refused past
   `chart::MAX_AXIS_VALUE` either way or when its width is thinner than a billionth of its ends;
-  a reference's typed value keeps the same magnitude cap, so a range it widens stays finite),
+  a value past the range is placed at most a million ranges off and clipped by the plot; a reference's typed value keeps the same magnitude cap, so a range it widens stays finite),
   *Start at zero* (always
   on for columns and bars, whose length is the value), the tick count (Auto aims for five on
   1-2-5 steps), side (left or right, top or bottom), number format and line width

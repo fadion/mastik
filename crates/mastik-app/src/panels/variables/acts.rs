@@ -510,11 +510,7 @@ impl MastikApp {
             Act::MoveTo(v, to) => {
                 let planned = match to {
                     Some(c) => var::move_ops(doc, &[v], c).map(|ops| (ops, c)),
-                    None => Ok(var::move_to_new_collection_ops(
-                        doc,
-                        &mut self.session.ids,
-                        &[v],
-                    )),
+                    None => var::move_to_new_collection_ops(doc, &mut self.session.ids, &[v]),
                 };
                 match planned {
                     Err(why) => self.session.info(why),

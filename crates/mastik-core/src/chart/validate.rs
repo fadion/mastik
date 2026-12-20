@@ -11,12 +11,13 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Whether a typed axis range can be drawn: both ends within
 /// [`MAX_AXIS_VALUE`], the low below the high, and a span no thinner than a
-/// billionth of its ends, or every value divided by it overflows to infinity.
+/// billionth of its ends and never subnormal, so ticks can step across it.
+/// The floor is relative: small-valued data takes a small range.
 fn typed_range_ok((lo, hi): (f64, f64)) -> bool {
     lo.abs() <= MAX_AXIS_VALUE
         && hi.abs() <= MAX_AXIS_VALUE
         && lo < hi
-        && hi - lo >= 1e-9 * lo.abs().max(hi.abs()).max(1.0)
+        && hi - lo >= (1e-9 * lo.abs().max(hi.abs())).max(f64::MIN_POSITIVE)
 }
 
 /// Why a description is refused.

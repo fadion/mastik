@@ -515,6 +515,13 @@ fn a_move_that_would_loop_is_refused_naming_the_chain() {
         Err("Moving b to Theme would make its aliases loop through a.".to_string()),
         "refused"
     );
+    // flip: `move_to_new_collection_ops` without `loop_refusal` → fails at
+    // "refused into a new collection".
+    assert_eq!(
+        variable::move_to_new_collection_ops(&f.doc, &mut f.ids, &[a]).map(|_| ()),
+        Err("Moving a to Collection 4 would make its aliases loop through b.".to_string()),
+        "refused into a new collection"
+    );
 }
 
 /// **Move to a new collection** names it after the collections there are, gives
@@ -525,7 +532,8 @@ fn a_move_that_would_loop_is_refused_naming_the_chain() {
 fn moving_into_a_new_collection_keeps_the_first_modes_name_and_value() {
     let mut f = fixture();
     let compact = f.doc.variables().get(f.radius).unwrap().cells[&f.compact].clone();
-    let (ops, made) = variable::move_to_new_collection_ops(&f.doc, &mut f.ids, &[f.radius]);
+    let (ops, made) =
+        variable::move_to_new_collection_ops(&f.doc, &mut f.ids, &[f.radius]).expect("planned");
     f.doc.apply(&Transaction(ops)).expect("moved");
     let t = f.doc.variables();
     let col = t.collection(made).expect("made");

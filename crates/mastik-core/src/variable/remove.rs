@@ -230,7 +230,8 @@ fn style_bindings(value: &crate::style::StyleValue) -> Vec<(Field, VarId)> {
 /// The operations detaching every field bound to a variable `gone` answers for
 /// in that field's family, each to the value it drew — the first half of
 /// [`remove_and_scope_ops`]. A style reading one detaches it too, a style's
-/// family being its slot's.
+/// family being its slot's. A list's copies are left to its regeneration,
+/// which the template's detach starts; the commit door refuses an edit in one.
 fn detach_ops(doc: &crate::Document, gone: &dyn Fn(VarId, Field) -> bool) -> Vec<crate::Operation> {
     use crate::Operation as O;
     let t = doc.variables();
@@ -239,6 +240,7 @@ fn detach_ops(doc: &crate::Document, gone: &dyn Fn(VarId, Field) -> bool) -> Vec
         .values()
         .filter(|n| {
             !chart_part(doc, n.id)
+                && crate::list::copy_owner(doc, n.id).is_none()
                 && Field::ALL
                     .into_iter()
                     .any(|f| bound_in(n, f).any(|v| gone(v, f)))

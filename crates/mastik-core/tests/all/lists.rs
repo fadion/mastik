@@ -848,15 +848,17 @@ fn content_fill_leaves_a_lists_copies_out() {
 }
 
 /// A colour merge over a list writes its template and leaves its copies,
-/// which the template's edit regenerates.
+/// which the template's edit regenerates; colour review neither counts a
+/// copy's colours nor offers one only a copy draws.
 /// flip: `color_review`'s `rewrite` without its `copy_owner` test → fails at
-/// "no copy written".
+/// "no copy written"; `census` without it → fails at "not offered".
 #[test]
 fn a_colour_merge_leaves_a_lists_copies_out() {
     use mastik_core::color_review::{self, Group};
     use mastik_core::peniko::Color;
     let (mut doc, _, _, inst, l) = three_rows();
     let copy = doc.get(l).unwrap().list().unwrap().copies[0];
+    let other = doc.get(l).unwrap().list().unwrap().copies[1];
     let rect_in = |doc: &Document, root: NodeId| {
         mastik_core::build::subtree_nodes(doc, &[root])
             .into_iter()
@@ -874,14 +876,19 @@ fn a_colour_merge_leaves_a_lists_copies_out() {
         Color::from_rgb8(0x6D, 0x8C, 0xD9),
         Color::from_rgb8(0x6E, 0x8D, 0xDA),
     );
+    let only = Color::from_rgb8(0x10, 0x20, 0x30);
     let in_copy = rect_in(&doc, copy);
     doc.apply(&Transaction(vec![
         fill(rect_in(&doc, inst), a),
         fill(in_copy, b),
+        fill(l, b),
+        fill(rect_in(&doc, other), only),
     ]))
     .unwrap();
     let census = color_review::census(&doc, &[l]);
+    assert!(census.iter().all(|s| s.color != only), "not offered");
     let at = |c: Color| census.iter().position(|s| s.color == c).unwrap();
+    assert_eq!(census[at(b)].uses, 1, "the list frame's use alone");
     let group = Group {
         members: vec![at(a), at(b)],
     };
@@ -947,6 +954,79 @@ fn deleting_a_mains_layer_reaches_the_rows() {
         titles(&doc, l),
         ["Ann", "Bob", "Cy"],
         "the rows stay filled"
+    );
+}
+
+/// Deleting a variable or narrowing its scope, while the rows draw a layer
+/// bound to it, passes the commit door's copy check, and the rows follow the
+/// template's detached field.
+///
+/// flip: `detach_ops` without its `copy_owner` test → fails at "the narrowing
+/// passes the door".
+#[test]
+fn deleting_a_variable_the_rows_read_reaches_the_rows() {
+    use mastik_core::peniko::Color;
+    let (mut doc, mut ids, _, inst, l) = three_rows();
+    let main = mastik_core::component::main_of(&doc, inst).unwrap();
+    let badge = doc.get(main).unwrap().children()[1];
+    let red = serde_json::to_value(mastik_core::Cell::Color(Color::from_rgb8(200, 0, 0))).unwrap();
+    let fill = serde_json::to_value(vec![mastik_core::Fill {
+        brush: mastik_core::Brush::Solid(Color::from_rgb8(1, 1, 1)).into(),
+        visible: true,
+    }])
+    .unwrap();
+    run(
+        &mut doc,
+        &mut ids,
+        "add_variable",
+        json!({ "kind": "color", "name": "brand", "value": red }),
+    );
+    let var = doc.variables().by_name("brand").unwrap().id;
+    run(
+        &mut doc,
+        &mut ids,
+        "set_fills",
+        json!({ "nodes": [badge.to_wire()], "fills": fill }),
+    );
+    run(
+        &mut doc,
+        &mut ids,
+        "bind_variable",
+        json!({ "nodes": [badge.to_wire()], "field": { "fill": 0 }, "variable": var.0.to_wire() }),
+    );
+    let mut history = History::default();
+    regenerate_again(&mut history, &mut doc, &mut ids, l);
+    let readers = mastik_core::variable::users(&doc, var);
+    assert!(
+        readers.iter().any(|r| list::copy_owner(&doc, *r).is_some()),
+        "fixture: a row reads it"
+    );
+
+    let narrow = Transaction(mastik_core::variable::scope_ops(
+        &doc,
+        var,
+        Some(mastik_core::variable::Scope::of([
+            mastik_core::variable::Field::Stroke,
+        ])),
+    ));
+    assert!(!narrow.0.is_empty(), "fixture: the narrowing detaches");
+    assert_eq!(
+        list::copy_touched(&doc, &narrow),
+        None,
+        "the narrowing passes the door"
+    );
+
+    let delete = Transaction(mastik_core::variable::remove_ops(&doc, &[var]));
+    assert_eq!(
+        list::copy_touched(&doc, &delete),
+        None,
+        "the delete passes the door"
+    );
+    commit(&mut history, &mut doc, &mut ids, delete);
+    assert!(doc.variables().get(var).is_none(), "the variable is gone");
+    assert!(
+        mastik_core::variable::users(&doc, var).is_empty(),
+        "no row reads it"
     );
 }
 
@@ -1061,6 +1141,49 @@ fn a_variant_column_switches_each_row() {
     );
 }
 
+/// A variant the list stops filling, or whose column goes, goes back to the
+/// set's default on every row rather than staying where row 1 left it.
+/// flip: `variant_ops` skipping a fill whose cell is missing → fails at
+/// "unfilled".
+#[test]
+fn an_unfilled_variant_takes_the_default() {
+    let fixture = || {
+        let (mut doc, mut ids, _) = blank();
+        let mut history = History::default();
+        let (mains, set, l) = variant_list(&mut doc, &mut ids, &mut history);
+        assert_eq!(mastik_core::kit::default_variant(&doc, set), Some(mains[0]));
+        assert_eq!(
+            row_mains(&doc, l),
+            [Some(mains[1]), Some(mains[0]), Some(mains[0])],
+            "the fixture"
+        );
+        (doc, ids, history, mains, l)
+    };
+    let (mut doc, mut ids, mut history, mains, l) = fixture();
+    let mut next = doc.get(l).unwrap().list().unwrap().clone();
+    next.fill.clear();
+    let tx = Transaction(vec![Operation::SetList {
+        id: l,
+        list: Some(Box::new(next)),
+    }]);
+    commit(&mut history, &mut doc, &mut ids, tx);
+    assert_eq!(row_mains(&doc, l), [Some(mains[0]); 3], "unfilled");
+
+    let (mut doc, mut ids, mut history, mains, l) = fixture();
+    let x = doc.get(l).unwrap().list().unwrap();
+    let mut set = doc.data_set(x.data).unwrap().clone();
+    set.table.columns[0] = Column {
+        id: ColumnId(1),
+        name: "Other".into(),
+    };
+    let tx = Transaction(vec![Operation::SetDataSet {
+        id: set.id,
+        set: Some(Box::new(set)),
+    }]);
+    commit(&mut history, &mut doc, &mut ids, tx);
+    assert_eq!(row_mains(&doc, l), [Some(mains[0]); 3], "column gone");
+}
+
 /// A variant switch on a list's template, where a column fills that property,
 /// is refused at the doors in the column's words, as a filled text is: the
 /// regeneration in the same step would switch it straight back. A copy's
@@ -1158,6 +1281,119 @@ fn renaming_a_variant_property_keeps_the_list_filling_it() {
     assert_eq!(
         row_mains(&doc, l),
         [Some(mains[1]), Some(mains[0]), Some(mains[0])]
+    );
+}
+
+/// Deleting a style the rows draw a layer bound to passes the commit door's
+/// copy check, and the rows follow the template's unbound layer.
+/// flip: `copy_touched` without its removed-style exemption → fails at "the
+/// delete passes the door".
+#[test]
+fn deleting_a_style_the_rows_use_reaches_the_rows() {
+    use mastik_core::style::{self, StyleSlot};
+    let (mut doc, mut ids, _, inst, l) = three_rows();
+    let main = mastik_core::component::main_of(&doc, inst).unwrap();
+    let badge = doc.get(main).unwrap().children()[1];
+    let s = ids.mint_style();
+    let ops = style::create_ops(&doc, s, "Badge", badge, StyleSlot::Fills, &[badge]).unwrap();
+    let mut h = History::default();
+    commit(&mut h, &mut doc, &mut ids, Transaction(ops));
+    let users = |doc: &Document| {
+        doc.node_ids()
+            .filter(|id| doc.get(*id).unwrap().styles().get(StyleSlot::Fills) == Some(s))
+            .collect::<Vec<_>>()
+    };
+    assert!(
+        users(&doc)
+            .iter()
+            .any(|u| list::copy_owner(&doc, *u).is_some()),
+        "fixture: a row uses it"
+    );
+    let delete = Transaction(style::remove_ops(&doc, &[s]));
+    assert_eq!(
+        list::copy_touched(&doc, &delete),
+        None,
+        "the delete passes the door"
+    );
+    commit(&mut h, &mut doc, &mut ids, delete);
+    assert!(users(&doc).is_empty(), "no row uses it");
+    let rename = |id| {
+        Transaction(vec![
+            Operation::SetFillStyle { id, style: None },
+            Operation::SetName {
+                id,
+                name: "X".into(),
+            },
+        ])
+    };
+    let copy = doc.get(l).unwrap().list().unwrap().copies[0];
+    assert_eq!(
+        list::copy_touched(&doc, &rename(copy)),
+        Some(copy),
+        "an edit in a copy"
+    );
+}
+
+/// Renaming or deleting a variant property a prototype input on the template
+/// shows passes the commit door's copy check, and the rows follow the template.
+/// flip: `variant_prop_ops` writing the copies' `SetPlay` too → fails at
+/// "the rename passes the door".
+#[test]
+fn renaming_a_variant_property_an_input_shows_reaches_the_rows() {
+    let (mut doc, mut ids, _) = blank();
+    let mut h = History::default();
+    let (_, set, l) = variant_list(&mut doc, &mut ids, &mut h);
+    let template = list::template(&doc, l).unwrap();
+    let old = doc.get(set).unwrap().set().unwrap().props[0].name.clone();
+    let mut play = doc.get(template).unwrap().play().clone();
+    play.input = Some(mastik_core::prototype::Input {
+        var: ids.mint_var(),
+        property: Some(old),
+    });
+    let tx = Transaction(vec![Operation::SetPlay { id: template, play }]);
+    commit(&mut h, &mut doc, &mut ids, tx);
+    let shown = |doc: &Document| -> Vec<Option<String>> {
+        let copies = doc.get(l).unwrap().list().unwrap().copies.clone();
+        copies
+            .iter()
+            .map(|c| {
+                doc.get(*c)
+                    .unwrap()
+                    .play()
+                    .input
+                    .as_ref()
+                    .unwrap()
+                    .property
+                    .clone()
+            })
+            .collect()
+    };
+    assert!(!shown(&doc).is_empty(), "fixture: rows carry the input");
+
+    let tx = mastik_core::variant::rename_property(&doc, set, 0, "State").unwrap();
+    assert_eq!(
+        list::copy_touched(&doc, &tx),
+        None,
+        "the rename passes the door"
+    );
+    commit(&mut h, &mut doc, &mut ids, tx);
+    assert!(
+        shown(&doc).iter().all(|p| p.as_deref() == Some("State")),
+        "the rows show the new name: {:?}",
+        shown(&doc)
+    );
+    let args = json!({ "node": set.to_wire(), "name": "Size" });
+    edit(&mut h, &mut doc, &mut ids, "add_variant_property", args);
+    let tx = mastik_core::variant::delete_property(&doc, set, 0).unwrap();
+    assert_eq!(
+        list::copy_touched(&doc, &tx),
+        None,
+        "the delete passes the door"
+    );
+    commit(&mut h, &mut doc, &mut ids, tx);
+    assert!(
+        shown(&doc).iter().all(Option::is_none),
+        "the rows show none"
     );
 }
 
@@ -1770,11 +2006,11 @@ fn a_column_of_pictures_fills_an_image_property() {
     assert_eq!(framed, mastik_core::ImageFit::Fit, "the framing kept");
 }
 
-/// A colour merge leaves a list template's layer whose picture a column fills
-/// and counts it, merging every other use: the layer's `SetFills` would be
-/// refused at the commit (`list::filled_op`), and the whole merge with it.
-/// flip: `color_review`'s `rewrite` without its `filled_op` test → fails at
-/// "left and counted".
+/// A colour merge leaves the fills of a list template's layer whose picture a
+/// column fills and counts them, merging every other use, that layer's stroke
+/// included: its `SetFills` would be refused at the commit (`list::filled_op`).
+/// flip: `color_review`'s `rewrite` dropping the whole layer for a filled op →
+/// fails at "left and counted".
 #[test]
 fn a_colour_merge_leaves_a_layer_a_list_fills() {
     use mastik_core::color_review;
@@ -1818,13 +2054,23 @@ fn a_colour_merge_leaves_a_layer_a_list_fills() {
         brush: mastik_core::BrushSource::Literal(mastik_core::image::image_brush(photo.clone())),
         visible: true,
     };
-    doc.apply(&Transaction(vec![Operation::SetFills {
-        id: thumb,
-        fills: vec![
-            mastik_core::Keyed::new(ids.mint_item(), solid(b)),
-            mastik_core::Keyed::new(ids.mint_item(), image),
-        ],
-    }]))
+    doc.apply(&Transaction(vec![
+        Operation::SetFills {
+            id: thumb,
+            fills: vec![
+                mastik_core::Keyed::new(ids.mint_item(), solid(b)),
+                mastik_core::Keyed::new(ids.mint_item(), image),
+            ],
+        },
+        Operation::SetStrokes {
+            id: thumb,
+            strokes: mastik_core::item::keyed_by_position([mastik_core::Stroke {
+                brush: mastik_core::Brush::Solid(b).into(),
+                width: 1.0,
+                ..Default::default()
+            }]),
+        },
+    ]))
     .unwrap();
     run(
         &mut doc,
@@ -1893,10 +2139,18 @@ fn a_colour_merge_leaves_a_layer_a_list_fills() {
     let merged = color_review::merge(&doc, &[page], &census, g, target);
     assert_eq!(
         (merged.filled, merged.layers),
-        (1, 1),
-        "left and counted; the main's ground merged"
+        (1, 2),
+        "left and counted; the main's ground and the template's stroke merged"
     );
     assert_eq!(list::refuse_filled(&doc, &merged.tx), Ok(()));
+    assert!(
+        merged
+            .tx
+            .0
+            .iter()
+            .any(|op| matches!(op, Operation::SetStrokes { id, .. } if *id == template_thumb)),
+        "the template's stroke merged"
+    );
 }
 
 /// A chart over a data set takes the set's table at the commit that edits the

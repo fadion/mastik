@@ -255,7 +255,10 @@ list's description as it drops a misplaced one.
   regeneration itself, and a main's edit propagated into the copies, write them. A delete inside
   a template's main relinks past the gone layers everywhere but in a list's copies
   (`component::relink_for_delete`), so the door passes it and the regeneration remakes the rows
-  from the relinked template.
+  from the relinked template. A variable's delete or narrowing detaches, and a variant
+  property's rename or delete rewrites inputs and per-row picks, everywhere but in the copies in
+  the same way. A style's delete must unbind every user, copies included, so the door does not
+  count a copy unbound from a style its transaction removes.
 
 ## Doors
 

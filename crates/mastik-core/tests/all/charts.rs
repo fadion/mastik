@@ -454,6 +454,23 @@ fn a_chart_round_trips_and_a_bad_one_refuses_the_file() {
         n["kind"] = serde_json::json!({"Rect": {"size": {"width": 1.0, "height": 1.0}}});
     });
     assert!(io::load(on_a_rect.as_bytes()).is_err(), "a chart on a rect");
+    // flip: `typed_range_ok` with an absolute span floor → fails at "a thin range".
+    let thin = edited(&mut v, &|n| {
+        n["chart"]["options"]["value_axis"]["range"] = serde_json::json!([1e-11, 4e-11]);
+    });
+    let loaded = io::load(thin.as_bytes()).expect("a thin range on small values loads");
+    assert_eq!(
+        loaded
+            .get(f.chart)
+            .unwrap()
+            .chart()
+            .unwrap()
+            .options
+            .value_axis
+            .range,
+        Some((1e-11, 4e-11)),
+        "a thin range"
+    );
 }
 
 /// A copy carries the description and its table but never the linked file, at
@@ -582,6 +599,45 @@ fn settle_makes_the_parts_once() {
     );
     let again = io::load(&io::save(&doc).unwrap()).unwrap();
     assert!(mastik_core::chart::stale(&again, &mastik_core::Resolved::rebuild(&again)).is_empty());
+}
+
+/// A file whose chart claims to have minted every id opens, and a data edit
+/// that adds parts still regenerates them: the count starts again past the
+/// parts the chart holds.
+/// flip: the loader keeping a forged `minted` → the regeneration is refused,
+/// "a chart's regeneration was refused".
+#[test]
+fn a_forged_part_count_still_regenerates() {
+    let (mut doc, chart) = unsettled(480.0, 280.0);
+    let mut res = mastik_core::Resolved::rebuild(&doc);
+    mastik_core::chart::settle_all(&mut doc, &mut res);
+    let mut v: serde_json::Value = serde_json::from_slice(&io::save(&doc).unwrap()).unwrap();
+    for n in v["nodes"].as_array_mut().unwrap() {
+        if n.get("chart").is_some() {
+            n["chart"]["minted"] = u64::MAX.into();
+        }
+    }
+    let mut doc = io::load(&serde_json::to_vec(&v).unwrap()).expect("opens");
+    let mut c = doc.get(chart).unwrap().chart().unwrap().clone();
+    let bars = |doc: &Document| {
+        let c = doc.get(chart).unwrap().chart().unwrap();
+        c.parts
+            .iter()
+            .filter(|(k, _)| k.role == PartRole::Bar)
+            .count()
+    };
+    let before = bars(&doc);
+    let mut row = c.table.rows[0].clone();
+    row[0] = "Apr".into();
+    c.table.rows.push(row);
+    doc.apply(&Transaction(vec![Operation::SetChart {
+        id: chart,
+        chart: Some(Box::new(c)),
+    }]))
+    .unwrap();
+    let mut res = mastik_core::Resolved::rebuild(&doc);
+    mastik_core::chart::settle_all(&mut doc, &mut res);
+    assert!(bars(&doc) > before, "the new row's bars are drawn");
 }
 
 /// A transparent chart reads the nearest painted frame above it, else the page;

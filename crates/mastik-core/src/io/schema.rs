@@ -688,6 +688,12 @@ impl NodeDto {
             // Repaired as a layer's mesh is, or a regeneration writing these onto
             // the parts would be refused.
             c.brushes_mut().for_each(|b| b.repair_mesh());
+            // A count no regeneration could reach is a forged one: from it
+            // every new part would mint one saturated id, which the apply
+            // refuses. It starts again past the parts the chart holds.
+            if c.minted > u64::MAX / 2 {
+                c.minted = c.parts.iter().map(|(_, n)| n.seq).max().unwrap_or(0);
+            }
             c.validate()
                 .map_err(|e| IoError::Integrity(format!("node {id:?}: {e}")))?;
         }
@@ -718,8 +724,9 @@ impl NodeDto {
             .iter_mut()
             .for_each(|s| s.value.clamp_lengths());
         // A mesh is repaired, not refused: the renderer indexes its points by
-        // its counts, so a short one would panic on every open. A gradient the
-        // door refuses (no stop, a radius below 0) is repaired as it was drawn.
+        // its counts, so a short one would panic on every open. A gradient with
+        // no stop or a radius below 0, which the operations accept and the
+        // backends draw clear or held at 0, is repaired as it was drawn.
         paint.fills.iter_mut().for_each(|f| {
             f.value.brush.repair_mesh();
             f.value.brush.repair_gradient();
@@ -1099,7 +1106,7 @@ impl DocumentDto {
         // The tree first: each guide's `off_chart` walks up from its owner, and
         // over a parent cycle or a deep chain that walk would cost the node count
         // per guide before the file was refused anyway.
-        verify_integrity(&nodes, &page_ids, vault)?;
+        verify_integrity(&mut nodes, &page_ids, vault)?;
 
         // Guides are checked for a parseable id, a finite position and a live
         // owner. A dangling owner is rejected rather than promoted to a global
@@ -1430,6 +1437,9 @@ fn axis_of(to: Affine, position: f64, axis: GuideAxis) -> f64 {
 /// 6. no node is deeper than [`MAX_TREE_DEPTH`];
 /// 7. no frame sits anywhere under a boolean or a mask (§15 D876).
 ///
+/// It repairs one thing rather than refuse it: vault mains sharing an origin,
+/// which older builds wrote, are merged (`kit::merge_duplicate_mains`).
+///
 /// (4) + (5) together rule out cycles and orphan components. Without them a
 /// hand-edited file could satisfy parent/child consistency and still loop the
 /// tree walks forever, since those walk `children` without a visited set.
@@ -1443,7 +1453,7 @@ fn axis_of(to: Affine, position: f64, axis: GuideAxis) -> f64 {
 /// `catch_unwind` cannot see, and the dashboard's cover rasterizer loads every
 /// document at launch.
 fn verify_integrity(
-    nodes: &FxHashMap<NodeId, Node>,
+    nodes: &mut FxHashMap<NodeId, Node>,
     pages: &[NodeId],
     vault: Option<NodeId>,
 ) -> Result<(), IoError> {
@@ -1569,7 +1579,8 @@ fn verify_integrity(
     // `Document::apply`'s whole-tree rules, after the tree is known to be a tree:
     // their ancestor walks assume parents resolve and end. A link to nothing is
     // refused, since dropping it would silently detach an instance. A guide on a
-    // chart is refused with the guides.
+    // chart is refused with the guides. A vault main held twice is merged first.
+    crate::kit::merge_duplicate_mains(nodes, vault);
     crate::document::tree_rules(nodes, vault, []).map_err(|b| IoError::Integrity(b.to_string()))?;
 
     Ok(())

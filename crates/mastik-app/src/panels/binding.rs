@@ -2087,18 +2087,31 @@ impl MastikApp {
             }
             FieldKey::Paint { id, slot } => {
                 let (target, index) = paint_item(slot)?;
-                let node = doc.get(id)?;
-                let b = match target {
-                    PaintTarget::Fill => &node.paint().fills.get(index)?.brush,
-                    PaintTarget::Stroke => &node.paint().strokes.get(index)?.brush,
+                // A selection's shared row carries the page as a placeholder id:
+                // it reads the layers it writes, one colour when all agree.
+                let ids = match slot {
+                    PaintSlot::Selection(..) => {
+                        mastik_core::build::paint_targets(doc, self.session.selection.ids())
+                    }
+                    _ => vec![id],
                 };
-                match doc.resolve_brush(id, b).into_owned() {
-                    // **The colour without its `%`**: the `%` stays the fill's own
-                    // field, which the bind keeps (`bind_brush_at_all`), so filing
-                    // the alpha too would draw a 50% fill at 25%.
-                    mastik_core::Brush::Solid(c) => Some(Cell::Color(c.with_alpha(1.0))),
-                    _ => None,
-                }
+                let colour = |id: NodeId| {
+                    let node = doc.get(id)?;
+                    let b = match target {
+                        PaintTarget::Fill => &node.paint().fills.get(index)?.brush,
+                        PaintTarget::Stroke => &node.paint().strokes.get(index)?.brush,
+                    };
+                    match doc.resolve_brush(id, b).into_owned() {
+                        // **The colour without its `%`**: the `%` stays the fill's
+                        // own field, which the bind keeps (`bind_brush_at_all`), so
+                        // filing the alpha too would draw a 50% fill at 25%.
+                        mastik_core::Brush::Solid(c) => Some(c.with_alpha(1.0)),
+                        _ => None,
+                    }
+                };
+                let mut each = ids.into_iter().map(colour);
+                let first = each.next()??;
+                each.all(|c| c == Some(first)).then_some(Cell::Color(first))
             }
             // The one radius every corner draws at; none when they disagree, as a
             // bind of all four would flatten them.
@@ -3749,6 +3762,49 @@ mod tests {
         run(&mut app, vec![key(egui::Key::Enter)]);
         assert_eq!(radius(&app), 12.0, "a number typed back writes");
         assert_eq!(app.field_var(k), None);
+    }
+
+    /// A selection's shared colour row reads the colour its layers share, so
+    /// *Extract into variable…* applies to it; layers that disagree read none.
+    /// flip: `field_value` reading the row's placeholder id → fails at "one
+    /// colour".
+    #[test]
+    fn a_selections_shared_colour_row_reads_its_colour() {
+        let (_ctx, mut app, rect, _, _) = fixture();
+        let other = app.session.ids.mint();
+        let root = app.session.doc.first_page();
+        let blue = Color::from_rgb8(0x33, 0x66, 0xFF);
+        let fill = |id, c: Color| Operation::SetFills {
+            id,
+            fills: keyed_by_position([Fill {
+                brush: mastik_core::Brush::Solid(c).into(),
+                visible: true,
+            }]),
+        };
+        assert!(app.commit_edit(Transaction(vec![
+            Operation::CreateNode {
+                id: other,
+                parent: root,
+                index: 1,
+                kind: NodeKind::Rect {
+                    size: Size::new(10.0, 10.0),
+                    corner_radii: RoundedRectRadii::from_single_radius(0.0),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            fill(other, blue),
+            fill(rect, blue),
+        ])));
+        app.session.selection.set(vec![rect, other]);
+        let row = FieldKey::Paint {
+            id: root,
+            slot: PaintSlot::Selection(PaintTarget::Fill, 0),
+        };
+        assert_eq!(app.field_value(row), Some(Cell::Color(blue)), "one colour");
+        assert!(app.commit_edit(Transaction(vec![fill(other, RED)])));
+        assert_eq!(app.field_value(row), None, "two colours");
     }
 
     /// **Two layers bound to different variables read *Mixed* in a capsule**,

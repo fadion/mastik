@@ -2394,6 +2394,89 @@ fn a_carrying_paste_reuses_a_held_main_below_another_top() {
     assert_eq!(held_as(&f, icon), [held], "one Icon in F's vault");
 }
 
+/// **A file holding a main twice in its vault opens, merged into one.** Older
+/// builds copied a held *Icon* again inside *Button* and pointed the instance at
+/// the copy; the load keeps the top-level *Icon* and moves the instance, child
+/// layers included, back onto it.
+///
+/// Flip, run: `verify_integrity` without `merge_duplicate_mains` fails at the
+/// load, refused for the duplicated origin.
+#[test]
+fn a_vault_holding_one_main_twice_opens_with_one() {
+    let k = kit();
+    let (mut d, mut ids) = consumer();
+    let inst = insert(&mut d, &mut ids, &k, k.icon);
+    insert(&mut d, &mut ids, &k, k.large);
+    let main = d.get(inst).unwrap().link().unwrap();
+    let set = held_as(&d, k.set)[0];
+    let originals = mastik_core::build::subtree_nodes(&d, &[main]);
+    assert!(originals.len() > 1, "fixture: Icon has a layer");
+
+    // The second copy, inside Button, with the instance pointed at it.
+    let mut fresh = IdSource::new(0xEE);
+    let map: std::collections::HashMap<String, String> = originals
+        .iter()
+        .map(|id| (id.to_wire(), fresh.mint().to_wire()))
+        .collect();
+    let mut v: serde_json::Value = serde_json::from_slice(&io::save(&d).unwrap()).unwrap();
+    let nodes = v["nodes"].as_array_mut().unwrap();
+    let mut copies = Vec::new();
+    for n in nodes.iter() {
+        let Some(new) = map.get(n["id"].as_str().unwrap()) else {
+            continue;
+        };
+        let mut c = n.clone();
+        c["id"] = new.clone().into();
+        c["parent"] = match map.get(n["parent"].as_str().unwrap()) {
+            Some(p) => p.clone().into(),
+            None => {
+                c["variant"] = serde_json::json!(["Small"]);
+                set.to_wire().into()
+            }
+        };
+        for ch in c["children"].as_array_mut().unwrap() {
+            *ch = map[ch.as_str().unwrap()].clone().into();
+        }
+        copies.push(c);
+    }
+    for n in nodes.iter_mut() {
+        if n["id"] == set.to_wire().as_str() {
+            n["children"]
+                .as_array_mut()
+                .unwrap()
+                .push(map[&main.to_wire()].clone().into());
+        }
+        if let Some(to) = n.get("link").and_then(|l| map.get(l.as_str()?)) {
+            n["link"] = to.clone().into();
+        }
+    }
+    nodes.extend(copies);
+    let bytes = serde_json::to_vec(&v).unwrap();
+
+    let back = io::load(&bytes).expect("a vault holding a main twice opens");
+    assert_eq!(
+        held_as(&back, k.icon),
+        [main],
+        "one Icon, the top-level one"
+    );
+    assert_eq!(back.get(inst).unwrap().link(), Some(main), "the instance");
+    let layer = back.get(inst).unwrap().children()[0];
+    assert_eq!(
+        back.get(layer).unwrap().link(),
+        Some(back.get(main).unwrap().children()[0]),
+        "its layer"
+    );
+    assert!(
+        !back
+            .get(set)
+            .unwrap()
+            .children()
+            .iter()
+            .any(|c| map.values().any(|w| *w == c.to_wire())),
+        "the copy is gone from Button"
+    );
+}
+
 /// **A main's instances are the document's, never the vault's** (§15 D1023):
 /// D places *Card*, so the vault's *Card* holds a copy of *Icon* and D's own
 /// *Card* another. *Icon*'s instances are the one in D's tree.
@@ -2839,6 +2922,82 @@ fn a_third_kits_newer_main_asks_for_its_update() {
     }
 }
 
+/// **A child a main took from a third kit is synced in place by an update**:
+/// L's *Chip* nests K's *Badge*; L renames *Chip* and publishes again, and D's
+/// nested *Badge* copy keeps its id, neither moved nor deleted.
+///
+/// Coverage: `Builder::sync` keying published children by L's own id instead of
+/// `source_origin` does not bite here — the "held elsewhere is a move" pass
+/// finds the same copy by its origin and leaves it where it is.
+#[test]
+fn a_third_kits_child_is_synced_in_place() {
+    let mut kids = IdSource::new(0xAB);
+    let kroot = kids.mint();
+    let mut kdoc = Document::new(kroot);
+    let badge = kids.mint();
+    kdoc.apply(&Transaction(vec![
+        create(badge, kroot, 0, frame(16.0, 16.0), "Badge"),
+        main_on(badge),
+    ]))
+    .unwrap();
+    kdoc.set_published(kit::freeze(&kdoc));
+    let k2 = kdoc.published().unwrap().clone();
+
+    let mut lids = IdSource::new(0xAC);
+    let lroot = lids.mint();
+    let mut ldoc = Document::new(lroot);
+    let (tx, placed) = kit::insert(&ldoc, &mut lids, K_ID, 2, &k2, badge, lroot).unwrap();
+    ldoc.apply(&tx).unwrap();
+    let chip = lids.mint();
+    ldoc.apply(&Transaction(vec![
+        create(chip, lroot, 0, frame(60.0, 20.0), "Chip"),
+        Operation::Reparent {
+            id: placed,
+            new_parent: chip,
+            index: 0,
+        },
+        main_on(chip),
+    ]))
+    .unwrap();
+    let l7 = kit::freeze(&ldoc).unwrap();
+
+    let (mut d, mut ids) = consumer();
+    let root = d.first_page();
+    let (tx, _) = kit::insert(&d, &mut ids, L_ID, 7, &l7, chip, root).unwrap();
+    d.apply(&tx).unwrap();
+    let nested = d.get(held(&d, L_ID, chip)).unwrap().children()[0];
+
+    ldoc.apply(&Transaction(vec![Operation::SetName {
+        id: chip,
+        name: "Pill".into(),
+    }]))
+    .unwrap();
+    let l8 = kit::freeze(&ldoc).unwrap();
+    let u = kit::update(&d, &mut ids, d.first_page(), L_ID, 8, &l8).expect("builds");
+    assert!(
+        !u.tx.0.iter().any(|op| matches!(
+            op,
+            Operation::Reparent { id, .. } | Operation::DeleteNode { id } if *id == nested
+        )),
+        "the nested copy is matched, not moved: {:?}",
+        u.tx.0
+    );
+    let mut tx = u.tx;
+    mastik_core::propagate::owed(&d, &mut tx, &mut ids);
+    d.apply(&tx).expect("commits");
+    let top = held(&d, L_ID, chip);
+    assert_eq!(
+        d.get(top).unwrap().name(),
+        "Pill",
+        "the fixture: Chip updated"
+    );
+    assert_eq!(
+        d.get(top).unwrap().children(),
+        [nested],
+        "the nested copy is kept"
+    );
+}
+
 /// The vault node holding `kit`'s `node`.
 fn held(d: &Document, kit: &str, node: NodeId) -> NodeId {
     let mut stack = vec![d.vault().expect("a vault")];
@@ -3241,6 +3400,43 @@ fn a_lifted_variant_and_its_set_need_each_other() {
         "each needs the other: {:?}",
         all.needs
     );
+}
+
+/// **A lone main combined into a set and that set need each other**: the kit
+/// moves *Icon* into *Button*. Taking *Button* while holding *Icon* back would
+/// copy a second *Icon* into the set, so the review holds or takes them
+/// together.
+/// flip: `sync_kit` without its combined pairs → fails at "each needs the
+/// other".
+#[test]
+fn a_main_combined_into_a_set_and_the_set_need_each_other() {
+    let mut k = kit();
+    let (mut d, mut ids) = consumer();
+    let inst = insert(&mut d, &mut ids, &k, k.icon);
+    insert(&mut d, &mut ids, &k, k.large);
+    let icon_d = d.get(inst).unwrap().link().unwrap();
+    let (icon, set) = (k.icon, k.set);
+    edit_and_publish(
+        &mut k,
+        vec![Operation::Reparent {
+            id: icon,
+            new_parent: set,
+            index: 2,
+        }],
+    );
+    let version = k.doc.meta().kit.as_ref().unwrap().version;
+    let set_d = copy_of(&d, set);
+    let kits = [(L_ID, version, published(&k))];
+    let all = kit::update_all(&d, &mut ids, d.first_page(), &kits).unwrap();
+    assert!(
+        all.needs.contains(&(icon_d, set_d)) && all.needs.contains(&(set_d, icon_d)),
+        "each needs the other: {:?}, changed {:?}",
+        all.needs,
+        all.changed
+    );
+    let both = kit::update_holding(&d, &mut ids, d.first_page(), &kits, &[icon_d, set_d]).unwrap();
+    let mut held = d.clone();
+    held.apply(&both.tx).expect("holding both commits");
 }
 
 /// **A layer the kit moved out of a held-back main stays in it**: the kit

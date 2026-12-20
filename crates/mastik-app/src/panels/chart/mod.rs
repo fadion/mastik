@@ -278,15 +278,24 @@ pub(crate) fn mark_names(
     };
     let many = chart.mapping.series.len() > 1;
     match (chart.kind, key.role) {
+        // Every legend entry's index is 0 but *Below zero*'s, which stands for
+        // no series and no category.
+        (_, R::LegendSwatch | R::LegendLabel | R::LegendItem) if key.index != 0 => (None, None),
         (ChartKind::Pie, R::Slice | R::ValueLabel) => (read.get(key.index as usize).cloned(), None),
         (ChartKind::Scatter, R::Point | R::LegendSwatch | R::LegendLabel | R::LegendItem) => {
-            let name = series_name(key.series).or_else(|| {
+            // A grouped scatter keys its clouds past every column id, and a
+            // column may hold the same number: it names no column.
+            let group = || {
                 chart::named_marks(chart).and_then(|m| {
                     m.into_iter()
                         .nth(key.series.checked_sub(chart::MAX_COLUMNS as u32)? as usize)
                         .map(|(n, _)| n)
                 })
-            });
+            };
+            let name = match chart.mapping.group {
+                Some(_) => group(),
+                None => series_name(key.series),
+            };
             (None, name)
         }
         // A waterfall is one series: a step names its category, counted over its steps.
@@ -441,13 +450,14 @@ fn series_values(chart: &Chart, col: chart::ColumnId) -> Vec<f64> {
     let Some(c) = t.index_of(col) else {
         return Vec::new();
     };
-    let rows = chart::category_rows(chart);
+    // The rows alone: drawn for every series on every repaint, it reads no name.
+    let rows = chart::read_rows(chart);
     let order = chart::category_order(chart).unwrap_or_else(|| (0..rows.len()).collect());
     let all: Vec<f64> = order
         .iter()
         .filter_map(|i| {
             rows.get(*i)
-                .and_then(|(r, _)| chart::parse_number(&t.rows[*r][c]))
+                .and_then(|r| chart::parse_number(&t.rows[*r][c]))
         })
         .collect();
     if all.len() <= SPARK_POINTS {
@@ -1445,8 +1455,12 @@ impl MastikApp {
             && resp.clicked()
         {
             let grey = Brush::Solid(chart::PLOT_GREY);
+            // A chart written with it that has a background of its own keeps it.
             self.chart_each(id, chart, "Plot background", |c| {
-                c.options.plot.fill = Some(grey.clone().into());
+                c.options
+                    .plot
+                    .fill
+                    .get_or_insert_with(|| grey.clone().into());
             });
             self.open_picker(ui, id, PaintSlot::Chart(slot), resp.rect.left_top());
         }
@@ -2205,8 +2219,17 @@ impl MastikApp {
         else {
             return;
         };
+        // Each chart written with it keeps a colour of its own, and an unset
+        // one starts from its own first series.
         self.chart_each(id, &chart, label, |c| {
-            *c = slot.with_paint(c, Some(seed.clone()));
+            if slot.fill(c).is_some() {
+                return;
+            }
+            let own = c
+                .shown_series()
+                .find_map(|s| chart::series_fill(c, s))
+                .unwrap_or_else(|| seed.clone());
+            *c = slot.with_paint(c, Some(own));
         });
     }
 
@@ -3377,6 +3400,54 @@ mod tests {
         );
     }
 
+    /// Clicking *Auto range* turns it off onto the drawn extent, and clicking
+    /// again turns it back on.
+    /// flip: `chart_auto_range_clicked` passing the switch's state unflipped →
+    /// fails at "off".
+    #[test]
+    fn the_auto_range_switch_turns_each_way() {
+        let ctx = crate::theme::test_context();
+        let (mut app, a, _) = two_charts(&ctx);
+        assert_eq!(
+            chart_at(&app, a).options.value_axis.range,
+            None,
+            "fixture: auto"
+        );
+        let first = chart_at(&app, a);
+        app.chart_auto_range_clicked(a, &first, true);
+        let range = chart_at(&app, a).options.value_axis.range;
+        assert!(range.is_some(), "off: {range:?}");
+        let first = chart_at(&app, a);
+        app.chart_auto_range_clicked(a, &first, true);
+        assert_eq!(chart_at(&app, a).options.value_axis.range, None, "on");
+    }
+
+    /// Seeding an unset stem colour over two charts leaves the other chart's
+    /// own stem colour as it was.
+    /// flip: `seed_unset_colour` writing every chart → fails at "B keeps its stem".
+    #[test]
+    fn seeding_a_stem_colour_keeps_another_charts_own() {
+        let ctx = crate::theme::test_context();
+        let (mut app, a, b) = two_charts(&ctx);
+        let red = mastik_core::peniko::Color::from_rgb8(255, 0, 0);
+        let own = with_colour(&chart_at(&app, b), ChartColour::Stem, red);
+        app.chart_commit(b, "Stem colour", own);
+        let held = fill_of(&chart_at(&app, b), ChartColour::Stem);
+        assert!(held.is_some(), "fixture: B's stem set");
+        app.chart_others = vec![b];
+        app.seed_unset_colour(a, ChartColour::Stem);
+        app.chart_others.clear();
+        assert!(
+            fill_of(&chart_at(&app, a), ChartColour::Stem).is_some(),
+            "A seeded"
+        );
+        assert_eq!(
+            fill_of(&chart_at(&app, b), ChartColour::Stem),
+            held,
+            "B keeps its stem"
+        );
+    }
+
     /// Binding a chart-wide colour over two charts binds the one whose slot is
     /// unset too, as picking a colour writes it.
     /// flip: `chart_bind_tx` skipping a chart whose slot is unset → fails at "B bound".
@@ -3758,6 +3829,101 @@ mod tests {
             (None, None),
             "a waterfall's legend"
         );
+    }
+
+    /// A right-clicked mark names what the generator drew it as: a slice of a
+    /// pie with no category column its row number, and a grouped scatter's
+    /// point its group, though a column holds the group's key as its id.
+    /// flip: `mark_names` reading no names with no category → fails at "a row
+    /// number"; reading a grouped scatter's key as a column first → fails at
+    /// "not the column".
+    #[test]
+    fn a_mark_names_what_the_generator_drew() {
+        let ctx = crate::theme::test_context();
+        let mark_at = |app: &MastikApp, id: NodeId, role: chart::PartRole, series: Option<u32>| {
+            let n = chart_at(app, id)
+                .parts
+                .iter()
+                .find(|(k, _)| k.role == role && series.is_none_or(|s| k.series == s))
+                .map(|(_, n)| *n)
+                .expect("the mark is drawn");
+            app.session
+                .resolved
+                .world_bounds(n)
+                .expect("drawn")
+                .center()
+        };
+        let (mut app, id) = charted(&ctx, ChartKind::Pie);
+        let mut c = chart_at(&app, id);
+        c.mapping.category = None;
+        app.chart_commit(id, "Category", c);
+        pass(&ctx, &mut app);
+        let first = chart_at(&app, id)
+            .parts
+            .iter()
+            .find(|(k, _)| k.role == chart::PartRole::Slice && k.index == 0)
+            .map(|(_, n)| *n)
+            .expect("slice 0");
+        let at = app.session.resolved.world_bounds(first).unwrap().center();
+        assert_eq!(
+            mark_names(&app, id, at),
+            (Some("1".into()), None),
+            "a row number"
+        );
+
+        let (mut app, id) = charted(&ctx, ChartKind::Scatter);
+        let mut c = chart_at(&app, id);
+        c.mapping.series.truncate(1);
+        c.mapping.group = Some(chart::ColumnId(2));
+        let at = c.table.index_of(c.mapping.series[0]).unwrap();
+        let clash = chart::ColumnId(chart::MAX_COLUMNS as u32);
+        c.table.columns[at].id = clash;
+        c.mapping.series = vec![clash];
+        let column = c.table.columns[at].name.clone();
+        let group = chart::named_marks(&c).expect("groups")[0].0.clone();
+        app.chart_commit(id, "Group", c);
+        pass(&ctx, &mut app);
+        let at = mark_at(&app, id, chart::PartRole::Point, Some(clash.0));
+        let (_, named) = mark_names(&app, id, at);
+        assert_ne!(named.as_deref(), Some(column.as_str()), "not the column");
+        assert_eq!(named, Some(group), "the group");
+    }
+
+    /// The *Below zero* legend entry names no series and no category, on a line
+    /// chart and on a column chart coloured by category.
+    /// flip: `mark_names` without its below-zero guard → fails at "Line".
+    #[test]
+    fn the_below_zero_legend_entry_names_nothing() {
+        let ctx = crate::theme::test_context();
+        for (kind, by_category) in [(ChartKind::Line, false), (ChartKind::Column, true)] {
+            let (mut app, id) = charted(&ctx, kind);
+            let mut chart = chart_at(&app, id);
+            if by_category {
+                chart.mapping.series.truncate(1);
+                chart.options.by_category = true;
+            }
+            let col = chart.table.index_of(chart.mapping.series[0]).unwrap();
+            chart.table.rows[0][col] = "-5".into();
+            chart.options.below_zero = Some(mastik_core::variable::BrushSource::Literal(
+                mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgb8(200, 0, 0)),
+            ));
+            chart.options.legend.position = chart::LegendPosition::Top;
+            app.chart_commit(id, "Below zero", chart);
+            pass(&ctx, &mut app);
+            let n = chart_at(&app, id)
+                .parts
+                .iter()
+                .find(|(k, _)| k.role == chart::PartRole::LegendItem && k.index != 0)
+                .map(|(_, n)| *n)
+                .expect("the below-zero entry is drawn");
+            let at = app
+                .session
+                .resolved
+                .world_bounds(n)
+                .expect("drawn")
+                .center();
+            assert_eq!(mark_names(&app, id, at), (None, None), "{kind:?}");
+        }
     }
 
     /// Marks offers the chart's spacing, order, stroke and ground, and Labels

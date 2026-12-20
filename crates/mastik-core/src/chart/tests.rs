@@ -1247,6 +1247,47 @@ fn cells_near_the_float_limit_draw_finite_geometry() {
     }
 }
 
+/// A typed range a hundred-billionth wide is a range the chart keeps, and a
+/// cell or reference far past it still draws finite geometry, on every kind.
+/// flip: `typed_range_ok` with an absolute span floor → fails at "kept";
+/// `Ticks::t` without its band → fails at "finite".
+#[test]
+fn a_thin_typed_range_keeps_far_values_finite() {
+    let huge = format!("1{}", "0".repeat(300));
+    for kind in [
+        ChartKind::Column,
+        ChartKind::Line,
+        ChartKind::Area,
+        ChartKind::Scatter,
+        ChartKind::Waterfall,
+    ] {
+        let mut c = Chart::sample(kind);
+        c.options.value_axis.range = Some((1e-11, 4e-11));
+        if kind == ChartKind::Scatter {
+            c.options.category_axis.range = Some((1e-11, 4e-11));
+        }
+        assert_eq!(c.validate(), Ok(()), "{kind:?}: kept");
+        for cell in c.table.rows[0].iter_mut().skip(1) {
+            cell.clone_from(&huge);
+        }
+        c.references = vec![super::Reference {
+            id: 1,
+            at: super::At::Value(1e300),
+            ..Default::default()
+        }];
+        let g = draw(&c);
+        for p in &g.parts {
+            let b = drawn_box(p);
+            assert!(
+                [b.x0, b.y0, b.x1, b.y1].iter().all(|v| v.is_finite())
+                    && p.transform.as_coeffs().iter().all(|v| v.is_finite()),
+                "{kind:?}: {:?} finite",
+                p.key
+            );
+        }
+    }
+}
+
 /// A pie repeating a category draws both slices in the colour the card lists
 /// for that name, its first slice's.
 /// flip: `pie_slices` filling a repeat at its own place → fails at "the second a".
