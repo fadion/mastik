@@ -184,13 +184,14 @@ pub(super) fn insert_subtree(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ve
                     x.map_or(0.0, |x| x - moved.x),
                     y.map_or(0.0, |y| y - moved.y),
                 );
-                done = done.saying(format!(
+                let note = format!(
                     "`x`, `y` placed the group's box, the union of its layers, which began at {}, {} in their coordinates: every layer moved by {}, {}. Leave `x`, `y` out to keep layers where their own transforms put them",
                     r(began.0),
                     r(began.1),
                     r(moved.x),
                     r(moved.y)
-                ));
+                );
+                done = noting(done, Some(note));
             }
         }
         // A path's box is its drawn extent, so `x`, `y` place that, not its 0, 0.
@@ -203,13 +204,14 @@ pub(super) fn insert_subtree(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ve
             let from = (x.map_or(0.0, |x| x - t.x), y.map_or(0.0, |y| y - t.y));
             if from.0.abs() > 0.5 || from.1.abs() > 0.5 {
                 let r = |v: f64| (v * 10.0).round() / 10.0;
-                done = done.saying(format!(
+                let note = format!(
                     "`x`, `y` placed the path's drawn box, which begins at {}, {} in its own coordinates, so its 0, 0 sits at {}, {}",
                     r(from.0),
                     r(from.1),
                     r(t.x),
                     r(t.y)
-                ));
+                );
+                done = noting(done, Some(note));
             }
         }
     }

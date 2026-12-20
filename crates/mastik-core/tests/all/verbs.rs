@@ -8996,6 +8996,22 @@ fn a_frames_auto_size_names_fit_content() {
     let args = json!({ "parent": page.to_wire(), "tree": tree });
     let said = answer(&doc, &mut ids, "insert_subtree", args).unwrap().said;
     assert!(said.unwrap_or_default().contains("FitContent"), "in a tree");
+
+    // Beside the note a group placed at `x`, `y` gets, not in place of it.
+    // flip: `insert_subtree`'s group note set with `saying` → fails at "both notes".
+    let tree = json!({ "kind": "Group", "children": [
+        { "kind": frame(10.0, 10.0), "item": { "height": "Auto" },
+          "transform": [1, 0, 0, 1, 20, 20] },
+    ] });
+    let args = json!({ "parent": page.to_wire(), "x": 100, "y": 100, "tree": tree });
+    let said = answer(&doc, &mut ids, "insert_subtree", args)
+        .unwrap()
+        .said
+        .unwrap_or_default();
+    assert!(
+        said.contains("FitContent") && said.contains("placed the group's box"),
+        "both notes: {said}"
+    );
 }
 
 /// A text taking its look `like` a sample bound to a text style is bound to
