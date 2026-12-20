@@ -157,6 +157,15 @@ impl MastikApp {
         })
     }
 
+    /// The *Auto range* switch (`value`) or *Auto X range* clicked on chart
+    /// `id`: it turns off while it is on, and on while it is off.
+    pub(super) fn chart_auto_range_clicked(&mut self, id: NodeId, chart: &Chart, value: bool) {
+        let auto_range = axis_of(chart, value).range.is_none();
+        let label = if value { "Auto range" } else { "Auto X range" };
+        let tx = self.chart_auto_range_tx(id, chart, value, auto_range);
+        self.commit_chart_each(id, label, tx);
+    }
+
     /// Axes' rows for the value axis (`value`) or the category axis: its line
     /// and ticks, its gridlines, its range and its labels. `own` keeps its typed
     /// range and title, which a chart style never holds.
@@ -544,8 +553,7 @@ impl MastikApp {
         let auto_range = axis.range.is_none();
         let label = if value { "Auto range" } else { "Auto X range" };
         if ui::switch_row(ui, label, auto_range).clicked() {
-            let tx = self.chart_auto_range_tx(id, chart, value, !auto_range);
-            self.commit_chart_each(id, label, tx);
+            self.chart_auto_range_clicked(id, chart, value);
         }
         if let Some((lo, hi)) = axis.range {
             // A drag settles on whole numbers unless the span is small

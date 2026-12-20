@@ -278,6 +278,9 @@ pub(crate) fn mark_names(
     };
     let many = chart.mapping.series.len() > 1;
     match (chart.kind, key.role) {
+        // Every legend entry's index is 0 but *Below zero*'s, which stands for
+        // no series and no category.
+        (_, R::LegendSwatch | R::LegendLabel | R::LegendItem) if key.index != 0 => (None, None),
         (ChartKind::Pie, R::Slice | R::ValueLabel) => (read.get(key.index as usize).cloned(), None),
         (ChartKind::Scatter, R::Point | R::LegendSwatch | R::LegendLabel | R::LegendItem) => {
             let name = series_name(key.series).or_else(|| {
@@ -3377,6 +3380,28 @@ mod tests {
         );
     }
 
+    /// Clicking *Auto range* turns it off onto the drawn extent, and clicking
+    /// again turns it back on.
+    /// flip: `chart_auto_range_clicked` passing the switch's state unflipped →
+    /// fails at "off".
+    #[test]
+    fn the_auto_range_switch_turns_each_way() {
+        let ctx = crate::theme::test_context();
+        let (mut app, a, _) = two_charts(&ctx);
+        assert_eq!(
+            chart_at(&app, a).options.value_axis.range,
+            None,
+            "fixture: auto"
+        );
+        let first = chart_at(&app, a);
+        app.chart_auto_range_clicked(a, &first, true);
+        let range = chart_at(&app, a).options.value_axis.range;
+        assert!(range.is_some(), "off: {range:?}");
+        let first = chart_at(&app, a);
+        app.chart_auto_range_clicked(a, &first, true);
+        assert_eq!(chart_at(&app, a).options.value_axis.range, None, "on");
+    }
+
     /// Binding a chart-wide colour over two charts binds the one whose slot is
     /// unset too, as picking a colour writes it.
     /// flip: `chart_bind_tx` skipping a chart whose slot is unset → fails at "B bound".
@@ -3758,6 +3783,43 @@ mod tests {
             (None, None),
             "a waterfall's legend"
         );
+    }
+
+    /// The *Below zero* legend entry names no series and no category, on a line
+    /// chart and on a column chart coloured by category.
+    /// flip: `mark_names` without its below-zero guard → fails at "Line".
+    #[test]
+    fn the_below_zero_legend_entry_names_nothing() {
+        let ctx = crate::theme::test_context();
+        for (kind, by_category) in [(ChartKind::Line, false), (ChartKind::Column, true)] {
+            let (mut app, id) = charted(&ctx, kind);
+            let mut chart = chart_at(&app, id);
+            if by_category {
+                chart.mapping.series.truncate(1);
+                chart.options.by_category = true;
+            }
+            let col = chart.table.index_of(chart.mapping.series[0]).unwrap();
+            chart.table.rows[0][col] = "-5".into();
+            chart.options.below_zero = Some(mastik_core::variable::BrushSource::Literal(
+                mastik_core::Brush::Solid(mastik_core::peniko::Color::from_rgb8(200, 0, 0)),
+            ));
+            chart.options.legend.position = chart::LegendPosition::Top;
+            app.chart_commit(id, "Below zero", chart);
+            pass(&ctx, &mut app);
+            let n = chart_at(&app, id)
+                .parts
+                .iter()
+                .find(|(k, _)| k.role == chart::PartRole::LegendItem && k.index != 0)
+                .map(|(_, n)| *n)
+                .expect("the below-zero entry is drawn");
+            let at = app
+                .session
+                .resolved
+                .world_bounds(n)
+                .expect("drawn")
+                .center();
+            assert_eq!(mark_names(&app, id, at), (None, None), "{kind:?}");
+        }
     }
 
     /// Marks offers the chart's spacing, order, stroke and ground, and Labels
