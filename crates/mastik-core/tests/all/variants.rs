@@ -3116,3 +3116,96 @@ fn hiding_a_bound_image_fill_prunes_the_binding() {
         "the binding pruned"
     );
 }
+
+/// An Image property owns its layer's picture alone: a crop on the instance
+/// is a field, which *Reset fields* undoes and *Reset properties* keeps.
+/// flip: `with_pictures_of` copying the whole picture item → fails at "the
+/// crop is no property".
+#[test]
+fn a_crop_on_an_image_propertys_picture_is_a_field() {
+    use mastik_core::variable::BrushSource;
+    let mut f = fixture();
+    let [p1, p2] = [1u8, 2].map(|n| mastik_core::ImageId(format!("sha256:{n:064x}")));
+    let add = |id: &mastik_core::ImageId, n: u8| Operation::AddImage {
+        id: id.clone(),
+        entry: mastik_core::ImageEntry {
+            source: mastik_core::ImageSource::Embedded(vec![n].into()),
+            format: mastik_core::ImageFormat::Png,
+            width: 4,
+            height: 4,
+        },
+    };
+    let image_fill = || {
+        keyed_by_position([Fill {
+            brush: mastik_core::image::image_brush(p1.clone()).into(),
+            visible: true,
+        }])
+    };
+    f.commit(vec![
+        add(&p1, 1),
+        add(&p2, 2),
+        Operation::SetFills {
+            id: f.bg,
+            fills: image_fill(),
+        },
+        Operation::SetFills {
+            id: f.lbg,
+            fills: image_fill(),
+        },
+    ]);
+    let (tx, item) = variant::define(
+        &f.doc,
+        &mut f.ids,
+        f.s,
+        "Photo",
+        PropKind::Image,
+        vec![f.bg, f.lbg],
+    )
+    .unwrap();
+    f.commit(tx.0);
+    let p = variant::instance_properties(&f.doc, f.i)
+        .into_iter()
+        .find(|p| p.id == item)
+        .unwrap()
+        .value;
+    let ibg = f.kids(f.i)[0];
+    let cropped = |f: &F| match &f.doc.get(ibg).unwrap().paint().fills[0].value.brush {
+        BrushSource::Literal(Brush::Image(b)) => (b.image.id.clone(), b.image.fit),
+        _ => panic!("a picture"),
+    };
+    let fit = cropped(&f).1;
+    let mut fills = f.doc.get(ibg).unwrap().paint().fills.clone();
+    if let BrushSource::Literal(Brush::Image(b)) = &mut fills[0].value.brush {
+        b.image.fit = mastik_core::ImageFit::Crop;
+        b.image.crop = mastik_core::kurbo::Rect::new(0.0, 0.0, 0.5, 0.5);
+    }
+    f.commit(vec![Operation::SetFills { id: ibg, fills }]);
+    assert_eq!(
+        variant::property_state(&f.doc, f.i, &p),
+        Some((PropValue::Image(p1.clone()), false)),
+        "the crop is no property"
+    );
+    assert_eq!(variant::property_units(&f.doc, ibg, PropKind::Image), 0);
+
+    // Set to another picture, the crop stays; *Reset properties* takes the
+    // picture back and leaves the crop.
+    let ops = variant::set_property(&f.doc, &[f.i], &p, &PropValue::Image(p2.clone()));
+    f.commit(ops);
+    assert_eq!(cropped(&f), (p2.clone(), mastik_core::ImageFit::Crop));
+    assert_eq!(variant::property_units(&f.doc, ibg, PropKind::Image), 1);
+    let ops = variant::reset_property(&f.doc, &[f.i], &p);
+    f.commit(ops);
+    assert_eq!(
+        cropped(&f),
+        (p1.clone(), mastik_core::ImageFit::Crop),
+        "reset properties: the picture alone"
+    );
+
+    // *Reset fields* undoes the crop.
+    let ops: Vec<Operation> = mastik_core::reset::overrides(&f.doc, ibg)
+        .into_iter()
+        .filter_map(|o| variant::reset_sparing_property(&f.doc, ibg, PropKind::Image, o.reset))
+        .collect();
+    f.commit(ops);
+    assert_eq!(cropped(&f).1, fit, "reset fields: the crop");
+}

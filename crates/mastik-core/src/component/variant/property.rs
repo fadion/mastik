@@ -213,22 +213,16 @@ fn property_reset_ops(doc: &Document, c: NodeId, kind: PropKind) -> Vec<Operatio
             },
             PropKind::Swap => matches!(op, Operation::SetSwap { .. }).then_some(op),
             PropKind::Nested => None,
-            // The picture items alone: every other item of the list (an
-            // overlay, a ground) is a field, which *Reset fields* owns.
+            // The pictures alone: their items' fit and crop, and every other
+            // item of the list (an overlay, a ground), are fields, which
+            // *Reset fields* owns.
             PropKind::Image => match op {
                 Operation::SetFills { id, fills } => {
                     let mine = doc
                         .get(c)
                         .map(|n| n.paint.fills.clone())
                         .unwrap_or_default();
-                    let mut kept = mine.clone();
-                    for k in kept.iter_mut() {
-                        if let Some(f) = fills.iter().find(|f| f.id == k.id)
-                            && (is_picture(&f.value) || is_picture(&k.value))
-                        {
-                            *k = f.clone();
-                        }
-                    }
+                    let kept = with_pictures_of(&mine, &fills);
                     (kept != mine).then_some(Operation::SetFills { id, fills: kept })
                 }
                 _ => None,
@@ -257,20 +251,15 @@ pub fn reset_sparing_property(
             vars[0] = own[0];
             (vars != own).then_some(Operation::SetTextVars { id, vars })
         }
-        // The picture is the property's; every other item of the list (an
-        // overlay, a ground) is a field the reset puts back.
-        (PropKind::Image, Operation::SetFills { id, mut fills }) => {
+        // The picture is the property's; its item's fit and crop, and every
+        // other item of the list (an overlay, a ground), are fields the reset
+        // puts back.
+        (PropKind::Image, Operation::SetFills { id, fills }) => {
             let mine = doc
                 .get(c)
                 .map(|n| n.paint.fills.clone())
                 .unwrap_or_default();
-            for f in fills.iter_mut() {
-                if let Some(m) = mine.iter().find(|m| m.id == f.id)
-                    && (is_picture(&f.value) || is_picture(&m.value))
-                {
-                    *f = m.clone();
-                }
-            }
+            let fills = with_pictures_of(&fills, &mine);
             (fills != mine).then_some(Operation::SetFills { id, fills })
         }
         (_, op) => Some(op),
@@ -282,10 +271,35 @@ fn is_picture(f: &crate::node::Fill) -> bool {
     matches!(f.brush.literal(), Some(crate::Brush::Image(_)))
 }
 
+/// `onto` with the part of each item an Image property owns taken from the item
+/// of `from` with the same id: the image alone where both draw one, as setting
+/// the property writes it, so the item keeps its own fit and crop; the whole
+/// item where only one of them draws a picture. Other items stay `onto`'s.
+pub(crate) fn with_pictures_of(
+    onto: &[Keyed<crate::node::Fill>],
+    from: &[Keyed<crate::node::Fill>],
+) -> Vec<Keyed<crate::node::Fill>> {
+    use crate::variable::BrushSource::Literal;
+    let mut out = onto.to_vec();
+    for to in out.iter_mut() {
+        let Some(f) = from.iter().find(|f| f.id == to.id) else {
+            continue;
+        };
+        if let (Literal(crate::Brush::Image(t)), Literal(crate::Brush::Image(f))) =
+            (&mut to.value.brush, &f.value.brush)
+        {
+            t.image.id = f.image.id.clone();
+        } else if is_picture(&to.value) || is_picture(&f.value) {
+            *to = f.clone();
+        }
+    }
+    out
+}
+
 /// The override units of layer `c` a `kind` property bound there owns: what the
 /// card counts as the property's rather than as overrides. An override part of
-/// which is the property's counts that part: the content's slot, or each
-/// picture item that differs.
+/// which is the property's counts that part: the content's slot, or each item
+/// whose picture differs.
 pub fn property_units(doc: &Document, c: NodeId, kind: PropKind) -> usize {
     crate::reset::overrides(doc, c)
         .into_iter()
