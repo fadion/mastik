@@ -2338,6 +2338,96 @@ mod tests {
         assert!(off.is_empty(), "no off-scale copy: {off:?}");
     }
 
+    /// A copy holding its main's raw radius, gap and shadow is not named where
+    /// the main is: the radius and gap a number variable holds, the shadow an
+    /// effects style.
+    ///
+    /// flip: `raw_matches`' radius, spacing or effects-style arm without its
+    /// `inherited` test → fails at "no plain copy".
+    #[test]
+    fn a_copy_holding_its_mains_radius_gap_and_shadow_is_not_named() {
+        let mut ids = IdSource::new(0xc0a);
+        let page = ids.mint();
+        let mut doc = Document::new(page);
+        let p = page.to_wire();
+        let steps = vec![
+            json!({ "verb": "add_variable", "args": { "kind": "number", "name": "Round",
+                "value": 8 } }),
+            json!({ "verb": "add_variable", "args": { "kind": "number", "name": "Gap",
+                "value": 7 } }),
+            layer(&p, "home", 300.0, 0.0, frame(400.0, 300.0, "#ffffff")),
+            layer(&p, "card", 0.0, 0.0, frame(100.0, 60.0, "#ffffff")),
+            json!({ "verb": "set_display", "args": { "nodes": ["@card"],
+                "display": { "Flex": { "gap": 7 } } } }),
+            layer("@card", "dot", 0.0, 0.0, rect(10.0, 10.0, "#000000", 0.0)),
+            layer("@card", "dash", 0.0, 0.0, rect(10.0, 10.0, "#000000", 0.0)),
+            json!({ "verb": "make_component", "args": { "nodes": ["@card"] }, "as": "main" }),
+        ];
+        let made = mastik_core::verbs::run_script(
+            &mut doc,
+            &mut ids,
+            mastik_core::verbs::Lent::default(),
+            &Value::Array(steps.clone()),
+        )
+        .expect("the fixture builds");
+        let main = NodeId::from_wire(made.last().unwrap().first().unwrap()).unwrap();
+        let shadow = mastik_core::item::keyed_by_position([mastik_core::Effect::new(
+            mastik_core::EffectKind::DropShadow(mastik_core::Shadow {
+                offset: mastik_core::kurbo::Vec2::new(0.0, 2.0),
+                blur: 4.0,
+                ..Default::default()
+            }),
+        )]);
+        doc.apply(&mastik_core::Transaction(vec![
+            Operation::SetGeometry {
+                id: main,
+                geometry: mastik_core::GeometryPatch::CornerRadii(
+                    mastik_core::kurbo::RoundedRectRadii::from_single_radius(8.0),
+                ),
+            },
+            Operation::SetEffects {
+                id: main,
+                effects: shadow.clone(),
+            },
+            Operation::AddStyle {
+                style: mastik_core::style::Style {
+                    id: ids.mint_style(),
+                    name: "Lift".into(),
+                    value: mastik_core::style::StyleValue::Effects(shadow),
+                    origin: None,
+                    forked: None,
+                    description: String::new(),
+                },
+            },
+        ]))
+        .unwrap();
+        let home = NodeId::from_wire(&made[2][0]).unwrap();
+        let made = mastik_core::verbs::run_script(
+            &mut doc,
+            &mut ids,
+            mastik_core::verbs::Lent::default(),
+            &json!([{ "verb": "create_instance", "args": { "main": main.to_wire(),
+                "parent": home.to_wire(), "x": 0, "y": 0 } }]),
+        )
+        .expect("an instance");
+        let plain = NodeId::from_wire(&made[0][0]).unwrap();
+        let res = Resolved::rebuild(&doc);
+        let scope = Scope::new(&doc, &res, &[home, main]);
+        let found = raw_values(&scope);
+        for what in ["A radius of 8", "A gap or padding of 7", "the style `Lift`"] {
+            assert!(
+                found
+                    .iter()
+                    .any(|f| f.message.contains(what) && f.ids.contains(&main)),
+                "the main's {what}: {found:?}"
+            );
+        }
+        assert!(
+            !found.iter().any(|f| f.ids.contains(&plain)),
+            "no plain copy: {found:?}"
+        );
+    }
+
     /// A component set none of whose variants is shown counts once, as the set;
     /// a set with one shown variant does not count, and neither do its unshown
     /// variants on their own.
