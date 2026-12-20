@@ -1165,13 +1165,27 @@ impl MastikApp {
             }
             Some(CloseChoice::Discard) => {
                 self.modals.confirming_close = false;
-                for id in ids {
-                    self.forget_tab_work(id);
+                let held = self.held_opens();
+                if held.is_empty() {
+                    for id in ids {
+                        self.forget_tab_work(id);
+                    }
+                    self.drop_recovery();
+                    self.disk_settle();
+                    self.session.mark_clean();
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                } else {
+                    // The window stays for the held files, so the discarded work
+                    // must go: marked clean, it would stay on screen and the next
+                    // edit would autosave it.
+                    for id in ids {
+                        self.discard_tab(id);
+                    }
+                    if self.session.is_dirty() {
+                        self.discard_scratch();
+                    }
+                    self.open_held(held);
                 }
-                self.drop_recovery();
-                self.disk_settle();
-                self.session.mark_clean();
-                self.close_window(ctx);
             }
             Some(CloseChoice::Cancel) => {
                 self.modals.confirming_close = false;
@@ -1187,15 +1201,26 @@ impl MastikApp {
     /// to open a file while it was up (macOS hands a Finder open to the running
     /// app): then the close is called off and the file opened, never dropped.
     pub(crate) fn close_window(&mut self, ctx: &egui::Context) {
-        let held = if self.os_opens {
+        let held = self.held_opens();
+        if held.is_empty() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        } else {
+            self.open_held(held);
+        }
+    }
+
+    /// The files the OS asked to open while the close question was up, taken off
+    /// the queue.
+    fn held_opens(&mut self) -> Vec<std::path::PathBuf> {
+        if self.os_opens {
             crate::platform::opens::take()
         } else {
             Vec::new()
-        };
-        if held.is_empty() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            return;
         }
+    }
+
+    /// Call the close off and open `held` ([`Self::held_opens`]).
+    fn open_held(&mut self, held: Vec<std::path::PathBuf>) {
         self.updater.restart_called_off();
         for path in held {
             self.open_path(&path);
@@ -1638,6 +1663,35 @@ mod close_confirmation_tests {
         assert!(app.tabs.get(c).is_some(), "the tab not asked about stays");
         assert!(app.modals.closing_tabs.is_empty());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The window's *Discard* with a file the OS asked to open keeps the window
+    /// for that file, and the discarded tabs go rather than stay marked saved.
+    ///
+    /// flip: the window's `CloseChoice::Discard` arm marking clean whatever is
+    /// queued → fails at "the discarded tabs are gone".
+    #[test]
+    fn discarding_the_window_for_a_queued_open_drops_the_discarded_work() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let _queue = crate::platform::opens::test_queue();
+        let (mut app, [a, b, c], root) = three_tabs(&ctx, "discard-held");
+        let later = root.join("later.mastik");
+        let mut ids = mastik_core::IdSource::new(9);
+        crate::library::store::write_document(&later, &mastik_core::Document::new(ids.mint()))
+            .unwrap();
+        app.os_opens = true;
+        app.modals.confirming_close = true;
+        crate::platform::opens::push([later.clone()]);
+        answer(&mut app, &ctx, "Discard");
+        let queued = crate::platform::opens::take();
+        let gone = app.tabs.get(a).is_none() && app.tabs.get(b).is_none();
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(queued.is_empty(), "the open was taken");
+        assert!(gone, "the discarded tabs are gone");
+        assert!(app.tabs.get(c).is_some(), "the clean tab stays");
+        assert!(!app.any_unsaved(), "no discarded work left");
+        assert_eq!(app.session.path.as_deref(), Some(later.as_path()), "opened");
     }
 }
 

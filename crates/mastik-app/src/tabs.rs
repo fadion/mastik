@@ -877,6 +877,20 @@ impl MastikApp {
         }
     }
 
+    /// Throw away the front session when no tab holds it (a never-filed document),
+    /// as [`Self::discard_tab`] throws away a tab's.
+    pub(crate) fn discard_scratch(&mut self) {
+        if self.tabs.active.is_some() {
+            return;
+        }
+        let ctx = self.egui_ctx.clone();
+        self.cancel_gesture(&ctx);
+        self.drop_recovery();
+        self.disk_settle();
+        self.session = EditorSession::new();
+        self.leave_document();
+    }
+
     /// Throw away a parked tab's unsaved work as the window closes over it: its
     /// snapshot forgotten and its session counted clean. The active tab's is the
     /// caller's, through `drop_recovery`.

@@ -59,6 +59,14 @@ fn pending() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
     PENDING.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Held by each test that pushes to the queue, so a parallel one cannot take
+/// its paths.
+#[cfg(test)]
+pub(crate) fn test_queue() -> std::sync::MutexGuard<'static, ()> {
+    static HELD: Mutex<()> = Mutex::new(());
+    HELD.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -72,6 +80,7 @@ mod tests {
     /// "flagged".
     #[test]
     fn an_outside_open_waits_out_a_modal() {
+        let _queue = test_queue();
         let dir = std::env::temp_dir().join(format!("mastik-opens-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join("held.mastik");
