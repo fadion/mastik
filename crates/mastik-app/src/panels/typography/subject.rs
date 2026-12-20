@@ -23,6 +23,9 @@ pub(crate) struct TypeSubject {
     /// What the shaped layout's first line measures, in px, so the line height
     /// field can show what `Auto` is worth. `None` for a node with nothing laid out.
     pub line_height: Option<f64>,
+    /// *Auto* line height as a multiple of the size in byte 0's face
+    /// (`TextLayout::auto_line_ratio`). `None` for a node with no glyph shaped.
+    pub face_line_ratio: Option<f64>,
     /// The face's own underline and strikethrough thicknesses in px
     /// (`TextLayout::decoration_sizes`), so the thickness chip seeds from the font
     /// instead of zero, which erased the line.
@@ -173,6 +176,11 @@ impl TypeSubject {
                 .preview_text_layout(id)
                 .map(|l| l.line_height)
                 .filter(|h| *h > 0.0),
+            face_line_ratio: app
+                .session
+                .preview_text_layout(id)
+                .and_then(|l| l.auto_line_ratio)
+                .filter(|r| *r > 0.0),
             decoration_sizes: app
                 .session
                 .preview_text_layout(id)
@@ -350,11 +358,14 @@ impl TypeSubject {
         self.spans.resolve(&self.style, 0).font_size
     }
 
-    /// What *Auto* line height is worth as a multiple of the size: the first
-    /// line's height over the size it was measured at. Leaving *Auto* seeds each
-    /// run from it at its own size, so text of another size than the first line
-    /// keeps its leading.
+    /// What *Auto* line height is worth as a multiple of the size: the face's
+    /// own ratio, which no other run's size or line height on the first line
+    /// moves. Leaving *Auto* seeds each run from it at its own size. A node with
+    /// no glyph shaped falls back to the empty first line's height over its size.
     pub(super) fn auto_line_ratio(&self) -> Option<f64> {
+        if let Some(r) = self.face_line_ratio {
+            return Some(r);
+        }
         let size = self.first_size();
         self.line_height.filter(|_| size > 0.0).map(|px| px / size)
     }

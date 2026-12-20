@@ -2069,6 +2069,7 @@ mod tests {
             sizing: TextSizing::Auto,
             text_paint: Some(Brush::Solid(Color::BLACK)),
             line_height: None,
+            face_line_ratio: None,
             decoration_sizes: None,
             range: 0..8,
             resolve_at: Some(0),
@@ -6155,6 +6156,45 @@ mod unit_switch_tests {
             panic!("a multiple on World");
         };
         assert!((m - first / 32.0).abs() < 0.01, "the face's ratio: {m}");
+    }
+
+    /// Over a whole layer whose byte 0 is 16px and whose "World" is 32px, so
+    /// the 32px run sets the first line, leaving *Auto* keeps World's drawn
+    /// line height: its multiple is the face's, not the line over byte 0's size.
+    /// flip: `auto_line_ratio` ignoring `face_line_ratio` → fails at "World
+    /// keeps its line" (about twice it).
+    #[test]
+    fn leaving_auto_when_a_later_run_sets_the_line_keeps_its_height() {
+        let style = sixteen();
+        let mut spans = CharSpans::default();
+        spans.set(6..11, CharAttr::Size(32.0), &style);
+        let (ctx, mut app, id) = text_with(spans, style, false);
+        let subject = TypeSubject::of(&app, id).expect("a subject");
+        let first = subject
+            .line_height
+            .expect("the fixture: a laid-out first line");
+        assert!(
+            first > 32.0,
+            "the fixture: the 32px run sets the line: {first}"
+        );
+        click_on(
+            &ctx,
+            &mut app,
+            |app, ui| {
+                let subject = TypeSubject::of(app, id).expect("a subject");
+                app.type_line_height_field(ui, &subject, egui::vec2(130.0, ROW_H), None);
+            },
+            |runs| word(runs, "auto"),
+        );
+        let after = runs(&app, id, CharAttrKind::LineHeight);
+        let Some(CharAttr::LineHeight(Some(Length::Em(m)))) = after.last().cloned() else {
+            panic!("a multiple on World: {after:?}");
+        };
+        assert!(
+            (m * 32.0 - first).abs() < 1.0,
+            "World keeps its line: {} against {first}",
+            m * 32.0
+        );
     }
 }
 

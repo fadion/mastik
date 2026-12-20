@@ -176,6 +176,11 @@ pub struct TextLayout {
     /// seed would erase the underline, since `decoration_path` and [`crossings`]
     /// refuse a zero-height band. Straight off `run.metrics()`, before clamp.
     pub decoration_sizes: Option<(f64, f64)>,
+    /// What `LineHeight::Auto` is worth as a multiple of the size, in the first
+    /// run's face: `(ascent + descent + leading) / size`, parley's own *Auto*.
+    /// Read off the face, not the laid line, which a taller run or another run's
+    /// line height sets. `None` for a node with nothing shaped.
+    pub auto_line_ratio: Option<f64>,
     /// Every line's baseline in text-local space, top to bottom.
     ///
     /// Stored because [`Self::runs`] cannot give it back: a shifted run's glyphs sit
