@@ -539,10 +539,11 @@ impl Player {
                     false => self.follower(&press.chain).map(|l| (l, self.moved(l))),
                 };
                 let dragged = !press.swipe && self.fire(&press.chain, &|t| *t == Trigger::Drag);
-                // Whether `f` has room to scroll the way the drag goes.
+                // Whether `f` has room to scroll the way the drag goes, read
+                // in `f`'s own axes: a turned carousel scrolls along its turn.
                 let along = |f: &NodeId| {
                     let reach = self.clamp_scroll(*f, Vec2::new(f64::MAX, f64::MAX));
-                    match side {
+                    match side_of(self.travel_in(*f, p - press.start)) {
                         Side::Left | Side::Right => reach.x > 0.0,
                         Side::Up | Side::Down => reach.y > 0.0,
                     }
