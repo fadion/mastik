@@ -819,7 +819,7 @@ impl MastikApp {
                             );
                             match &why {
                                 Some(why) => {
-                                    state.on_disabled_hover_text(why);
+                                    state.on_hover_text(why);
                                     open = None;
                                 }
                                 None if state.hovered() || state.clicked() => {

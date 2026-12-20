@@ -499,8 +499,8 @@ pub(super) fn push_rows(
         };
         let resp = crate::ui::menu_row(ui, r, crate::ui::MENU_ROW_H);
         let resp = match (refusal, any) {
-            (Some(why), _) => resp.on_disabled_hover_text(why),
-            (None, false) => resp.on_disabled_hover_text(match kind {
+            (Some(why), _) => resp.on_hover_text(why),
+            (None, false) => resp.on_hover_text(match kind {
                 Kind::Order => "The order matches the main",
                 _ => "Nothing here differs from the main component",
             }),

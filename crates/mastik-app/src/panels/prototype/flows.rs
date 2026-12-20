@@ -286,7 +286,7 @@ pub(super) fn flow_start_menu(
                     let resp = ui::menu_row(ui, row, ui::MENU_ROW_H);
                     match c.taken {
                         true => {
-                            resp.on_disabled_hover_text(TAKEN_AT_START);
+                            resp.on_hover_text(TAKEN_AT_START);
                         }
                         false if resp.clicked() => picked = Some(c.pick.clone()),
                         false => {}

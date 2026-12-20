@@ -316,7 +316,7 @@ impl MastikApp {
                             let r = ui::menu_row(ui, row, ui::MENU_ROW_H);
                             match refused {
                                 Some(why) => {
-                                    r.on_disabled_hover_text(why.message());
+                                    r.on_hover_text(why.message());
                                 }
                                 None if r.clicked() => {
                                     pick = Some(id);

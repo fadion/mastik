@@ -945,7 +945,7 @@ pub fn reset_push_menu(resp: &egui::Response, reset: &str, push: &str) -> Option
         };
         let resp = menu_row(ui, row, MENU_ROW_H);
         if let Some(why) = refused {
-            resp.on_disabled_hover_text(why);
+            resp.on_hover_text(why);
         } else if resp.clicked() {
             picked = Some(ResetOrPush::Push);
         }

@@ -484,7 +484,7 @@ impl MastikApp {
                             .enabled(refusal.is_none());
                         let resp = ui::menu_row(ui, row, MENU_ROW_H);
                         let resp = match refusal {
-                            Some(why) => resp.on_disabled_hover_text(why),
+                            Some(why) => resp.on_hover_text(why),
                             None => resp.on_hover_text(
                                 "Picked by this component's width — each instance picks by its own",
                             ),

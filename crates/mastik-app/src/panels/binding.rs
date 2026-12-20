@@ -1575,7 +1575,7 @@ impl MastikApp {
                     let resp = ui::menu_row(ui, r, ui::MENU_ROW_H);
                     if !bound && one.is_none() {
                         // A size limit is one layer's: none there is its *Auto*.
-                        resp.on_disabled_hover_text(match key {
+                        resp.on_hover_text(match key {
                             FieldKey::Limit { .. } => "Auto has no number to file",
                             _ => "The field shows more than one value",
                         });

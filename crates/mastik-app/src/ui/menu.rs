@@ -2461,4 +2461,65 @@ mod menu_row_tests {
             assert!(!resp.sense.senses_click(), "and its click is taken");
         });
     }
+
+    fn rs_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                rs_files(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+
+    /// No menu row hangs its reason with `on_disabled_hover_text`, which never
+    /// shows on its enabled response: a `on_disabled_hover_text` with a
+    /// `MenuRow` in the code just before it, and no `disable_unless` between,
+    /// is refused. Windowed, as `cargo fmt` wraps; a `//` comment is skipped.
+    /// flip: one dimmed row's reason back on `on_disabled_hover_text` → fails
+    /// with that line.
+    #[test]
+    fn no_menu_row_hangs_its_reason_where_it_never_shows() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        rs_files(&root, &mut files);
+        assert!(files.len() > 100, "the sweep found {} files", files.len());
+        // The call is spelled in pieces, so this file's own text is no hit.
+        let call = ["on_disabled", "_hover_text("].concat();
+        let mut hits = Vec::new();
+        for path in &files {
+            let Ok(src) = std::fs::read_to_string(path) else {
+                continue;
+            };
+            let code: String = src
+                .lines()
+                .map(|l| match l.find("//") {
+                    Some(i) => format!("{}{}", &l[..i], " ".repeat(l.len() - i)),
+                    None => l.to_string(),
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            for (at, _) in code.match_indices(&call) {
+                let mut from = at.saturating_sub(700);
+                while !code.is_char_boundary(from) {
+                    from -= 1;
+                }
+                let window = &code[from..at];
+                let row = window.rfind("MenuRow");
+                let gate = window.rfind("disable_unless");
+                if row.is_some_and(|r| gate.is_none_or(|g| g < r)) {
+                    let line = code[..at].matches('\n').count() + 1;
+                    hits.push(format!("{}:{line}", path.display()));
+                }
+            }
+        }
+        assert!(
+            hits.is_empty(),
+            "a dimmed menu row's reason never shows: {hits:#?}"
+        );
+    }
 }

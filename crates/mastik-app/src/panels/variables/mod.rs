@@ -1210,8 +1210,13 @@ impl MastikApp {
                                     ui::MenuRow::new(icon::LINK_SIMPLE, "Bind other uses…")
                                         .accel((n > 0).then_some(count.as_str()))
                                         .enabled(n > 0),
-                                )
-                                .on_disabled_hover_text("No other field draws this value");
+                                );
+                                // A dimmed row's response stays enabled: its
+                                // reason is a hover text.
+                                let bind = match n > 0 {
+                                    true => bind,
+                                    false => bind.on_hover_text("No other field draws this value"),
+                                };
                                 // Not `close`: the popover takes the menu's place.
                                 if bind.clicked() && n > 0 {
                                     b.menu = Some((Menu::Bind(v.id), at));
@@ -1230,8 +1235,11 @@ impl MastikApp {
                                 ui,
                                 ui::MenuRow::new(icon::SCALE, "Generate scale…")
                                     .enabled(why_not.is_none()),
-                            )
-                            .on_disabled_hover_text(why_not.unwrap_or_default());
+                            );
+                            let scale = match why_not {
+                                Some(why) => scale.on_hover_text(why),
+                                None => scale,
+                            };
                             // Not `close`: the popover takes the menu's place.
                             if scale.clicked() && why_not.is_none() {
                                 b.scale = None;

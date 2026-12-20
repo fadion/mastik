@@ -226,15 +226,20 @@ impl MastikApp {
                                 {
                                     act = Some(Act::Accept(u.kit.clone()));
                                 }
+                                let any = !u.tops.is_empty();
                                 let row =
                                     crate::ui::MenuRow::new(icon::LINK_BREAK, "Make all local…")
-                                        .enabled(!u.tops.is_empty());
-                                if crate::ui::menu_row(ui, row, H)
-                                    .on_disabled_hover_text(
+                                        .enabled(any);
+                                // A dimmed row's response stays enabled: its reason
+                                // is a hover text.
+                                let resp = crate::ui::menu_row(ui, row, H);
+                                let resp = match any {
+                                    true => resp,
+                                    false => resp.on_hover_text(
                                         "This kit gave only variables or styles, no components",
-                                    )
-                                    .clicked()
-                                {
+                                    ),
+                                };
+                                if resp.clicked() && any {
                                     act = Some(Act::MakeAllLocal(u.kit.clone()));
                                 }
                             });

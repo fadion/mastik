@@ -944,7 +944,7 @@ impl MastikApp {
                 ui::MENU_ROW_H,
             );
             match why {
-                Some(w) => r.on_disabled_hover_text(w),
+                Some(w) => r.on_hover_text(w),
                 None => r,
             }
         };
@@ -1109,7 +1109,7 @@ impl MastikApp {
                         );
                         match why {
                             Some(why) => {
-                                row.on_disabled_hover_text(why);
+                                row.on_hover_text(why);
                             }
                             None if row.clicked() => picked = Some(*kind),
                             None => {}
@@ -1946,7 +1946,7 @@ impl MastikApp {
                     );
                     match names.is_empty() {
                         true => {
-                            row.on_disabled_hover_text("The script library is empty");
+                            row.on_hover_text("The script library is empty");
                             open = None;
                         }
                         false if row.hovered() || row.clicked() => open = Some(row.rect),
@@ -2132,7 +2132,7 @@ impl MastikApp {
                         }
                         let resp = ui::menu_row(ui, r, ui::MENU_ROW_H);
                         if !ok {
-                            resp.on_disabled_hover_text(&this_why);
+                            resp.on_hover_text(&this_why);
                         } else if resp.clicked() && !on {
                             next = Some(make(table, Some(pick), cells.clone().unwrap_or_default()));
                         }

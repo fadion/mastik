@@ -876,10 +876,14 @@ impl MastikApp {
                                 if swap.clicked() {
                                     act = Some(Act::Swap);
                                 }
-                                swap.on_disabled_hover_text(match editing {
-                                    true => OWN_PATH,
-                                    false => NO_SHAPE,
-                                });
+                                // A dimmed row's response stays enabled: its
+                                // reason is a hover text, given while dimmed.
+                                if editing || card.brush.is_none() {
+                                    swap.on_hover_text(match editing {
+                                        true => OWN_PATH,
+                                        false => NO_SHAPE,
+                                    });
+                                }
                                 if editing {
                                     ui::menu_sep(ui);
                                     if ui::menu_item(ui, "", "Bake brush", row).clicked() {
