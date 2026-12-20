@@ -257,7 +257,8 @@ list's description as it drops a misplaced one.
   (`component::relink_for_delete`), so the door passes it and the regeneration remakes the rows
   from the relinked template. A variable's delete or narrowing detaches, and a variant
   property's rename or delete rewrites inputs and per-row picks, everywhere but in the copies in
-  the same way. A style's delete must unbind every user, copies included, so the door does not
+  the same way, and the Scale tool scales a list frame's template and not its copies
+  (`edit::scale_subtree`). A style's delete must unbind every user, copies included, so the door does not
   count a copy unbound from a style its transaction removes.
 
 ## Doors

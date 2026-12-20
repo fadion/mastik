@@ -925,6 +925,49 @@ fn a_copy_layer_maps_to_its_template_counterpart() {
     assert_eq!(list::copy_touched(&doc, &rename(l)), None, "the list frame");
 }
 
+/// The Scale tool on a group holding a list frame scales the template and
+/// leaves the copies to the regeneration, so the commit door passes it and the
+/// rows follow.
+///
+/// flip: `scale_subtree` descending into a list's copies → fails at "passes
+/// the door".
+#[test]
+fn scaling_a_group_holding_a_list_passes_the_door_and_the_rows_follow() {
+    use mastik_core::edit::{Handle, Resize, Scaling};
+    let (mut doc, mut ids, _, inst, l) = three_rows();
+    let res = Resolved::rebuild(&doc);
+    let (tx, g) = mastik_core::build::group(&doc, &res, &mut ids, &[l]).unwrap();
+    commit(&mut History::default(), &mut doc, &mut ids, tx);
+    let res = Resolved::rebuild(&doc);
+    let local = mastik_core::query::local_box(&doc, &res, g).unwrap();
+    let b = res.world_bounds(g).unwrap();
+    let tx = mastik_core::edit::resize_group(
+        &doc,
+        &res,
+        g,
+        local,
+        Handle::BottomRight,
+        mastik_core::kurbo::Point::new(b.x0 + b.width() * 2.0, b.y0 + b.height() * 2.0),
+        Resize {
+            scaling: Scaling::Photographic,
+            ..Default::default()
+        },
+    );
+    assert!(!tx.0.is_empty(), "the fixture scales");
+    assert_eq!(list::copy_touched(&doc, &tx), None, "passes the door");
+    commit(&mut History::default(), &mut doc, &mut ids, tx);
+    let res = Resolved::rebuild(&doc);
+    let template = res.world_bounds(inst).unwrap().size();
+    for root in doc.get(l).unwrap().list().unwrap().copies.clone() {
+        let size = res.world_bounds(root).unwrap().size();
+        assert!(
+            (size.width - template.width).abs() < 1e-6
+                && (size.height - template.height).abs() < 1e-6,
+            "a row at the template's size: {size:?} vs {template:?}"
+        );
+    }
+}
+
 /// Deleting a layer of the main a list's template is an instance of passes the
 /// commit door's copy check, and the rows follow the template.
 ///
