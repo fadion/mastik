@@ -294,6 +294,12 @@ pub(super) fn import_svg(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbEr
 /// Answers `reparent`.
 pub(super) fn reparent(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
     let (id, parent) = (a.node("node")?, a.node("parent")?);
+    if ctx.doc.self_and_ancestors(parent).any(|p| p == id) {
+        return Err(a.invalid(
+            "parent",
+            format!("`{}` is the layer moved, or inside it", parent.to_wire()),
+        ));
+    }
     let mut count = node(ctx, parent)?.children().len();
     // Within its own parent the layer's place is counted without it.
     if node(ctx, id)?.parent() == Some(parent) {
@@ -306,11 +312,20 @@ pub(super) fn reparent(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErro
 }
 
 /// Answers `reorder`.
-pub(super) fn reorder(_: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
-    Ok(Done::ops(vec![Operation::Reorder {
-        id: a.node("node")?,
-        index: a.index("index").unwrap_or(0),
-    }]))
+pub(super) fn reorder(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
+    let id = a.node("node")?;
+    let index = a.index("index").unwrap_or(0);
+    let count = match node(ctx, id)?.parent() {
+        Some(p) => node(ctx, p)?.children().len(),
+        None => return Err(a.invalid("node", "a page has no place among layers")),
+    };
+    if index >= count {
+        return Err(a.invalid(
+            "index",
+            format!("its parent holds {count} layers, so 0 to {}", count - 1),
+        ));
+    }
+    Ok(Done::ops(vec![Operation::Reorder { id, index }]))
 }
 
 /// Answers `arrange`.

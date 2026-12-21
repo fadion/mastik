@@ -1367,6 +1367,43 @@ fn set_geometry_refuses_a_negative_size() {
     );
 }
 
+/// What the document would refuse as the wrong kind, an index past the end or a
+/// cycle is refused first, naming the argument at fault.
+///
+/// flip: `set_text` without its text-layer check → `refused_param` panics on the
+/// edit it answers.
+#[test]
+fn a_kind_index_or_cycle_the_document_refuses_names_its_argument() {
+    let (mut doc, mut ids, page) = blank();
+    let f = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "kind": frame(200.0, 100.0) }),
+    )[0];
+    let r = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": f.to_wire(), "kind": rect(20.0, 20.0) }),
+    )[0];
+    let (f, r) = (f.to_wire(), r.to_wire());
+    for (verb, args, param) in [
+        ("set_text", json!({ "node": r, "text": "Hi" }), "node"),
+        ("set_mask", json!({ "nodes": [f], "mask": true }), "nodes"),
+        (
+            "set_geometry",
+            json!({ "node": r, "geometry": { "Sides": 5 } }),
+            "geometry",
+        ),
+        ("reorder", json!({ "node": r, "index": 1 }), "index"),
+        ("reparent", json!({ "node": f, "parent": r }), "parent"),
+        ("reparent", json!({ "node": f, "parent": f }), "parent"),
+    ] {
+        assert_eq!(refused_param(&doc, &mut ids, verb, args), param, "{verb}");
+    }
+}
+
 /// `repeat` makes a group of the original and its copies round the point, named
 /// for the count.
 #[test]

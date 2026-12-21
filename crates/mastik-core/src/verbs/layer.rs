@@ -222,6 +222,24 @@ pub(super) fn set_geometry(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
         return Err(a.invalid("geometry", "a size is not negative"));
     }
     keep_radii(ctx, a, id, &mut geometry)?;
+    let kind = node(ctx, id)?.kind();
+    if matches!(
+        crate::document::apply_geometry_patch(&mut kind.clone(), &geometry),
+        Err(OpError::WrongKindForOp)
+    ) {
+        let given = serde_json::to_value(&geometry)
+            .ok()
+            .and_then(|v| v.as_object().and_then(|o| o.keys().next().cloned()))
+            .unwrap_or_default();
+        return Err(a.invalid(
+            "geometry",
+            format!(
+                "`{}` is a {}, which takes no `{given}`",
+                id.to_wire(),
+                kind.default_name().to_lowercase()
+            ),
+        ));
+    }
     if bakes_rounding(ctx, id, &geometry) {
         return Err(a.invalid(
             "geometry",
@@ -325,9 +343,20 @@ pub(super) fn set_mask(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErro
     };
     let mut ops = Vec::new();
     for id in a.layers(ctx.doc, "nodes")? {
+        let n = node(ctx, id)?;
+        if mask && !build::can_be_mask(ctx.doc, id) {
+            let why = match n.kind().can_mask() {
+                false => format!(
+                    "is a {}, which cannot be a mask",
+                    n.kind().default_name().to_lowercase()
+                ),
+                true => "holds a frame, which cannot sit inside a mask".to_owned(),
+            };
+            return Err(a.invalid("nodes", format!("`{}` {why}", id.to_wire())));
+        }
         // A mask leaves its container's flow, so it is written where it
         // is drawn first, as *Use as mask* does (`build::mask`).
-        if mask && !node(ctx, id)?.mask() {
+        if mask && !n.mask() {
             ops.extend(build::baked(ctx.doc, ctx.res, id));
         }
         ops.push(Operation::SetMask { id, mask });

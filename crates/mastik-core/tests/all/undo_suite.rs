@@ -818,6 +818,37 @@ fn every_verbs_edit_undoes_and_redoes_exactly() {
     });
 }
 
+/// No verb answers an edit the document then refuses as the wrong kind, an index
+/// out of range or a cycle: those a verb checks first, so its refusal names the
+/// argument. The document's own rules (a chart's, a list's) say why themselves.
+///
+/// flip: `reorder` without its index check → fails at "index out of range".
+#[test]
+fn no_verb_leaves_a_plain_refusal_to_the_document() {
+    let fx = fixture();
+    let plain = [
+        OpError::WrongKindForOp,
+        OpError::IndexOutOfRange,
+        OpError::WouldCycle,
+    ]
+    .map(|e| e.to_string());
+    common::run_all(&cases(fx), |(name, args)| {
+        let mut doc = fx.doc.clone();
+        let mut ids = id_source(fx);
+        let Ok(done) = call(&mut doc, &mut ids, name, args) else {
+            return Vec::new();
+        };
+        match doc.apply(&done.tx) {
+            Err(e) if plain.contains(&e.to_string()) => {
+                vec![format!(
+                    "the document refuses its edit: {e}\n  args: {args}"
+                )]
+            }
+            _ => Vec::new(),
+        }
+    });
+}
+
 /// Every verb but those in `UNREACHED` gets an edit out of some argument set, so
 /// the round trip above covers it.
 #[test]

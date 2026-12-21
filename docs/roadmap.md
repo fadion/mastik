@@ -19,10 +19,6 @@ open, each needing a design call rather than a bug fix.
   clamped to half of each leg, can shrink; *Add points* avoids this (`pen::insert_point`).
 - **A pencil stroke shaking past the accuracy between close samples** can fit a cubic that loops
   between them; preventing it means `fit::max_error` checking the curve between samples too.
-- **Verbs that answer an edit the document refuses.** `set_text`, `set_mask` and
-  `set_geometry` on the wrong kind, `reorder` past the end and a `reparent` cycle come back as
-  the document's generic error instead of a refusal naming the parameter
-  (`undo_suite.rs` drives them).
 
 ## Considerations
 

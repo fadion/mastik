@@ -101,9 +101,13 @@ fn spans_in_bytes(
 }
 
 /// Answers `set_text`.
-pub(super) fn set_text(_: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
+pub(super) fn set_text(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
+    let id = a.node("node")?;
+    if !matches!(node(ctx, id)?.kind(), NodeKind::Text { .. }) {
+        return Err(a.invalid("node", format!("`{}` is not a text layer", id.to_wire())));
+    }
     Ok(Done::ops(vec![Operation::SetText {
-        id: a.node("node")?,
+        id,
         content: a.text("text").unwrap_or_default().to_owned(),
         spans: Default::default(),
         para_spans: Default::default(),
