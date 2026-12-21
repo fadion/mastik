@@ -43,6 +43,7 @@ mod flow_vars;
 mod grid;
 mod grid_mapping;
 mod hit_suite;
+mod image_suite;
 mod io;
 mod items;
 mod keying;
