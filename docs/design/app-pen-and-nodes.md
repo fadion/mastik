@@ -251,7 +251,9 @@ exceptions as the mirror's leave an edit as it is.
 - **Delete** takes each point's images too (`with_mirrored_points`). **Add point** inserts the
   images too (`mirrored_inserts`), under each map that carries the path onto itself
   (`symmetry::self_maps`: an axis's reflection, or a centre's turns and reflections); on a segment that is its own image, one crossing an axis, a point
-  within 0.02 of the middle goes in once, at the middle. The point asked for is selected.
+  within 0.02 of the middle goes in once, at the middle, and so does each of its images. An image
+  goes on the segment its image point lies on, which tells apart the two segments a closed run of
+  two anchors has between them. The point asked for is selected.
 - **Other path writes are not adjusted**: cutting a segment, *Join*, *Reverse* and the rest go
   straight through `edit::rewrite_path`, and the model drops an axis they break.
 - **The axes on the canvas** (`own_axes_chrome`). While the node tool edits a mirrored path, its

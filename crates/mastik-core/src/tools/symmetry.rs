@@ -693,7 +693,7 @@ pub fn insert_images(
     at: PointRef,
     t: f64,
 ) -> Vec<(PointRef, f64)> {
-    use crate::edit::{pen_anchors, segment_ends};
+    use crate::edit::{pen_anchors, segment_ends, segment_point};
     let subs = pen_anchors(path, radii);
     let refs = point_refs(&subs);
     let flat = |r: PointRef| refs.iter().position(|x| *x == r);
@@ -702,6 +702,7 @@ pub fn insert_images(
     // the one point there.
     const MIDDLE: f64 = 0.02;
     let mut segs: Vec<(PointRef, f64)> = vec![(at, t)];
+    let mut middle = false;
     for (map, involution) in self_maps(path, radii, mirror, origin) {
         let pairs = partners_by(&subs, |p| map * p, involution, tol);
         for (seg, t) in segs.clone() {
@@ -715,25 +716,34 @@ pub fn insert_images(
             let leaves = |from: PointRef, to: PointRef| {
                 segment_ends(&subs, from).is_some_and(|(_, e)| e == to)
             };
-            let found = if leaves(p0, p1) {
-                Some((p0, t))
-            } else if leaves(p1, p0) {
-                Some((p1, 1.0 - t))
-            } else {
-                None
+            // Two anchors a run joins both ways (a closed run of two) have two
+            // segments between them: the image is the one through the point's
+            // image.
+            let want = segment_point(&subs, seg, t).map(|p| map * p);
+            let off = |(s, u): (PointRef, f64)| match (segment_point(&subs, s, u), want) {
+                (Some(p), Some(w)) => (p - w).hypot(),
+                _ => f64::INFINITY,
             };
+            let found = [(p0, p1, t), (p1, p0, 1.0 - t)]
+                .into_iter()
+                .filter(|(a, b, _)| leaves(*a, *b))
+                .map(|(a, _, u)| (a, u))
+                .min_by(|x, y| off(*x).total_cmp(&off(*y)));
             let Some((s2, t2)) = found else { continue };
             if s2 == seg && (t - 0.5).abs() <= MIDDLE {
-                for x in &mut segs {
-                    if x.0 == seg {
-                        x.1 = 0.5;
-                    }
-                }
+                middle = true;
                 continue;
             }
             if !segs.iter().any(|(s, u)| *s == s2 && (u - t2).abs() <= 1e-9) {
                 segs.push((s2, t2));
             }
+        }
+    }
+    // Every point found is an image of the one asked for, so when one sits at the
+    // middle of a segment that is its own image, each sits at the middle of one.
+    if middle {
+        for x in &mut segs {
+            x.1 = 0.5;
         }
     }
     // Later anchors first, so an insert does not renumber the ones still to go.
