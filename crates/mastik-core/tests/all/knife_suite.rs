@@ -79,18 +79,24 @@ fn chords_part(shape: &BezPath, cut: &[Vec<Point>]) -> Option<usize> {
     None
 }
 
-/// The shapes: the catalogue's, read non-zero, and those whose fill rule matters.
-///
-/// A subpath that crosses itself (a pentagram, a bowtie) is left out: the knife
-/// reads it as a single-operand union does, which does not resolve the crossing,
-/// so a pentagram comes apart in overlapping pieces (non-zero) or pieces filling
-/// its hole (even-odd), and a bowtie is not cut.
+/// The shapes: the catalogue's, read non-zero, and those whose fill rule matters,
+/// subpaths that cross themselves among them.
 fn shapes() -> Vec<(String, BezPath, FillRule)> {
     let square = |x: f64, y: f64, s: f64| Rect::new(x, y, x + s, y + s).to_path(0.1);
     let mut overlapping = square(0.0, 0.0, 100.0);
     overlapping.extend(square(50.0, 50.0, 100.0).iter());
     let mut nested = square(0.0, 0.0, 100.0);
     nested.extend(square(30.0, 30.0, 40.0).iter());
+    let at = |k: usize| {
+        let a = k as f64 / 10.0 * std::f64::consts::TAU - std::f64::consts::TAU / 4.0;
+        (100.0 * a.cos(), 100.0 * a.sin())
+    };
+    let pentagram = common::polygon(&(0..5).map(|k| at(4 * k)).collect::<Vec<_>>());
+    let bowtie = common::polygon(&[(0.0, 0.0), (100.0, 60.0), (100.0, 0.0), (0.0, 60.0)]);
+    let eight = BezPath::from_svg(
+        "M0,50 C0,-10 100,110 100,50 C100,-10 0,110 0,50 Z M150,0 C330,120 70,120 250,0 Z",
+    )
+    .expect("a figure eight, and a cubic that loops through itself");
     let mut out: Vec<(String, BezPath, FillRule)> = common::closed_shapes()
         .into_iter()
         .map(|(n, p)| (n.to_string(), p, FillRule::NonZero))
@@ -108,6 +114,11 @@ fn shapes() -> Vec<(String, BezPath, FillRule)> {
         ),
         ("nested same way".into(), nested.clone(), FillRule::NonZero),
         ("nested same way even-odd".into(), nested, FillRule::EvenOdd),
+        ("pentagram".into(), pentagram.clone(), FillRule::NonZero),
+        ("pentagram even-odd".into(), pentagram, FillRule::EvenOdd),
+        ("bowtie".into(), bowtie, FillRule::NonZero),
+        ("curved eights".into(), eight.clone(), FillRule::NonZero),
+        ("curved eights even-odd".into(), eight, FillRule::EvenOdd),
     ]);
     out
 }
@@ -302,13 +313,15 @@ type Case = (BezPath, FillRule, Vec<Point>);
 /// Every shape cut along every line: the pieces tile the shape, never overlap,
 /// and none spans the cut. The catalogue holds the inputs that exposed the knife's
 /// defects: a pen square cut through two corners and a circle along its first
-/// segment's chord (crossings lost at a segment's end), and overlapping squares
-/// (crossing rings left to the surgery).
+/// segment's chord (crossings lost at a segment's end), overlapping squares
+/// (crossing rings left to the surgery), and subpaths that cross themselves.
 ///
 /// flip: `crossings` without `straightened` → fails at "pen square / through a
 /// vertex"; without its hit check → "circle r120 / along an edge"; `parted`
 /// without `overlapping_faces` → the overlapping squares; `cut_piece` sending each
-/// hole to the other loop → the donut.
+/// hole to the other loop → the donut; `parted` without `boolean::untangled` →
+/// the bowtie and the curved eights; `overlapping_faces` ignoring `untangled` →
+/// "pentagram even-odd".
 #[test]
 fn knife_cuts_match_the_oracle() {
     let mut cases: Vec<(String, Case)> = Vec::new();

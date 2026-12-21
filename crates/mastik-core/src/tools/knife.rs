@@ -462,12 +462,16 @@ fn subjects(
 /// The outline is read by the layer's fill rule: where that differs from how a
 /// boolean reads it (a same-way inner ring under non-zero is solid, a crossing
 /// under even-odd a hole), the union of its filled faces is cut instead, so the
-/// cut follows only the edges it draws.
+/// cut follows only the edges it draws. A subpath that crosses itself is first
+/// split into loops that do not, which a boolean cannot do for it.
 fn parted(doc: &Document, res: &Resolved, id: NodeId, trail: &[Point]) -> Option<Vec<BezPath>> {
-    let mut outline = world_outline(doc, res, id)?;
+    let drawn = world_outline(doc, res, id)?;
+    let mut outline = boolean::untangled(&drawn);
+    let count = |p: &BezPath| crate::geometry::subpaths(p).len();
+    let tangled = count(&outline) != count(&drawn);
     let rule = doc.get(id)?.fill_rule();
     if let Some(faces) =
-        boolean::filled_faces(&outline, rule).or_else(|| overlapping_faces(&outline, rule))
+        boolean::filled_faces(&outline, rule).or_else(|| overlapping_faces(&outline, rule, tangled))
     {
         outline = boolean::evaluate(BoolOp::Union, &faces)?;
     }
@@ -481,15 +485,22 @@ fn parted(doc: &Document, res: &Resolved, id: NodeId, trail: &[Point]) -> Option
 }
 
 /// The faces `outline` fills under `rule` when two of its subpaths fill the same
-/// place. A boolean reads them as one there, as the rule does, so
+/// place, or always when `untangled` (its subpaths are a crossing one's loops). A
+/// boolean reads overlapping subpaths as one there, as the rule does, so
 /// [`boolean::filled_faces`] has no faces to give; but a single-operand union
 /// leaves the rings crossing, and the surgery in [`pieces`] needs rings that do not.
-fn overlapping_faces(outline: &BezPath, rule: crate::node::FillRule) -> Option<Vec<BezPath>> {
+/// A crossing subpath's loops meet at its crossings, where the union of what they
+/// fill can leave a hole touching its outline.
+fn overlapping_faces(
+    outline: &BezPath,
+    rule: crate::node::FillRule,
+    untangled: bool,
+) -> Option<Vec<BezPath>> {
     let subs = crate::geometry::subpaths(outline);
     if subs.len() < 2 {
         return None;
     }
-    let mut overlap = false;
+    let mut overlap = untangled;
     let mut kept = Vec::new();
     for face in boolean::regions(&subs)? {
         let Some(p) = boolean::point_inside(&face.path) else {

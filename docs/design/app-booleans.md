@@ -328,8 +328,11 @@ armed after each cut.
   against their ring); where the layer's fill rule reads its subpaths otherwise
   (`boolean::filled_faces`), or two subpaths fill the same place (`overlapping_faces`: a
   single-operand union leaves such rings crossing), the union of the faces it fills is cut instead
-  (`parted`), so the cut follows only the edges the layer draws. A subpath crossing itself is not
-  resolved, so a pentagram or a bowtie does not cut cleanly. The line's *chords*,
+  (`parted`), so the cut follows only the edges the layer draws. A subpath crossing itself is
+  first split at its crossings into loops that do not (`boolean::untangled`, every point keeping
+  its winding), and its outline is then always cut as the faces its rule fills: the union of the
+  loops themselves would leave an even-odd pentagram's hole touching its outline at the
+  crossings, where a cut into the hole would only join it. The line's *chords*,
   the stretches between two crossings of the outline
   that run inside it, are cut along exactly by surgery on the rings rather than by a boolean
   (flo_curves mishandles operands sharing an edge, which every piece and the cut side would). A

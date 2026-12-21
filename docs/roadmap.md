@@ -12,9 +12,6 @@ true.
 What the promise suites (`*_suite.rs` in `mastik-core` and `mastik-render`) found and left
 open, each needing a design call rather than a bug fix.
 
-- **The knife on a subpath that crosses itself.** A non-zero pentagram comes apart in
-  overlapping pieces, an even-odd one with its hole filled, and a bowtie is not cut
-  (`knife::pieces`; `knife_suite.rs` leaves them out).
 - **A single *Add point* next to a rounded corner** shortens that corner's leg, so its fillet,
   clamped to half of each leg, can shrink; *Add points* avoids this (`pen::insert_point`).
 - **A pencil stroke shaking past the accuracy between close samples** can fit a cubic that loops

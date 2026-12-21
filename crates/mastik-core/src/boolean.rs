@@ -772,6 +772,194 @@ pub(crate) fn point_inside(path: &BezPath) -> Option<Point> {
     representative_point(path)
 }
 
+/// `outline` with each subpath that crosses itself split at its crossings into
+/// loops that do not, so every point keeps its winding. An operand is read even-odd
+/// and a crossing subpath's faces are not resolved by a boolean; these loops are.
+/// A subpath that does not cross itself, or that cannot be read, is kept as it is.
+pub(crate) fn untangled(outline: &BezPath) -> BezPath {
+    let mut out = BezPath::new();
+    for sub in crate::geometry::subpaths(outline) {
+        // Not `unwind_guard`: a failure here is no boolean's, and the subpath is
+        // kept as it was.
+        let loops = within_bool_range(&sub)
+            .then(|| std::panic::catch_unwind(|| loops_of(&sub)).ok().flatten())
+            .flatten();
+        match loops {
+            Some(loops) => loops.iter().for_each(|l| out.extend(l.iter())),
+            None => out.extend(sub.iter()),
+        }
+    }
+    out
+}
+
+/// The loops [`untangled`] splits the closed subpath `sub` into; `None` when it
+/// does not cross itself.
+///
+/// The subpath is cut into pieces monotone in x and y, which cannot cross
+/// themselves; every crossing between two pieces becomes a node both pass through.
+/// Walking the subpath, the run since a node's last visit closes a loop on its
+/// next, so no loop passes a node twice and the loops together trace the subpath.
+fn loops_of(sub: &BezPath) -> Option<Vec<BezPath>> {
+    use flo_curves::bezier::{BezierCurveFactory, Curve, curve_intersects_curve_clip};
+    use kurbo::{ParamCurve, ParamCurveExtrema, PathSeg, Shape};
+    /// How near, in parameter, a crossing is taken to be at a piece's end.
+    const AT_END: f64 = 1e-6;
+    /// How near, in world units, two crossings are taken to be one node.
+    const SAME_NODE: f64 = 1e-3;
+    let mut segs: Vec<PathSeg> = Vec::new();
+    let closing = match (sub.segments().next(), sub.segments().last()) {
+        (Some(first), Some(last)) if first.start() != last.end() => {
+            Some(PathSeg::Line(kurbo::Line::new(last.end(), first.start())))
+        }
+        _ => None,
+    };
+    for seg in sub.segments().chain(closing) {
+        if seg.start() == seg.end() && matches!(seg, PathSeg::Line(_)) {
+            continue;
+        }
+        let mut t0 = 0.0;
+        for t in seg.extrema().into_iter().chain([1.0]) {
+            if t - t0 > AT_END {
+                segs.push(seg.subsegment(t0..t));
+                t0 = t;
+            }
+        }
+    }
+    let n = segs.len();
+    if n < 2 {
+        return None;
+    }
+    let cubic = |s: &PathSeg| {
+        let c = s.to_cubic();
+        let p = |q: Point| Coord2(q.x, q.y);
+        Curve::from_points(p(c.p0), (p(c.p1), p(c.p2)), p(c.p3))
+    };
+    let flo: Vec<Curve<Coord2>> = segs.iter().map(cubic).collect();
+    let bounds: Vec<kurbo::Rect> = segs.iter().map(ParamCurveExtrema::bounding_box).collect();
+    let mut nodes: Vec<Point> = Vec::new();
+    let mut node_at = |p: Point| match nodes.iter().position(|q| q.distance(p) < SAME_NODE) {
+        Some(k) => k,
+        None => {
+            nodes.push(p);
+            nodes.len() - 1
+        }
+    };
+    let mut cuts: Vec<Vec<(f64, usize)>> = vec![Vec::new(); n];
+    for i in 0..n {
+        for j in i + 1..n {
+            let (a, b) = (bounds[i].inflate(SAME_NODE, SAME_NODE), bounds[j]);
+            if a.x1 < b.x0 || b.x1 < a.x0 || a.y1 < b.y0 || b.y1 < a.y0 {
+                continue;
+            }
+            let hits: Vec<(f64, f64)> = match (segs[i], segs[j]) {
+                (PathSeg::Line(l), PathSeg::Line(m)) => line_hit(l, m).into_iter().collect(),
+                _ => curve_intersects_curve_clip(&flo[i], &flo[j], 1e-6).to_vec(),
+            };
+            for (t, u) in hits {
+                let p = segs[i].eval(t).midpoint(segs[j].eval(u));
+                // Neighbours meet at their shared end, which is no crossing.
+                let shared = (j == i + 1 && p.distance(segs[i].end()) < SAME_NODE)
+                    || (i == 0 && j == n - 1 && p.distance(segs[i].start()) < SAME_NODE);
+                if shared {
+                    continue;
+                }
+                let k = node_at(p);
+                cuts[i].push((t, k));
+                cuts[j].push((u, k));
+            }
+        }
+    }
+    if nodes.is_empty() {
+        return None;
+    }
+    // The pieces between crossings, each with the node it ends on.
+    let mut pieces: Vec<(PathSeg, Option<usize>)> = Vec::new();
+    let mut starts_on: Vec<(usize, usize)> = Vec::new();
+    for (i, seg) in segs.iter().enumerate() {
+        let mut here = std::mem::take(&mut cuts[i]);
+        here.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (mut t0, mut end) = (0.0, None);
+        for (t, k) in here {
+            if t < AT_END {
+                starts_on.push((pieces.len(), k));
+            } else if t > 1.0 - AT_END {
+                end = Some(k);
+            } else if t - t0 > AT_END {
+                pieces.push((seg.subsegment(t0..t), Some(k)));
+                t0 = t;
+            }
+        }
+        pieces.push((seg.subsegment(t0..1.0), end));
+    }
+    let m = pieces.len();
+    for (first, k) in starts_on {
+        pieces[(first + m - 1) % m].1 = Some(k);
+    }
+    // Each piece starts where the one before it ends, on its node when it has one.
+    let ends: Vec<Point> = pieces
+        .iter()
+        .map(|(s, k)| k.map_or(s.end(), |k| nodes[k]))
+        .collect();
+    for (k, (seg, _)) in pieces.iter_mut().enumerate() {
+        *seg = with_ends(*seg, ends[(k + m - 1) % m], ends[k]);
+    }
+    let first = pieces.iter().position(|(_, k)| k.is_some())?;
+    let mut open: Vec<(usize, Vec<PathSeg>)> = vec![(pieces[first].1?, Vec::new())];
+    let mut loops: Vec<Vec<PathSeg>> = Vec::new();
+    for step in 1..=m {
+        let (seg, end) = pieces[(first + step) % m];
+        open.last_mut()?.1.push(seg);
+        if let Some(k) = end {
+            if let Some(at) = open.iter().position(|(o, _)| *o == k) {
+                loops.push(open.drain(at..).flat_map(|(_, s)| s).collect());
+            }
+            open.push((k, Vec::new()));
+        }
+    }
+    let paths: Vec<BezPath> = loops
+        .iter()
+        .map(|segs| {
+            let mut p = BezPath::new();
+            if let Some(s) = segs.first() {
+                p.move_to(s.start());
+            }
+            for s in segs {
+                match s {
+                    PathSeg::Line(l) => p.line_to(l.p1),
+                    PathSeg::Quad(q) => p.quad_to(q.p1, q.p2),
+                    PathSeg::Cubic(c) => p.curve_to(c.p1, c.p2, c.p3),
+                }
+            }
+            p.close_path();
+            p
+        })
+        .filter(|p| p.area().abs() > 1e-9)
+        .collect();
+    Some(paths)
+}
+
+/// Where segment `l` crosses segment `m`, as the parameters on each.
+fn line_hit(l: kurbo::Line, m: kurbo::Line) -> Option<(f64, f64)> {
+    let (r, s) = (l.p1 - l.p0, m.p1 - m.p0);
+    let den = r.cross(s);
+    if den.abs() < 1e-12 {
+        return None;
+    }
+    let t = (m.p0 - l.p0).cross(s) / den;
+    let u = (m.p0 - l.p0).cross(r) / den;
+    ((0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u)).then_some((t, u))
+}
+
+/// `seg` with its ends moved to `a` and `b`, its handles kept.
+fn with_ends(seg: kurbo::PathSeg, a: Point, b: Point) -> kurbo::PathSeg {
+    use kurbo::PathSeg;
+    match seg {
+        PathSeg::Line(_) => PathSeg::Line(kurbo::Line::new(a, b)),
+        PathSeg::Quad(q) => PathSeg::Quad(kurbo::QuadBez::new(a, q.p1, b)),
+        PathSeg::Cubic(c) => PathSeg::Cubic(kurbo::CubicBez::new(a, c.p1, c.p2, b)),
+    }
+}
+
 /// The box round every point of `flo`, handles included, in flo_curves' space.
 fn flo_bounds(flo: &[SimpleBezierPath]) -> kurbo::Rect {
     let mut points = flo
@@ -2151,5 +2339,66 @@ mod tests {
         poison_next(1);
         assert!(regions(&[circle(0.0, 0.0)]).is_none());
         assert_eq!(failures(), before + 1);
+    }
+
+    /// `untangled` splits a pentagram, a figure eight and a cubic that loops
+    /// through itself into loops none of which crosses itself, each point keeping
+    /// its winding, and leaves a subpath that does not cross itself as it was.
+    ///
+    /// flip: `loops_of` closing no loop at a revisited node → fails at "loops".
+    #[test]
+    fn untangled_splits_at_crossings_and_keeps_the_winding() {
+        let star = {
+            let at = |k: usize| {
+                let a = k as f64 / 5.0 * std::f64::consts::TAU;
+                Point::new(100.0 * a.sin(), -100.0 * a.cos())
+            };
+            let mut p = BezPath::new();
+            p.move_to(at(0));
+            (1..5).for_each(|k| p.line_to(at(2 * k)));
+            p.close_path();
+            p
+        };
+        let svg = |d: &str| BezPath::from_svg(d).expect("a path");
+        let cases = [
+            ("pentagram", star, 2),
+            (
+                "eight",
+                svg("M0,50 C0,-10 100,110 100,50 C100,-10 0,110 0,50 Z"),
+                2,
+            ),
+            ("looped cubic", svg("M150,0 C330,120 70,120 250,0 Z"), 2),
+            ("square", Rect::new(0.0, 0.0, 50.0, 50.0).to_path(0.1), 1),
+        ];
+        for (name, path, loops) in cases {
+            let out = untangled(&path);
+            assert_eq!(
+                crate::geometry::subpaths(&out).len(),
+                loops,
+                "{name}: loops"
+            );
+            for sub in crate::geometry::subpaths(&out) {
+                let again = untangled(&sub);
+                assert_eq!(
+                    crate::geometry::subpaths(&again).len(),
+                    1,
+                    "{name}: a loop crosses itself"
+                );
+            }
+            let b = path.bounding_box().inflate(5.0, 5.0);
+            for i in 0..=40 {
+                for j in 0..=40 {
+                    let p = Point::new(
+                        b.x0 + b.width() * (i as f64 + 0.37) / 40.0,
+                        b.y0 + b.height() * (j as f64 + 0.61) / 40.0,
+                    );
+                    assert_eq!(
+                        crate::geometry::winding(&out, p),
+                        crate::geometry::winding(&path, p),
+                        "{name}: winding at {p:?}"
+                    );
+                }
+            }
+        }
     }
 }
