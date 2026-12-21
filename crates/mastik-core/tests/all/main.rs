@@ -87,6 +87,7 @@ mod take;
 mod text_styles;
 mod tidy_suite;
 mod type_vars;
+mod undo_suite;
 mod variables;
 mod variants;
 mod verbs;
