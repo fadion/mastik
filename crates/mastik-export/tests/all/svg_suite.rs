@@ -10,7 +10,8 @@
 use crate::corpus::{Grade, Pictures, hold_to_list, visible_share};
 use mastik_core::kurbo::Rect;
 use mastik_core::{Document, IdSource, Resolved};
-use mastik_export::png::{RasterOpts, raster_region};
+use mastik_export::png::{Raster, viewport_at};
+use mastik_render::{RenderOverrides, VelloCpuRenderer};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -71,14 +72,29 @@ fn grade(dir: &Path, case: &str) -> Option<(Grade, f64)> {
         doc.apply(&out.tx).ok()?;
         let noted = !out.skipped.is_empty() || !out.approximated.is_empty();
         let res = Resolved::rebuild(&doc);
-        let opts = RasterOpts {
-            scale: f64::from(PIXELS) / VIEW,
-            background: None,
-            trim: false,
-            pad_square: false,
-        };
-        let view = Rect::new(0.0, 0.0, VIEW, VIEW);
-        Some((raster_region(&doc, &res, &[out.root], view, &opts), noted))
+        // Drawn unsnapped: resvg places edges exactly, and the half-pixel moves
+        // of the app's snapping would fail every case on its one-unit frame alone.
+        let mut exact = RenderOverrides::default();
+        exact.set_exact(true);
+        let vp = viewport_at(Rect::new(0.0, 0.0, VIEW, VIEW), f64::from(PIXELS) / VIEW);
+        let mut images = mastik_export::media::feed::store();
+        images.prepare(&doc);
+        let (rgba, width, height) = VelloCpuRenderer::new().render_subtrees_with(
+            &doc,
+            &res,
+            &vp,
+            &images,
+            &[out.root],
+            &exact,
+        );
+        Some((
+            Raster {
+                rgba,
+                width,
+                height,
+            },
+            noted,
+        ))
     });
     Some(match drawn {
         Err(_) => (Grade::Crashed, 1.0),

@@ -427,7 +427,11 @@ fn clip_box(
     let local = over
         .and_then(|v| v.transform)
         .unwrap_or_else(|| res.used_local_of(node));
-    let device = base * snapped_box_world(o.parent_world * local, base, size);
+    let world = o.parent_world * local;
+    let device = match ov.unsnapped(o.id) {
+        true => base * world,
+        false => base * snapped_box_world(world, base, size),
+    };
     let [_, b, c, _, _, _] = device.as_coeffs();
     (b.abs() < 1e-9 && c.abs() < 1e-9)
         .then(|| device.transform_rect_bbox(Rect::from_origin_size(Point::ORIGIN, size)))
