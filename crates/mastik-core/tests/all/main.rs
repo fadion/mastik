@@ -65,6 +65,7 @@ mod offset_suite;
 mod ops;
 mod pages;
 mod paint_refs;
+mod pen_suite;
 mod penpot_in;
 mod pixel_fit_suite;
 mod play_values;
