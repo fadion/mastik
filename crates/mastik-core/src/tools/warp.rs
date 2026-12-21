@@ -230,7 +230,9 @@ impl Warp {
             p3,
         );
         let tolerance = self.tolerance();
-        let close = [0.25, 0.5, 0.75]
+        // Eighths, not quarters: a fit true at the quarters can bow past the
+        // tolerance between them, as a star's points through a wave do.
+        let close = [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875]
             .iter()
             .all(|t| fit.eval(*t).distance(self.map(c.eval(*t))) <= tolerance);
         if close || depth >= MAX_DEPTH {
