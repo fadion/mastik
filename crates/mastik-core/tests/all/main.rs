@@ -64,6 +64,7 @@ mod ops;
 mod pages;
 mod paint_refs;
 mod penpot_in;
+mod pixel_fit_suite;
 mod play_values;
 mod propagate;
 mod prototype;
