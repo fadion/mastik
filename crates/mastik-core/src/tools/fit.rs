@@ -2,7 +2,8 @@
 //! Automatically Fitting Digitized Curves", Graphics Gems, 1990).
 //!
 //! The polygon is cut at its corners, and each run between two is fitted with as
-//! few cubics as keep every one of its points within the accuracy: a cubic is
+//! few cubics as keep every one of its points, and the trail between two of
+//! them, within the accuracy, tying no loop wider than it: a cubic is
 //! least-squares fitted along the run's end tangents, reparameterised a few times
 //! when it is close, and split at its worst point when it is not. Unlike
 //! `kurbo::simplify`, which wants a smooth source, this reads a polyline as the
@@ -367,19 +368,94 @@ fn handles_cross(a: Point, b: Point, c: Point, d: Point) -> bool {
     t > 0.0 && t < 1.0 && u > 0.0 && u < 1.0
 }
 
-/// The largest distance from a point to where the cubic puts it, and the index of
-/// that point (never an end, so a split always shortens the run).
+/// The largest distance from a point to where the cubic puts it, or from the
+/// cubic between two neighbouring points to the trail between them, or across a
+/// loop the cubic ties, and the index of the point there (never an end, so a split
+/// always shortens the run).
+///
+/// The last two because a stroke shaking by more than the accuracy over points
+/// closer than it can be fitted by a cubic that passes each in turn and bulges
+/// between two of them, or, where the shake doubles the trail back, loops.
 fn max_error(pts: &[Point], u: &[f64], c: &CubicBez) -> (f64, usize) {
+    let last = pts.len() - 1;
+    let interior = |i: usize| i.clamp(1, last.max(2) - 1);
     let mut worst = (0.0, pts.len() / 2);
-    for i in 1..pts.len() - 1 {
+    if let Some((mid, size)) = cubic_loop(c) {
+        let at = (0..=last)
+            .min_by(|&a, &b| (u[a] - mid).abs().total_cmp(&(u[b] - mid).abs()))
+            .unwrap_or(0);
+        worst = (size, interior(at));
+    }
+    for i in 1..last {
         let d = (c.eval(u[i]) - pts[i]).hypot();
         if d > worst.0 {
             worst = (d, i);
         }
     }
+    for i in 0..last {
+        let (a, b) = (pts[i], pts[i + 1]);
+        let ab = b - a;
+        for f in [0.25, 0.5, 0.75] {
+            let p = c.eval(u[i] + (u[i + 1] - u[i]) * f);
+            let s = ((p - a).dot(ab) / ab.hypot2().max(1e-18)).clamp(0.0, 1.0);
+            let d = (a + ab * s - p).hypot();
+            if d > worst.0 {
+                let at = if f < 0.5 { i } else { i + 1 };
+                worst = (d, interior(at));
+            }
+        }
+    }
     worst
 }
 
+/// The loop `c` ties where it crosses itself, if it does: the parameter halfway
+/// round it, and how far the loop gets from the crossing.
+///
+/// With `c` as `a t³ + b t² + c₁ t + d`, `c(s) = c(t)` for `s ≠ t` is
+/// `a (σ² − π) + b σ + c₁ = 0` in `σ = s + t` and `π = s t`: two equations,
+/// linear in `π`, so `σ` falls out of their cross product.
+fn cubic_loop(c: &CubicBez) -> Option<(f64, f64)> {
+    let (p0, p1, p2, p3) = (
+        c.p0.to_vec2(),
+        c.p1.to_vec2(),
+        c.p2.to_vec2(),
+        c.p3.to_vec2(),
+    );
+    let a = p3 - p0 + (p1 - p2) * 3.0;
+    let b = (p0 - p1 * 2.0 + p2) * 3.0;
+    let c1 = (p1 - p0) * 3.0;
+    let ba = b.cross(a);
+    let scale = a.hypot2().max(b.hypot2()).max(c1.hypot2());
+    if ba.abs() <= 1e-12 * scale || a.hypot2() <= 1e-18 * scale {
+        return None;
+    }
+    let sigma = -c1.cross(a) / ba;
+    // `σ² − π` from the component of `a` further from zero.
+    let rest = match a.x.abs() >= a.y.abs() {
+        true => -(b.x * sigma + c1.x) / a.x,
+        false => -(b.y * sigma + c1.y) / a.y,
+    };
+    let pi = sigma * sigma - rest;
+    let disc = sigma * sigma - 4.0 * pi;
+    if disc <= 0.0 {
+        return None;
+    }
+    let root = disc.sqrt();
+    let (s, t) = ((sigma - root) / 2.0, (sigma + root) / 2.0);
+    // A crossing just past an end still draws a loop, all but closed at that end.
+    if s < -LOOP_PAST_END || t > 1.0 + LOOP_PAST_END {
+        return None;
+    }
+    let (s, t) = (s.max(0.0), t.min(1.0));
+    let at = c.eval(s);
+    let size = (0..=64)
+        .map(|k| (c.eval(s + (t - s) * k as f64 / 64.0) - at).hypot())
+        .fold(0.0, f64::max);
+    Some(((s + t) / 2.0, size))
+}
+
+/// How far past an end, in parameter, [`cubic_loop`] takes a crossing to tie a loop.
+const LOOP_PAST_END: f64 = 0.1;
 /// `u` moved one Newton step towards each point's nearest parameter on `c`.
 fn reparameterised(pts: &[Point], u: &[f64], c: &CubicBez) -> Vec<f64> {
     let (d1, d2) = (c.deriv(), c.deriv().deriv());

@@ -66,7 +66,10 @@ ordinary stroked `Path` the node tool edits like a pen path.
   pulled, a node-tool point drag or marquee, a crop drag and a guide drag. Space then arms a pan
   for the next press only.
 - **The fit.** On release `build::freehand_outline` fits the trail as *Simplify* does (`fit::fit_open`
-  or `fit_closed`, then `straightened`), within 1.5 screen pt, so zoomed in you draw finer. Its corner
+  or `fit_closed`, then `straightened`), within 1.5 screen pt, so zoomed in you draw finer. The fit
+  holds the curve within that of every sample and of the trail between two, and splits a cubic that
+  ties a loop wider than it (`fit::max_error`): a hand shaking past the accuracy over close samples
+  doubles the trail back, which a cubic would otherwise follow in a loop. Its corner
   angle is `build::FREEHAND_CORNER_DEG` (45°), wider than `SIMPLIFY_CORNER_DEG`: at the pencil's
   coarser reach a hand's jitter on a small loop turns by more than 15°, and 15° left a hand-drawn
   circle in far more segments. A drag that never gets 3 screen pt from its press is a click and draws

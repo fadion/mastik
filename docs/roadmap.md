@@ -12,8 +12,10 @@ true.
 What the promise suites (`*_suite.rs` in `mastik-core` and `mastik-render`) found and left
 open, each needing a design call rather than a bug fix.
 
-- **A pencil stroke shaking past the accuracy between close samples** can fit a cubic that loops
-  between them; preventing it means `fit::max_error` checking the curve between samples too.
+- **A pencil stroke shaking past the accuracy** can leave a sample farther from the curve than
+  the accuracy allows: rarely from `fit_open`/`fit_closed`, more often after
+  `build::freehand_outline`'s corners and straightening (`pencil_suite.rs`,
+  `a_shake_past_the_accuracy_ties_no_loop` pins only the loops and strays).
 
 ## Considerations
 

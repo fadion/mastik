@@ -263,37 +263,45 @@ fn inputs() -> Vec<(String, Stroke)> {
         })
         .collect();
     v.push(("very long wave".into(), stroke(long, false, 1.5)));
-    // Seeded random strokes: a smooth wandering path, sampled as a hand moves it.
+    // Seeded random strokes, the hand shaking by less than the accuracy, as the
+    // pencil's samples a point apart against its 1.5pt do.
     for seed in 0..600u64 {
-        let mut rng = Lcg(seed * 7919 + 3);
-        let n = 40 + (rng.next() * 300.0) as usize;
-        let mut p = Point::new(rng.range(0.0, 300.0), rng.range(0.0, 300.0));
-        let mut heading = rng.range(0.0, TAU);
-        let mut turn = 0.0;
-        let step = rng.range(0.5, 6.0);
-        let acc = [0.3, 1.5, 4.0][(rng.next() * 3.0) as usize % 3];
-        // A hand shakes by less than the accuracy, as the pencil's samples a
-        // point apart against its 1.5pt do. Shaking by twice it over samples
-        // closer than it, a cubic can loop between two of them.
-        let shake = rng.range(0.0, 0.6).min(acc);
-        let mut pts = Vec::with_capacity(n);
-        for _ in 0..n {
-            turn = 0.8 * turn + rng.range(-0.15, 0.15);
-            heading += turn;
-            // Now and then the hand stops, or turns sharply.
-            if rng.next() < 0.03 {
-                heading += rng.range(-2.5, 2.5);
-            }
-            let moving = rng.next() > 0.05;
-            if moving {
-                p += Vec2::new(heading.cos(), heading.sin()) * step;
-            }
-            pts.push(p + Vec2::new(rng.range(-shake, shake), rng.range(-shake, shake)));
-        }
-        let closed = rng.next() < 0.3;
-        v.push((format!("random seed {seed}"), stroke(pts, closed, acc)));
+        v.push((format!("random seed {seed}"), wandering(seed, false)));
     }
     v
+}
+
+/// A seeded random stroke: a smooth wandering path, sampled as a hand moves it,
+/// shaken by up to 0.6 units within the accuracy, or by up to twice the accuracy
+/// when `past`.
+fn wandering(seed: u64, past: bool) -> Stroke {
+    let mut rng = Lcg(seed * 7919 + 3);
+    let n = 40 + (rng.next() * 300.0) as usize;
+    let mut p = Point::new(rng.range(0.0, 300.0), rng.range(0.0, 300.0));
+    let mut heading = rng.range(0.0, TAU);
+    let mut turn = 0.0;
+    let step = rng.range(0.5, 6.0);
+    let acc = [0.3, 1.5, 4.0][(rng.next() * 3.0) as usize % 3];
+    let shake = match past {
+        true => rng.range(0.0, 2.0 * acc),
+        false => rng.range(0.0, 0.6).min(acc),
+    };
+    let mut pts = Vec::with_capacity(n);
+    for _ in 0..n {
+        turn = 0.8 * turn + rng.range(-0.15, 0.15);
+        heading += turn;
+        // Now and then the hand stops, or turns sharply.
+        if rng.next() < 0.03 {
+            heading += rng.range(-2.5, 2.5);
+        }
+        let moving = rng.next() > 0.05;
+        if moving {
+            p += Vec2::new(heading.cos(), heading.sin()) * step;
+        }
+        pts.push(p + Vec2::new(rng.range(-shake, shake), rng.range(-shake, shake)));
+    }
+    let closed = rng.next() < 0.3;
+    stroke(pts, closed, acc)
 }
 
 /// The distance from `p` to the path whose segments and their boxes are `segs`.
@@ -501,4 +509,25 @@ fn the_pencil_reduces_strokes() {
             "{name}: {n} segments, wanted at most {at_most}"
         );
     }
+}
+
+/// A hand shaking by up to twice the accuracy, over samples closer than it, can
+/// double the trail back: the fit still ties no loop wider than the accuracy and
+/// strays no further from the trail. Only those two promises: such a shake can
+/// leave a sample past the accuracy, which this does not pin.
+///
+/// flip: `max_error` without `cubic_loop` → fails at "loops"; without its check
+/// between samples → "strays" (seeds 1970 and 2208).
+#[test]
+fn a_shake_past_the_accuracy_ties_no_loop() {
+    let cases: Vec<(String, Stroke)> = (0..2500u64)
+        .map(|seed| (format!("shaky seed {seed}"), wandering(seed, true)))
+        .collect();
+    common::run_all(&cases, |s: &Stroke| {
+        let fitted = match s.closed && s.points.len() >= 3 {
+            true => fit_closed(&s.points, s.accuracy, FREEHAND_CORNER_DEG),
+            false => fit_open(&s.points, s.accuracy, FREEHAND_CORNER_DEG),
+        };
+        fit_case(s, &fitted, f64::INFINITY)
+    });
 }
