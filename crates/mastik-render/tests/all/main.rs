@@ -9,6 +9,7 @@
 
 mod backdrop;
 mod blend;
+mod clean_up_suite;
 mod effects;
 mod fx_gpu;
 mod gpu_bitmap_strikes;
