@@ -92,6 +92,7 @@ mod spine;
 mod string_vars;
 mod stroke_suite;
 mod styles;
+mod svg_in;
 mod swap;
 mod symmetry_suite;
 mod tables;

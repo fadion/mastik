@@ -663,6 +663,7 @@ pub fn import<'s>(
         approximated: Vec::new(),
         gradients: Gradients::collect(&doc, &sheets),
         in_clip: false,
+        clip_ink: 0,
         use_depth: 0,
         depth: 0,
         images,
@@ -692,6 +693,34 @@ pub fn import<'s>(
     }
     if out.gradients.patterns {
         out.skip("pattern (image fill)");
+    }
+    // The root's own opacity, display, effects, clip and mask, as a `<g>`'s.
+    out.chrome(root, group, inherited.current, false, None);
+    let mut clipped_away = false;
+    let mut masked = false;
+    for (attr, mode) in [
+        ("clip-path", MaskMode::Shape),
+        ("mask", MaskMode::Luminance),
+    ] {
+        let Some(value) = property(root, attr, &out.gradients.css).filter(|v| v.trim() != "none")
+        else {
+            continue;
+        };
+        match out.gradients.clip(value) {
+            // Two mask nodes in one group would be two runs, the second unmasked.
+            Some(_) if masked => out.skip(&format!("{attr} (with a clip on the root)")),
+            Some(def) => {
+                masked = true;
+                clipped_away |= out.mask_under(def, mode, attr, group, None);
+            }
+            None => out.skip(attr),
+        }
+    }
+    if clipped_away {
+        out.push(Operation::SetVisible {
+            id: group,
+            visible: false,
+        });
     }
     out.children(root, group, &inherited);
     // After the walk: an unreadable `fill` is a fact about an element, hence the `Cell`.
@@ -1133,6 +1162,9 @@ struct Builder<'a, 'd, 'input> {
     /// Whether the walk is inside a `<clipPath>`, where the fill rule comes from
     /// `clip-rule`.
     in_clip: bool,
+    /// Clip members built so far that enclose any area, shown; a `<clipPath>`
+    /// whose walk adds none clips its element away entirely.
+    clip_ink: usize,
     /// How deep the walk is inside `<use>` instances, so a reference cycle stops.
     use_depth: usize,
     /// How deep the walk is inside nested elements; see [`MAX_SVG_NESTING`].
@@ -4959,15 +4991,16 @@ mod tests {
         *out.first().expect("a gradient fill was imported")
     }
 
-    /// A `clip-path` referencing its own `<clipPath>` (directly or mutually) terminates through `MAX_SVG_NESTING` and is reported.
+    /// A `mask` referencing its own `<mask>` (directly or mutually) terminates through
+    /// `MAX_SVG_NESTING` and is reported. A clip member's `clip-path` is never followed.
     ///
     /// flip: raising `MAX_SVG_NESTING` far above the fixture → the test binary dies with `STATUS_STACK_OVERFLOW`, with no assertion message.
     #[test]
-    fn a_clip_path_cycle_stops_rather_than_recursing_forever() {
+    fn a_mask_cycle_stops_rather_than_recursing_forever() {
         let (_, out) = imported(
             "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'>\
-             <defs><clipPath id='a'><rect clip-path='url(#a)' width='9' height='9'/></clipPath></defs>\
-             <rect clip-path='url(#a)' width='9' height='9' fill='#000'/></svg>",
+             <defs><mask id='a'><rect mask='url(#a)' width='9' height='9'/></mask></defs>\
+             <rect mask='url(#a)' width='9' height='9' fill='#000'/></svg>",
         );
         assert!(
             out.skipped.iter().any(|s| s == "deeply nested elements"),
@@ -4978,10 +5011,10 @@ mod tests {
         let (_, out) = imported(
             "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'>\
              <defs>\
-             <clipPath id='a'><rect clip-path='url(#b)' width='9' height='9'/></clipPath>\
-             <clipPath id='b'><rect clip-path='url(#a)' width='9' height='9'/></clipPath>\
+             <mask id='a'><rect mask='url(#b)' width='9' height='9'/></mask>\
+             <mask id='b'><rect mask='url(#a)' width='9' height='9'/></mask>\
              </defs>\
-             <rect clip-path='url(#a)' width='9' height='9' fill='#000'/></svg>",
+             <rect mask='url(#a)' width='9' height='9' fill='#000'/></svg>",
         );
         assert!(
             out.skipped.iter().any(|s| s == "deeply nested elements"),

@@ -75,6 +75,10 @@ The export crate: SVG, PDF, PNG, JPEG, WebP, ICO and ICNS, code export (HTML/CSS
   - Text whitespace collapses to XML's four characters (`XML_SPACE`: space, tab, CR, LF), not Unicode's set (no-break and ideographic spaces must survive). `text_node`'s two trims share the constant; `lead` re-bases span byte ranges onto the trimmed string.
   - A duplicate id is **first-wins** in all three id maps (`ids`, `clips` (clipPath and mask), `by_id`), as browsers do.
   - A `<clipPath>` imports as a `Shape` mask and a `<mask>` as a `Luminance` one, SVG's own meaning and exact, or as `Alpha` when its `mask-type` (attribute, style or sheet) says alpha (`svg_in::masked`). A PDF soft mask written as a luminance `<mask>` reads exactly through the same path.
+    - A clip's members are shapes, text and `<use>`s of them; anything else inside it (a `<g>`, a `<use>` of a group or `<symbol>`) is ignored, as SVG ignores it. A clip enclosing no shown area clips its element away, so the element is hidden: a `Shape` mask with no outline masks nothing.
+    - A member's rule is `clip-rule`, inherited through the document tree (from the `<clipPath>` or a group round it); `fill-rule` does not count there. A `Shape` mask reads its members' outlines non-zero, so an even-odd member is imported as the outline of the faces even-odd fills.
+    - A `clip-path` on a member or on the `<clipPath>` itself is dropped and reported: the mask holds one union of outlines.
+    - The root `<svg>`'s own `clip-path`, `mask`, `opacity`, `display` and `filter` apply to the import's group, as a `<g>`'s do.
 
 #### Paint emission
 

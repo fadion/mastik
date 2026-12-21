@@ -92,7 +92,38 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             });
             wrapper
         };
+        let empty = self.mask_under(
+            def,
+            mode,
+            attr,
+            wrapper,
+            (!hoist).then(|| element_transform(el)),
+        );
 
+        if !hoist {
+            self.node_ignoring(el, wrapper, inherited, &ig);
+        }
+        if empty {
+            self.push(Operation::SetVisible {
+                id: wrapper,
+                visible: false,
+            });
+        }
+        Some(wrapper)
+    }
+
+    /// `def`'s contents built as the mask node at the bottom of `wrapper`, under
+    /// `transform`; `attr` is the attribute that named it. True when the def is
+    /// a clip enclosing nothing, which clips its element away: a shape mask with
+    /// no outline masks nothing, so the caller hides the element instead.
+    pub(super) fn mask_under(
+        &mut self,
+        def: roxmltree::Node<'d, 'input>,
+        mode: MaskMode,
+        attr: &str,
+        wrapper: NodeId,
+        transform: Option<Affine>,
+    ) -> bool {
         // `objectBoundingBox` units are read as user space and reported: resolving
         // them needs the referencing element's bounds, which do not exist yet.
         let units = if attr == "clip-path" {
@@ -110,7 +141,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             parent: wrapper,
             index: 0,
             kind: NodeKind::Group,
-            transform: (!hoist).then(|| element_transform(el)),
+            transform,
             name: Some(if attr == "clip-path" { "Clip" } else { "Mask" }.to_string()),
         });
         self.push(Operation::SetMask {
@@ -135,14 +166,18 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         // `<mask>` conventionally carries `fill="white"` itself).
         let seed = resolve(def, &Style::initial(), &self.gradients);
         let was = self.in_clip;
+        let ink = self.clip_ink;
         self.in_clip = mode == MaskMode::Shape;
+        // A clip on a `<clipPath>` itself would intersect it; the model's shape mask
+        // holds one outline, so it is dropped and reported.
+        if self.in_clip
+            && property(def, "clip-path", &self.gradients.css).is_some_and(|v| v.trim() != "none")
+        {
+            self.skip("clip-path on a clipPath");
+        }
         self.children(def, clip, &seed);
         self.in_clip = was;
-
-        if !hoist {
-            self.node_ignoring(el, wrapper, inherited, &ig);
-        }
-        Some(wrapper)
+        mode == MaskMode::Shape && self.clip_ink == ink
     }
 
     /// The one way an operation joins the transaction, so [`Self::child_counts`]
@@ -202,16 +237,24 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             return None;
         }
         let mut style = resolve(el, inherited, &self.gradients);
-        // Inside a `<clipPath>` the rule is `clip-rule`; applied here, not in `resolve`,
-        // because it depends on where the walk is.
-        if self.in_clip
-            && let Some(v) = property(el, "clip-rule", &self.gradients.css)
-        {
-            style.fill_rule = if v.trim() == "evenodd" {
-                FillRule::EvenOdd
-            } else {
-                FillRule::NonZero
+        // Inside a `<clipPath>` the rule is `clip-rule`, never `fill-rule`; applied
+        // here, not in `resolve`, because it depends on where the walk is. It
+        // inherits through the document tree, so a `<clipPath>` or a `<g>` round it
+        // may carry it.
+        if self.in_clip {
+            let css = &self.gradients.css;
+            let rule = std::iter::successors(Some(el), |n| n.parent_element())
+                .find_map(|n| property(n, "clip-rule", css).filter(|v| v.trim() != "inherit"))
+                .map(str::trim);
+            style.fill_rule = match rule {
+                Some("evenodd") => FillRule::EvenOdd,
+                _ => FillRule::NonZero,
             };
+            // A clip's members are shapes, text and `<use>`s of them; anything
+            // else inside it, a `<g>` included, is ignored, as SVG ignores it.
+            if !matches!(el.tag_name().name(), "text" | "use") && !is_shape(el) {
+                return None;
+            }
         }
         // `clip-path` goes first: an element with both is clipped, then masked, one
         // wrapper each. Read as properties, since `style="clip-path:url(#c)"` is legal.
@@ -220,6 +263,14 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             ("mask", MaskMode::Luminance),
         ] {
             if ignore.contains(&attr) {
+                continue;
+            }
+            // A clip member's own clip would intersect its outline alone; the
+            // model's shape mask unions its members' outlines and holds no more.
+            if self.in_clip && attr == "clip-path" {
+                if property(el, attr, &self.gradients.css).is_some_and(|v| v.trim() != "none") {
+                    self.skip("clip-path inside a clipPath");
+                }
                 continue;
             }
             // `none` is the initial value; reporting it as a dropped clip would be noise.
@@ -304,6 +355,10 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                     self.skip("use (unresolved)");
                     return None;
                 };
+                // In a clip, a `<use>` counts only as the shape or text it copies.
+                if self.in_clip && target.tag_name().name() != "text" && !is_shape(target) {
+                    return None;
+                }
                 // A depth cap is the cheap cycle check; nothing real nests 16 deep.
                 if self.use_depth >= 16 {
                     self.skip("use (recursive)");
@@ -448,6 +503,9 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                     return None;
                 }
                 let made = self.text(el, parent, &style);
+                if self.in_clip && !made.is_empty() {
+                    self.clip_ink += 1;
+                }
                 made.last().copied()
             }
             // A picture is a `Rect` with an image fill; there is no `NodeKind::Image`.
@@ -698,6 +756,21 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         style: &Style,
     ) -> NodeId {
         let id = self.ids.mint();
+        // A shape mask clips with its members' outlines read non-zero, whatever
+        // their fill rule, so an even-odd clip child becomes the outline of the
+        // faces even-odd fills.
+        let kind = match self.in_clip && style.fill_rule == FillRule::EvenOdd {
+            true => even_odd_outline(&kind).unwrap_or(kind),
+            false => kind,
+        };
+        if self.in_clip
+            && !style.hidden
+            && property(el, "display", &self.gradients.css).map(str::trim) != Some("none")
+            && crate::geometry::local_path(&kind)
+                .is_some_and(|p| kurbo::Shape::area(&p).abs() > 1e-9)
+        {
+            self.clip_ink += 1;
+        }
         // `rotate(45)` on a `<rect x="10">` turns about the user origin, not the corner.
         let transform = self.compose(element_transform(el), local);
         let bounds = crate::geometry::local_path(&kind)
@@ -882,6 +955,8 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 .and_then(|o| property(o, name, css))
         };
         let hides = |v: Option<&str>| v.map(str::trim) == Some("none");
+        // CSS 2's `clip: rect(…)` on a viewport is not read.
+        let clip_rect = prop("clip").is_some_and(|v| !matches!(v.trim(), "auto" | "inherit"));
         // A product (50% inside 50% is 25%), with `None` when stated on neither.
         let opacity = match (
             prop("opacity").and_then(parse_len),
@@ -907,6 +982,9 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         let isolate = [prop("isolation"), outer("isolation")]
             .iter()
             .any(|v| v.is_some_and(|v| v.trim() == "isolate"));
+        if clip_rect {
+            self.skip("clip");
+        }
         if let Some(o) = opacity
             && o < 1.0
         {
@@ -961,6 +1039,44 @@ pub(super) fn parse_len(v: &str) -> Option<f64> {
     let v = v.trim();
     let n = v.strip_suffix("px").unwrap_or(v);
     n.trim().parse::<f64>().ok().filter(|f| f.is_finite())
+}
+
+/// Whether `el` is one of SVG's basic shapes or a `<path>`.
+fn is_shape(el: roxmltree::Node<'_, '_>) -> bool {
+    matches!(
+        el.tag_name().name(),
+        "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon"
+    )
+}
+
+/// `kind`'s outline as a path that fills under non-zero what the outline fills
+/// under even-odd, or `None` when the two rules already agree on it.
+fn even_odd_outline(kind: &NodeKind) -> Option<NodeKind> {
+    use crate::boolean;
+    let outline = crate::geometry::local_path(kind)?;
+    // A subpath crossing itself (a star) is split at its crossings first: the
+    // faces between subpaths are all `regions` can tell apart.
+    let subs = crate::geometry::subpaths(&boolean::untangled(&outline));
+    let (mut kept, mut dropped) = (Vec::new(), false);
+    for face in boolean::regions(&subs)? {
+        let Some(p) = boolean::point_inside(&face.path) else {
+            continue;
+        };
+        match FillRule::EvenOdd.contains(&outline, p) {
+            true => kept.push(face.path),
+            false => dropped |= FillRule::NonZero.contains(&outline, p),
+        }
+    }
+    if !dropped {
+        return None;
+    }
+    let path = boolean::evaluate(crate::node::BoolOp::Union, &kept)?;
+    Some(NodeKind::Path {
+        path,
+        corner_radii: Vec::new(),
+        corner_smoothing: 0.0,
+        mirror: crate::symmetry::PathMirror::NONE,
+    })
 }
 
 /// The numbers in a whitespace- or comma-separated list.
