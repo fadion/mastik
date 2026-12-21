@@ -127,6 +127,9 @@ pub fn distort(
                             })
                             .collect()
                     }
+                    // A segment with no length has no across to ridge, and its
+                    // points would all stack on its one spot.
+                    Filter::ZigZag { .. } if len <= ARCLEN_ACCURACY => Vec::new(),
                     Filter::ZigZag { size, ridges } => {
                         let pieces = (ridges.clamp(1, MAX_ADDED_PER_SEGMENT / 2)) * 2;
                         (1..pieces)
