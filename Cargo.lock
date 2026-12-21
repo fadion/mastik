@@ -2633,6 +2633,7 @@ dependencies = [
  "mp4",
  "openh264",
  "png",
+ "regex",
  "resvg",
  "roxmltree 0.20.0",
  "serde",

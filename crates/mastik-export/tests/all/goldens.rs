@@ -2401,7 +2401,7 @@ fn every_kind_goes_out_to_penpot_and_sketch_and_back() {
         back.report.iter().map(|r| r.what).collect::<Vec<_>>()
     );
 
-    let sketch = mastik_export::sketch::export(&doc, &res, "Golden").unwrap();
+    let sketch = crate::sketch_schema::export(&doc, &res, "Golden").unwrap();
     let back = mastik_core::sketch_in::read(
         &mut Zip::of(sketch.bytes),
         &mut IdSource::new(0x52),

@@ -3,6 +3,7 @@
 //! through instance ids with their overrides kept, styles, pictures, and a
 //! result the loader accepts.
 
+use crate::common::json_schema::{Rules, Schema};
 use mastik_core::figma_in::{Read, file_key, read};
 use mastik_core::foreign::Archive;
 use mastik_core::image::ImageSink;
@@ -15,6 +16,7 @@ use mastik_core::{
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 #[derive(Default)]
 struct Fetched(BTreeMap<String, Vec<u8>>);
@@ -82,7 +84,55 @@ fn fetched(children: Vec<Value>, extra: Value, images: &[(&str, Vec<u8>)]) -> Fe
     out
 }
 
-fn import(mut f: Fetched) -> Read {
+/// Figma's published REST API spec (`tests/schemas/README.md`).
+static SPEC: LazyLock<Schema> =
+    LazyLock::new(|| Schema::parse(include_str!("../schemas/figma-rest-api.json")));
+
+/// What the reader handles that the spec does not list, each with why a fixture
+/// may carry it: the part of a refusal that names it, and the reason.
+const AHEAD_OF_SPEC: &[(&str, &str)] = &[
+    (
+        "unknown key \"vectorNetwork\"",
+        "the spec has no vector networks; the reader draws an open path's centre line from one when a file carries it",
+    ),
+    (
+        "type=\"GLASS\"",
+        "Figma's glass effect is newer than the spec's list of effects",
+    ),
+];
+
+/// Every key and value of a hand-written `file.json` is one the API can send,
+/// or one `AHEAD_OF_SPEC` names. The fixtures name only what their test reads,
+/// so `required` is not held.
+fn check_against_spec(f: &Fetched) {
+    let file: Value = serde_json::from_slice(&f.0["file.json"]).expect("file.json is JSON");
+    let errs: Vec<String> = SPEC
+        .check(
+            "/components/responses/GetFileResponse/content/application~1json/schema",
+            &file,
+            Rules {
+                required: false,
+                closed: true,
+            },
+        )
+        .into_iter()
+        .filter(|e| !AHEAD_OF_SPEC.iter().any(|(what, _)| e.contains(what)))
+        .collect();
+    assert!(
+        errs.is_empty(),
+        "file.json breaks Figma's spec:\n{}",
+        errs.join("\n")
+    );
+}
+
+fn import(f: Fetched) -> Read {
+    check_against_spec(&f);
+    import_off_spec(f)
+}
+
+/// An import of a file the API would not send, for a test of how the reader
+/// copes with one.
+fn import_off_spec(mut f: Fetched) -> Read {
     let mut ids = IdSource::new(0xF1);
     read(&mut f, &mut ids, &mut Pictures).expect("the file reads")
 }
@@ -400,7 +450,7 @@ fn a_layer_made_another_way_keeps_its_links() {
             "fillGeometry": [], "strokeGeometry": [{ "path": "M0 -1L10 -1L10 1L0 1Z" }],
         })),
     );
-    let unknown = node("W", "WIDGET", (40.0, 0.0, 10.0, 10.0), back.clone());
+    let unknown = node("W", "WASHI_TAPE", (40.0, 0.0, 10.0, 10.0), back.clone());
     let r = import(fetched(vec![split, outlined, unknown], json!({}), &[]));
     let doc = &r.doc;
     let clicks_back = |name: &str| {
@@ -425,7 +475,8 @@ fn a_layer_made_another_way_keeps_its_links() {
 /// A filled path whose stroke is split into an outlined part of its own does
 /// not count its stroke's rows once per part: the fill and the group parts
 /// carry no stroke, and the outline is Figma's own geometry, per-side weights
-/// drawn in.
+/// drawn in. The spec gives a vector no per-side weights, so the file is read
+/// off spec: the row stands for any stroke row a split would count.
 /// flip: `strokes` counting before it looks for a stroke → fails at "not per
 /// part", with 2.
 #[test]
@@ -442,7 +493,7 @@ fn a_split_paths_stroke_rows_count_once() {
             "strokeGeometry": [{ "path": "M-1 0L5 12L11 0L9 0L5 8L1 0Z" }],
         }),
     );
-    let r = import(fetched(vec![split], json!({}), &[]));
+    let r = import_off_spec(fetched(vec![split], json!({}), &[]));
     let counts: Vec<&str> = r
         .report
         .iter()
@@ -491,7 +542,7 @@ fn a_blur_past_the_cap_is_lowered_to_it() {
 /// `Builder::node` → fails at `read` with index out of range.
 #[test]
 fn a_layer_left_out_takes_no_index() {
-    let widget = node("W", "WIDGET", (0.0, 0.0, 10.0, 10.0), json!({}));
+    let sticky = node("W", "STICKY", (0.0, 0.0, 10.0, 10.0), json!({}));
     let rect = node("R", "RECTANGLE", (20.0, 0.0, 10.0, 10.0), json!({}));
     let bare = node(
         "V",
@@ -511,7 +562,7 @@ fn a_layer_left_out_takes_no_index() {
         (0.0, 40.0, 100.0, 100.0),
         json!({ "children": [bare, label] }),
     );
-    let r = import(fetched(vec![widget, rect, frame], json!({}), &[]));
+    let r = import(fetched(vec![sticky, rect, frame], json!({}), &[]));
     let doc = &r.doc;
     let page = doc.get(doc.first_page()).unwrap();
     assert_eq!(page.children()[0], one(doc, "R"), "the rect takes index 0");
@@ -908,7 +959,7 @@ fn picture_and_variable_rows_name_their_part() {
         "B",
         "RECTANGLE",
         (0.0, 0.0, 10.0, 10.0),
-        json!({ "boundVariables": { "width": { "type": "VARIABLE_ALIAS", "id": "V:1" } } }),
+        json!({ "boundVariables": { "size": { "x": { "type": "VARIABLE_ALIAS", "id": "V:1" } } } }),
     );
     let r = import(fetched(
         vec![turned, skewed, bound],
@@ -964,7 +1015,8 @@ fn export_settings_come_over() {
 
 /// Wild but finite numbers a reader turns into values the operations refuse,
 /// a paint's opacity, a colour's alpha, a node's opacity and an arc's angle,
-/// are held in range, so the import still lands.
+/// are held in range, so the import still lands. The spec refuses such numbers,
+/// so the file is read off spec.
 /// flip: `colour` without its alpha clamp → `import` panics.
 #[test]
 fn wild_numbers_are_held_in_range_rather_than_failing_the_import() {
@@ -982,7 +1034,7 @@ fn wild_numbers_are_held_in_range_rather_than_failing_the_import() {
         (0.0, 0.0, 10.0, 10.0),
         json!({ "arcData": { "startingAngle": 1e308, "endingAngle": 1.0, "innerRadius": 0.0 } }),
     );
-    let r = import(fetched(vec![rect, arc], json!({}), &[]));
+    let r = import_off_spec(fetched(vec![rect, arc], json!({}), &[]));
     assert!(r.doc.get(one(&r.doc, "3:1")).is_some());
     assert!(r.doc.get(one(&r.doc, "3:2")).is_some());
 }

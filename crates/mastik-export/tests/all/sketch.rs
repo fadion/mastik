@@ -27,7 +27,7 @@ fn layers(z: &rich::Unzipped) -> Vec<(String, Value)> {
 
 fn written() -> (rich::Fixture, rich::Unzipped) {
     let f = fixture();
-    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").expect("written");
+    let out = crate::sketch_schema::export(&f.doc, &f.res, "Fixture").expect("written");
     let z = unzip(&out.bytes);
     (f, z)
 }
@@ -243,7 +243,7 @@ fn a_frames_paint_layer_carries_no_effects() {
 #[test]
 fn a_copy_whose_runs_differ_is_written_plain() {
     let f = fixture();
-    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    let out = crate::sketch_schema::export(&f.doc, &f.res, "Fixture").unwrap();
     let z = unzip(&out.bytes);
     let flipped: Vec<String> = layers(&z)
         .into_iter()
@@ -265,7 +265,7 @@ fn a_copy_whose_runs_differ_is_written_plain() {
 #[test]
 fn the_report_names_what_sketch_cannot_hold() {
     let f = fixture();
-    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    let out = crate::sketch_schema::export(&f.doc, &f.res, "Fixture").unwrap();
     assert_eq!(
         out.approximated,
         [
@@ -285,7 +285,7 @@ fn the_report_names_what_sketch_cannot_hold() {
 fn line_ends_go_out_as_marker_types_and_read_back() {
     use mastik_core::Marker;
     let f = rich::line_ends();
-    let out = mastik_export::sketch::export(&f.doc, &f.res, "Lines").unwrap();
+    let out = crate::sketch_schema::export(&f.doc, &f.res, "Lines").unwrap();
     let z = unzip(&out.bytes);
     let style = |name: &str| {
         layers(&z)
@@ -331,7 +331,7 @@ fn line_ends_go_out_as_marker_types_and_read_back() {
 #[test]
 fn an_oklab_ramp_goes_as_the_stops_that_draw_it() {
     let f = rich::oklab_board();
-    let out = mastik_export::sketch::export(&f.doc, &f.res, "Ramp").unwrap();
+    let out = crate::sketch_schema::export(&f.doc, &f.res, "Ramp").unwrap();
     let n = rich::most_stops(&unzip(&out.bytes));
     assert!(n > 2, "{n} stops");
 }
@@ -342,7 +342,7 @@ fn an_oklab_ramp_goes_as_the_stops_that_draw_it() {
 #[test]
 fn a_mesh_goes_out_as_its_picture() {
     let f = rich::mesh_board();
-    let out = mastik_export::sketch::export(&f.doc, &f.res, "Mesh").unwrap();
+    let out = crate::sketch_schema::export(&f.doc, &f.res, "Mesh").unwrap();
     assert!(
         out.approximated
             .iter()
@@ -366,7 +366,7 @@ fn a_mesh_goes_out_as_its_picture() {
 #[test]
 fn a_moving_picture_is_written_as_its_poster_frame() {
     let out = |f: rich::Fixture| {
-        let out = mastik_export::sketch::export(&f.doc, &f.res, "Moving").unwrap();
+        let out = crate::sketch_schema::export(&f.doc, &f.res, "Moving").unwrap();
         let stilled = out
             .approximated
             .iter()
@@ -418,7 +418,7 @@ fn an_inverted_mask_is_reported() {
         ]))
         .unwrap();
     f.res = mastik_core::Resolved::rebuild(&f.doc);
-    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    let out = crate::sketch_schema::export(&f.doc, &f.res, "Fixture").unwrap();
     assert!(
         out.approximated
             .iter()
@@ -448,7 +448,7 @@ fn a_progressive_blur_goes_out_even_at_its_larger_radius() {
         ]))
         .unwrap();
     f.res = mastik_core::Resolved::rebuild(&f.doc);
-    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    let out = crate::sketch_schema::export(&f.doc, &f.res, "Fixture").unwrap();
     assert!(
         out.approximated
             .iter()
@@ -563,7 +563,7 @@ fn an_override_through_a_plain_nested_copy_resolves() {
     }]))
     .unwrap();
     let res = Resolved::rebuild(&doc);
-    let out = mastik_export::sketch::export(&doc, &res, "Nested").unwrap();
+    let out = crate::sketch_schema::export(&doc, &res, "Nested").unwrap();
     let z = unzip(&out.bytes);
     let all = layers(&z);
     let masters: BTreeMap<&str, &Value> = all
@@ -623,8 +623,8 @@ fn a_turned_rect_keeps_its_frame() {
 #[test]
 fn the_same_document_writes_the_same_file() {
     let f = fixture();
-    let a = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
-    let b = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    let a = crate::sketch_schema::export(&f.doc, &f.res, "Fixture").unwrap();
+    let b = crate::sketch_schema::export(&f.doc, &f.res, "Fixture").unwrap();
     assert!(a.bytes == b.bytes);
 }
 
@@ -663,7 +663,7 @@ fn export_settings_read_back_as_they_were() {
         ]))
         .expect("set the screen's exports");
     f.res = mastik_core::Resolved::rebuild(&f.doc);
-    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    let out = crate::sketch_schema::export(&f.doc, &f.res, "Fixture").unwrap();
     fn preset_names(v: &Value, out: &mut Vec<String>) {
         match v {
             Value::Object(o) => {
@@ -708,7 +708,7 @@ fn export_settings_read_back_as_they_were() {
 #[test]
 fn sketch_import_reads_the_export_back() {
     let f = fixture();
-    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    let out = crate::sketch_schema::export(&f.doc, &f.res, "Fixture").unwrap();
     let mut ids = IdSource::new(0x9E);
     let back = mastik_core::sketch_in::read(&mut Zip::of(out.bytes), &mut ids, &mut Pictures)
         .expect("read back");
@@ -766,7 +766,7 @@ fn sketch_import_reads_the_export_back() {
 #[test]
 fn a_pinned_groups_layers_scale_with_it() {
     let f = rich::pinned_icon();
-    let out = mastik_export::sketch::export(&f.doc, &f.res, "Icon").unwrap();
+    let out = crate::sketch_schema::export(&f.doc, &f.res, "Icon").unwrap();
     let all = layers(&unzip(&out.bytes));
     let constraint = |name: &str| {
         let (_, l) = all.iter().find(|(_, l)| s(l, "name") == name).unwrap();
@@ -816,7 +816,7 @@ fn a_glass_goes_out_as_its_background_blur_and_is_reported() {
         ]))
         .unwrap();
     f.res = mastik_core::Resolved::rebuild(&f.doc);
-    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    let out = crate::sketch_schema::export(&f.doc, &f.res, "Fixture").unwrap();
     assert!(
         out.approximated
             .iter()
@@ -853,7 +853,7 @@ fn a_texture_is_left_out_and_reported() {
         ]))
         .unwrap();
     f.res = mastik_core::Resolved::rebuild(&f.doc);
-    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    let out = crate::sketch_schema::export(&f.doc, &f.res, "Fixture").unwrap();
     assert!(
         out.approximated.iter().any(|s| s == "Texture, left out"),
         "{:?}",
@@ -867,7 +867,7 @@ fn a_texture_is_left_out_and_reported() {
 #[test]
 fn a_bound_opacity_goes_out_as_drawn() {
     let f = rich::opacity_bound("Glow", 60.0);
-    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    let out = crate::sketch_schema::export(&f.doc, &f.res, "Fixture").unwrap();
     let (_, glow) = layers(&unzip(&out.bytes))
         .into_iter()
         .find(|(_, l)| s(l, "name") == "Glow")
@@ -924,7 +924,7 @@ fn a_gradient_on_a_flat_line_goes_out() {
         ]))
         .unwrap();
     f.res = mastik_core::Resolved::rebuild(&f.doc);
-    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    let out = crate::sketch_schema::export(&f.doc, &f.res, "Fixture").unwrap();
     let (_, divider) = layers(&unzip(&out.bytes))
         .into_iter()
         .find(|(_, l)| s(l, "name") == "Divider")
@@ -980,7 +980,7 @@ fn a_lists_spacing_goes_out_and_its_bullets_and_gutter_are_reported() {
         ]))
         .unwrap();
     f.res = mastik_core::Resolved::rebuild(&f.doc);
-    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    let out = crate::sketch_schema::export(&f.doc, &f.res, "Fixture").unwrap();
     for said in [
         "Lists, written as plain paragraphs",
         "Paragraph indents, left out",
@@ -1079,7 +1079,7 @@ fn a_turned_stars_shadow_turns_with_it() {
         ]))
         .unwrap();
     f.res = mastik_core::Resolved::rebuild(&f.doc);
-    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    let out = crate::sketch_schema::export(&f.doc, &f.res, "Fixture").unwrap();
     let (_, written) = layers(&unzip(&out.bytes))
         .into_iter()
         .find(|(_, l)| s(l, "name") == "Star")
@@ -1167,7 +1167,7 @@ fn a_frames_border_is_over_its_children_and_a_mask_keeps_its_clip() {
         ]))
         .unwrap();
     f.res = mastik_core::Resolved::rebuild(&f.doc);
-    let out = mastik_export::sketch::export(&f.doc, &f.res, "Fixture").unwrap();
+    let out = crate::sketch_schema::export(&f.doc, &f.res, "Fixture").unwrap();
     let all = layers(&unzip(&out.bytes));
     let board = &all
         .iter()
@@ -1444,7 +1444,7 @@ fn the_sketch_round_trip_renders_as_the_original() {
         "the bound opacity draws: {drawn}"
     );
 
-    let out = mastik_export::sketch::export(&doc, &res, "Round").expect("written");
+    let out = crate::sketch_schema::export(&doc, &res, "Round").expect("written");
     let mut back_ids = IdSource::new(0x9E);
     let back = mastik_core::sketch_in::read(&mut Zip::of(out.bytes), &mut back_ids, &mut Pictures)
         .expect("read back")

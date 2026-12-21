@@ -43,6 +43,7 @@ mod png;
 mod prototype;
 mod raster_opts;
 mod sketch;
+mod sketch_schema;
 mod slices;
 mod snapshot;
 mod svg;

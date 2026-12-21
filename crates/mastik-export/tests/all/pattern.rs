@@ -196,7 +196,7 @@ fn the_picture(zip_bytes: &[u8], names: &str) -> (u32, impl Fn(u32, u32) -> u8) 
 fn penpot_and_sketch_write_a_pattern_as_its_picture() {
     let (doc, res, _) = doc(|p| p.gap = Vec2::new(10.0, 0.0));
     let penpot = mastik_export::penpot::export(&doc, &res, "Pattern").unwrap();
-    let sketch = mastik_export::sketch::export(&doc, &res, "Pattern").unwrap();
+    let sketch = crate::sketch_schema::export(&doc, &res, "Pattern").unwrap();
     for (name, bytes, report, names) in [
         ("Penpot", penpot.bytes, penpot.approximated, "\"fillImage\""),
         ("Sketch", sketch.bytes, sketch.approximated, "MSImageData"),

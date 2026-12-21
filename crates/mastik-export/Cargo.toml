@@ -63,6 +63,9 @@ miniz_oxide = "0.8.9"
 # Writes a Display P3 profile into a picture fixture. Already in the tree
 # through `image` and `mastik-render`.
 moxcms = "0.8.1"
+# The `pattern` keyword of Sketch's file-format schema (`tests/all/sketch_schema.rs`).
+# Already a dependency of `mastik-core`.
+regex = "1.13.1"
 # Renders the SVG writer's `feTurbulence` as the reference a noise fill and a
 # grain are held to (`tests/all/noise_reference.rs`). Already in the tree through
 # `krilla-svg`; no default features, so it adds no font or picture decoders.

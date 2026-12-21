@@ -10,6 +10,7 @@
 //! and runaway segment counts.
 
 pub mod chart;
+pub mod json_schema;
 pub mod scene;
 
 use mastik_core::kurbo::{
