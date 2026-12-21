@@ -1594,3 +1594,54 @@ fn a_group_with_a_singular_placement_stands_at_its_box() {
             .is_finite()
     );
 }
+
+/// Text in a variable face keeps `opsz` at the face's default, as Figma draws it,
+/// so large Inter sets as wide as in Figma rather than in its narrower display
+/// cut; a family core cannot find keeps optical size on auto.
+/// flip: `type_style` without `pinned_optical_size` → fails at "pinned to Inter's
+/// default".
+#[test]
+fn text_keeps_the_faces_default_optical_size() {
+    use mastik_core::{OPSZ, TextRef};
+    let text = |id: &str, family: &str| {
+        node(
+            id,
+            "TEXT",
+            (0.0, 0.0, 151.0, 41.0),
+            json!({ "characters": "Database",
+                    "style": { "fontFamily": family, "fontSize": 34, "fontWeight": 400,
+                               "textAutoResize": "WIDTH_AND_HEIGHT" } }),
+        )
+    };
+    let r = import(fetched(
+        vec![text("T", "Inter"), text("U", "No Such Family")],
+        json!({}),
+        &[],
+    ));
+    let style = |name: &str| match r.doc.get(one(&r.doc, name)).unwrap().kind() {
+        NodeKind::Text { style, .. } => style.clone(),
+        other => panic!("{name} is text: {other:?}"),
+    };
+    let default = mastik_core::text::family_axes("Inter")
+        .into_iter()
+        .find(|a| a.tag == OPSZ)
+        .expect("bundled Inter has an optical size axis")
+        .default;
+    let opsz = |name: &str| {
+        style(name)
+            .variations
+            .iter()
+            .find(|a| a.tag == OPSZ)
+            .map(|a| a.value)
+    };
+    assert_eq!(opsz("T"), Some(default), "pinned to Inter's default");
+    assert_eq!(opsz("U"), None, "an unknown family keeps auto");
+    // Figma lays the word out 151 units wide at this size; the display cut is
+    // some 9% narrower.
+    let kind = r.doc.get(one(&r.doc, "T")).unwrap().kind().clone();
+    let width = mastik_core::text::measure(TextRef::of(&kind).unwrap()).width();
+    assert!(
+        (width - 151.0).abs() < 3.0,
+        "as wide as Figma sets it: {width}"
+    );
+}

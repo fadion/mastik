@@ -1,5 +1,2 @@
 # The Figma corpus as Mastik imports it: every frame that does not pass,
 # with its grade (`tests/all/corpus.rs`).
-silent mastik-test-file/Add Project#0
-silent mastik-test-file/Add Project#1
-silent mastik-test-file/Home#0

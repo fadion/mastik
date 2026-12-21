@@ -1689,7 +1689,7 @@ fn type_style(s: &Value, base: &TextStyle) -> TextStyle {
         _ => None,
     };
     let decoration = str_of(s, "textDecoration");
-    crate::foreign::canonical_style(TextStyle {
+    crate::foreign::canonical_style(pinned_optical_size(TextStyle {
         font_family: s
             .get("fontFamily")
             .and_then(Value::as_str)
@@ -1720,7 +1720,24 @@ fn type_style(s: &Value, base: &TextStyle) -> TextStyle {
             _ => base.case,
         },
         ..base.clone()
-    })
+    }))
+}
+
+/// `style` with `opsz` stored at its face's default. Figma draws a variable face
+/// at its default instance whatever the size, where a style storing no `opsz`
+/// tracks the size as CSS's `font-optical-sizing: auto` does, which sets Inter
+/// several percent narrower from 20 px up. A family core cannot find keeps auto.
+fn pinned_optical_size(mut style: TextStyle) -> TextStyle {
+    style.variations.retain(|a| a.tag != crate::OPSZ);
+    if let Some(axis) = crate::text::family_axes(&style.font_family)
+        .into_iter()
+        .find(|a| a.tag == crate::OPSZ)
+    {
+        style
+            .variations
+            .push(crate::AxisSetting::new(crate::OPSZ, axis.default));
+    }
+    style
 }
 
 /// A blend mode other than the default, or `None` for the default.
