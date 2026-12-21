@@ -76,6 +76,7 @@ mod propagate;
 mod prototype;
 mod push;
 mod queries;
+mod repeat_suite;
 mod reset;
 mod resize_suite;
 mod resolve;
