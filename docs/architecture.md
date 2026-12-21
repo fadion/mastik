@@ -27,7 +27,7 @@ Read the file for the exact wording before relying on one.
 | --- | --- | --- |
 | `foundations.md` | 1–3, 10, 12–14 | Scope, stack, workspace and dependency rules, milestones, multiplayer readiness, Command Mode's decisions, deferred decisions |
 | `invariants.md` | 4 | The twelve invariants |
-| `testing.md` | 11 | Testing strategy, goldens |
+| `testing.md` | 11 | Testing strategy, goldens, foreign formats held to other tools' schemas and renderers |
 | **Core** | | |
 | `core-model.md` | 5–5.3, 5.5 | Module layout, identity, the node model, the document, pages and guides |
 | `core-ops.md` | 5.6–5.10 | Transform and resize semantics, operations, builders (`build/`), layer names, history, `Resolved`, queries |

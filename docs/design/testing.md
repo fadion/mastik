@@ -1,6 +1,6 @@
 # 11. Testing strategy
 
-How each layer is tested, what the golden files do and do not cover, and the isolation rules that keep tests off the developer's machine. (Original §11.)
+How each layer is tested, what the golden files do and do not cover, how foreign formats are held to other tools, and the isolation rules that keep tests off the developer's machine. (Original §11.)
 
 ## Layers
 
@@ -9,6 +9,7 @@ How each layer is tested, what the golden files do and do not cover, and the iso
 - **GPU**: feature-gated smoke tests with perceptual tolerance; not in the default CI gate.
 - **Colour choke point**: per-backend pixel verification, re-run on every renderer version bump (invariant 7).
 - **Round-trip gates**: Document → SVG and Document → snapshot cover every NodeKind. `the_fixture_holds_one_node_of_every_kind` walks the golden document and checks the set against `kind_name`'s own arms; the exhaustive `match` makes a new variant a compile error whose repair grows the set.
+- **Foreign formats**: held to the other tool's published schema or to another renderer's picture, never only to our own reader (*Foreign formats*, below).
 
 ## Goldens
 
@@ -16,12 +17,24 @@ How each layer is tested, what the golden files do and do not cover, and the iso
 
 - **Coverage sets are read off the code.** `every_kind`, `every_effect` and `every_paint` are read from the arms of the exhaustive `kind_name`, `effect_name` and `paint_name` matches, so a new variant is in neither golden until the fixture grows. Hand-kept lists let a one-arm repair pass with the fixture unchanged.
 - **Cross-platform byte stability** requires that no file carries a full-precision float from transcendental arithmetic. The JSON snapshot writes paths through the SVG writer's four-place `path_d`, and rounds `world_bounds` and the transforms to four places. `pivot` is not rounded and is exact in the fixture's one pivot (D968, D972).
-- **Line endings.** `.gitattributes` marks the golden directory `-text` and pins every `.rs` to LF, because `goldens.rs` has a test that splits its own source on `"\n}\n"`; CRLF checkouts break it (D967).
-- **Standing gaps.** The fixture has no image brush (only `Solid` and `Gradient`), so a new brush kind is not a compile error and image export changes must be checked against a browser. `<mask>`, `<radialGradient>`, `<image>`, `<textPath>` and `<use>` have no golden coverage; one masked node would close most of it, but a mask restructures the surrounding markup and that diff wants reading on its own.
+- **Line endings.** `.gitattributes` marks the golden directory `-text`, so a `core.autocrlf=true` checkout does not rewrite the files the comparison reads (D967). `arm_names` reads `goldens.rs`'s own source and ends a function at `"\n}"`, not `"\n}\n"`, so it holds under either line ending.
+- **Standing gaps.** No golden holds a `<radialGradient>` or a `<textPath>`.
 - **The PNG golden is compared within a tolerance, not byte for byte.** `every-kind.png` is the fixture through `png::raster_of`; `png_is_within_tolerance_of_its_golden` premultiplies both sides and passes when no channel moved more than 2 and at most 0.1% of pixels moved at all. One file serves every architecture. Regenerating rewrites it only when the render is outside the tolerance, so a run on another machine leaves it alone; a failure writes the render under `target/tmp`.
 - **Why the tolerance.** `vello_cpu` accuracy varies with SIMD level, and only on strokes; export pins `Level::baseline()`, which is target-derived (the scalar fallback on x86_64, NEON on aarch64) (D304). On x86_64, AVX2 against scalar moves a stroked curve's edge pixels by up to 2 premultiplied, 9 straight-alpha — hence the premultiplied compare. On aarch64 (Apple M1), NEON against the scalar fallback on the fixture moves one pixel of 128,000 by 1, from the open `Arc`'s 2-px centred stroke. The golden was made on aarch64; CI's x86_64 runners are the first comparison across architectures. If they need more than the tolerance outside strokes, the answer is one file per architecture, not a wider tolerance.
 - **A `vello_cpu` bump moves strokes too.** The `=0.0.9` → `=0.2.0` bump moved 78 pixels of 571,200 by 1, all from one mitered outside stroke, which the tolerance absorbs; a bump that fails the PNG golden moved more than stroke rounding and is the finding. `cpu.rs` `raster_settings` spells out all four rasterizer settings and `export_settings` both render settings (`num_threads: 0`, as `multithreading` is off), because the bump moved `RenderMode` to another struct and `..Default::default()` kept compiling while changing meaning (D414).
 - A byte comparison cannot see a value that did not change (an optimisation like linear-time def collection changes no bytes) or its own fixture's blind spot (a field elided by `skip_serializing_if` that the fixture never sets, such as `effects` and `pivot` once were).
+
+## Foreign formats
+
+A reader and a writer of one format can share a misreading, and then every round trip passes. So each foreign format is also held to something the other tool published or drew.
+
+- **Published schemas.** `mastik-core/tests/all/common/json_schema.rs` checks JSON against a schema, knowing only the keywords Sketch's draft-07 schema and Figma's OpenAPI 3.1 spec use; `oneOf` is read as `anyOf`, since both pick a branch by its tag. `required` and refusing unknown keys are switches (`Rules`). Each schema is vendored beside its tests (`tests/schemas/`) with a README giving its source, how to refresh it and its licence.
+  - Every Sketch file a `mastik-export` test writes goes through `sketch_schema::export`, held to `@sketch-hq/sketch-file-format` 6.5.0 (the last: its repository is archived) with `required` on. `every_test_export_is_checked` refuses a test that calls `mastik_export::sketch::export` directly.
+  - Every hand-written `file.json` a `figma_in.rs` test reads is held to the `GET /v1/files` response schema of Figma's REST spec, with `required` off, since a fixture names only what its test reads, and every key the spec does not name refused. `AHEAD_OF_SPEC` lists what the reader handles that the spec omits (`vectorNetwork`, the glass effect), each with its reason; `import_off_spec` is for a test that feeds off-spec input on purpose.
+- **Our exports in another renderer.** `independent_render.rs` draws each layer of the goldens' fixture three ways: by the CPU backend, by `resvg` from our SVG, and by `resvg` from our PDF as `hayro-svg` reads it back. Text goes out as outlines, since live text is the reader's to shape. A layer must match within the corpus tolerance (below) or its export must report it approximated. A layer with any note is excused whole, so a fault in a noted layer's other features goes unseen.
+- **Import corpora** (`corpus.rs`). Each case is imported, drawn by the CPU backend and graded against another renderer's picture of it: *pass*, *noted* (differs, and the import reported a skip or an approximation), *silent* (differs with no note), *refused* or *crashed*. A pixel differs when no pixel in the other picture's 3×3 neighbourhood is within `VISIBLE` on every premultiplied channel, since two rasterizers place an antialiased edge up to a pixel apart; a case passes when at most `PASS_SHARE` (1%) of its pixels differ. A checked-in list names every case that does not pass, and a run fails when any grade moves either way, so the list only tightens. A case within half `PASS_SHARE` of the line may cross it unflagged, so another machine's rasterizer does not flip it. `MASTIK_UPDATE_GOLDENS=1` rewrites a list; read what moved.
+  - `svg_suite.rs`: resvg's own test suite at v0.47.0, against resvg's reference PNGs; list `tests/svg-suite.txt`. The suite is fetched into `target/` by `tests/fetch-svg-suite.sh`, never committed, so the test is `#[ignore]`d. CI fetches and runs it on the Linux leg only, since the grades are the import's, not the platform's.
+  - `pdf_corpus.rs`: small PDFs in `tests/pdf-corpus/` from other producers (Chrome's print to PDF, the same rewritten by `pdftocairo`, `qpdf` restructurings), each with poppler's render of its first page; list `grades.txt`. The folder's README says how to add a file; a new one is small and made by us, since the repository is public.
 
 ## Tests must not touch the machine
 
@@ -43,3 +56,4 @@ Every `arboard` handle opened by this crate does so under one `Mutex` (`app::wit
 - After a `vello_cpu` bump, stroke diffs are expected; non-stroke diffs are not.
 - Clipboard-touching tests collide only at certain interleavings; run a module's filter alone repeatedly.
 - A fixture helper that sets a flag in a constructor is discarded by tests that call lower-level opens directly; use a `cfg!` seam there.
+- `json_schema.rs` ignores a keyword it does not know, so a new or refreshed schema passes anything that keyword would refuse. Check its keywords against `check`'s arms first.

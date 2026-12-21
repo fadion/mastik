@@ -9,24 +9,7 @@ true.
 
 ## Now
 
-Checks for imports and exports that do not take Mastik's word for it. Today a foreign reader is
-tested on hand-written JSON and a foreign writer on our own reader reading it back, so a
-misreading of a format can sit on both sides and every gate stays green.
-
-1. **Schema checks.** Every exported Sketch file is validated against Sketch's published JSON
-   Schema, and the hand-written Figma test inputs against Figma's published REST API spec, so
-   neither drifts from what the other tool writes or sends.
-2. **An independent renderer for SVG and PDF export.** Each exported SVG rendered by `resvg`
-   and each exported PDF by `hayro`, compared within a tolerance against our own CPU render of
-   the same document.
-3. **resvg's test suite as an SVG import corpus.** Fetched at a pinned commit, not committed;
-   each case imported, rendered and compared with its reference PNG. A checked-in expectations
-   file lists each case as passing, approximated or failing, and the run fails when a case
-   moves either way, so the file can only be tightened.
-4. **Real PDFs for PDF import.** A dozen small PDFs from other producers (a browser's print,
-   an office suite, a vector editor, a TeX engine), each with a reference render, compared
-   with our import's render.
-5. **A Figma capture command.** Saves a file's REST JSON, its pictures and Figma's own renders
+1. **A Figma capture command.** Saves a file's REST JSON, its pictures and Figma's own renders
    of each frame as a corpus case, so an import is compared with what Figma draws. Needs the
    maintainer's access token.
 
