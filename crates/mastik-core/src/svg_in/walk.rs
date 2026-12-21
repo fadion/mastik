@@ -766,7 +766,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         self.gradients.viewport.set(outer);
     }
 
-    /// A nested `<svg>`'s transform, which makes its viewport [`Self::viewport`] for
+    /// A nested `<svg>`'s transform, which makes its viewport [`Gradients::viewport`] for
     /// its children (the caller restores the enclosing one).
     ///
     /// The viewport sits at `x`/`y`, 100% of the enclosing one unless sized, and its
