@@ -973,6 +973,9 @@ fn declared_pair(root: roxmltree::Node<'_, '_>) -> Option<Size> {
     (w > 0.0 && h > 0.0).then(|| Size::new(w, h))
 }
 
+/// SVG's XML namespace.
+const SVG_NS: &str = "http://www.w3.org/2000/svg";
+
 /// CSS's absolute units in px, at 96 px to the inch.
 const ABSOLUTE_UNITS: [(&str, f64); 5] = [
     ("in", 96.0),

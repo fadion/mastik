@@ -402,6 +402,29 @@ impl mastik_core::image::ImageSink for OnePicture {
     }
 }
 
+/// An element of another XML namespace is not drawn, and a `systemLanguage`
+/// outside a `<switch>`, drawn whatever it names, is reported.
+///
+/// flip: `node_ignoring` not refusing a foreign namespace → fails at the red rect.
+#[test]
+fn foreign_elements_and_languages() {
+    let (doc, out) = imported(
+        "<g xmlns:x=\"http://www.example.org/notsvg\">\
+         <x:rect id=\"red\" width=\"9\" height=\"9\"/></g>\
+         <rect id=\"ru\" width=\"9\" height=\"9\" systemLanguage=\"ru-RU\"/>",
+    );
+    assert!(
+        subtree(&doc, out.root)
+            .into_iter()
+            .all(|id| doc.get(id).is_some_and(|n| n.name() != "red")),
+        "the foreign rect is not built"
+    );
+    assert_eq!(
+        out.approximated,
+        vec!["systemLanguage (drawn for every language)"]
+    );
+}
+
 /// The root `<svg>`'s own `clip-path` and `opacity` apply, as a group's do.
 ///
 /// flip: `import` not building the root's mask → fails at the clip.

@@ -236,7 +236,9 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         inherited: &Style,
         ignore: &[&str],
     ) -> Option<NodeId> {
-        if self.out_of_budget() || self.collapsed(el) {
+        // An element of another namespace is not SVG's, and SVG renders none of it.
+        let foreign = el.tag_name().namespace().is_some_and(|ns| ns != SVG_NS);
+        if foreign || self.out_of_budget() || self.collapsed(el) {
             return None;
         }
         let mut style = resolve(el, inherited, &self.gradients);
@@ -1115,6 +1117,15 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             .any(|v| v.is_some_and(|v| v.trim() == "isolate"));
         if clip_rect {
             self.skip("clip");
+        }
+        // Drawn whatever language it names, as a `<switch>` draws its first branch
+        // (reported there); outside one, it is reported here.
+        if el.has_attribute("systemLanguage")
+            && !el
+                .parent_element()
+                .is_some_and(|p| p.has_tag_name("switch"))
+        {
+            self.approximate("systemLanguage (drawn for every language)");
         }
         if let Some(o) = opacity
             && o < 1.0

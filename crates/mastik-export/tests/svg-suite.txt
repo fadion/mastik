@@ -554,14 +554,13 @@ noted structure/svg/nested-svg-with-rect-and-viewBox-2.svg
 noted structure/svg/nested-svg-with-rect-and-viewBox-3.svg
 noted structure/svg/nested-svg-with-rect-and-viewBox-and-percent-values.svg
 noted structure/svg/nested-svg-with-rect.svg
-silent structure/svg/xmlns-validation.svg
 noted structure/switch/non-SVG-child.svg
 noted structure/switch/systemLanguage.svg
 noted structure/switch/systemLanguage=ru-Ru.svg
 silent structure/symbol/content-outside-the-viewbox.svg
-silent structure/systemLanguage/on-svg.svg
+noted structure/systemLanguage/on-svg.svg
 noted structure/systemLanguage/on-tspan.svg
-silent structure/systemLanguage/ru-Ru.svg
+noted structure/systemLanguage/ru-Ru.svg
 noted structure/transform-origin/on-clippath-objectBoundingBox.svg
 noted structure/transform-origin/on-gradient-object-bounding-box.svg
 noted structure/transform-origin/on-gradient-user-space-on-use.svg
