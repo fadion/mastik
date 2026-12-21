@@ -719,9 +719,7 @@ impl Writer<'_> {
             .flatten()
             .map(|mut r| {
                 r["style"]["borders"] = json!([]);
-                r["style"]
-                    .as_object_mut()
-                    .map(|s| s.remove("borderOptions"));
+                r["style"]["borderOptions"] = plain_border_options();
                 // An outline mask that also paints: Sketch draws its fill under
                 // what it clips, which is the frame's own fill under its content.
                 if clip {
@@ -1766,6 +1764,18 @@ fn marker_type(m: mastik_core::Marker) -> i64 {
     }
 }
 
+/// The border options of a style with no border: solid, butt caps, mitre joins.
+/// Sketch's schema requires them on every style.
+fn plain_border_options() -> Value {
+    json!({
+        "_class": "borderOptions",
+        "isEnabled": true,
+        "dashPattern": [],
+        "lineCapStyle": 0,
+        "lineJoinStyle": 0,
+    })
+}
+
 /// A style with nothing in it but what the schema asks for, its id derived
 /// from `seed`.
 fn style(seed: &str, fills: Vec<Value>, borders: Vec<Value>) -> Value {
@@ -1773,13 +1783,7 @@ fn style(seed: &str, fills: Vec<Value>, borders: Vec<Value>) -> Value {
         "_class": "style",
         "do_objectID": uuid(&["style", seed]),
         "borders": borders,
-        "borderOptions": {
-            "_class": "borderOptions",
-            "isEnabled": true,
-            "dashPattern": [],
-            "lineCapStyle": 0,
-            "lineJoinStyle": 0,
-        },
+        "borderOptions": plain_border_options(),
         "fills": fills,
         "startMarkerType": 0,
         "endMarkerType": 0,
