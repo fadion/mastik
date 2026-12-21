@@ -195,12 +195,13 @@ fn densified(run: &[Point], spacing: f64) -> Vec<Point> {
 
 /// The direction of travel at `b` on the circle through `a`, `b` and `c`, or along
 /// `a`–`c` where they are in line. Exact for points on an arc however unevenly
-/// they are spaced, where the chord between the neighbours is not.
+/// they are spaced, where the chord between the neighbours is not. No direction
+/// where all three are one point.
 fn through(a: Point, b: Point, c: Point) -> Vec2 {
-    let chord = (c - a).normalize();
+    let chord = unit(c - a);
     let (ab, cb) = (a - b, c - b);
     let d = 2.0 * ab.cross(cb);
-    if d.abs() < 1e-9 * ab.hypot2().max(cb.hypot2()) {
+    if d.abs() <= 1e-9 * ab.hypot2().max(cb.hypot2()) {
         return chord;
     }
     // The circle's centre, relative to `b`.
@@ -214,14 +215,23 @@ fn through(a: Point, b: Point, c: Point) -> Vec2 {
 
 /// The direction a run leaves its first point in: towards the first point half a
 /// unit along, or five `accuracy`s where that is less, which averages out the
-/// polygon's jitter.
+/// polygon's jitter. None for a run that never leaves its first point.
 fn lead(run: &[Point], accuracy: f64) -> Vec2 {
     let reach = run
         .iter()
         .skip(1)
         .find(|p| (**p - run[0]).hypot() >= (5.0 * accuracy).min(0.5))
         .unwrap_or(&run[run.len() - 1]);
-    (*reach - run[0]).normalize()
+    unit(*reach - run[0])
+}
+
+/// `v` scaled to unit length, or zero for no direction at all: a normalised zero
+/// is NaN, which would reach every point of the fit.
+fn unit(v: Vec2) -> Vec2 {
+    match v.hypot() > 0.0 {
+        true => v / v.hypot(),
+        false => Vec2::ZERO,
+    }
 }
 
 /// Append cubics through `pts` to `out`, leaving along `t1` and arriving back
