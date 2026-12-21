@@ -261,3 +261,43 @@ fn the_root_svg_clips_and_fades() {
     assert!((root.opacity() - 0.5).abs() < 1e-6, "the root's opacity");
     assert!(out.skipped.is_empty() && out.approximated.is_empty());
 }
+
+/// A transform turns about its `transform-origin`, whose keywords and
+/// percentages are of the viewport; it may be set in CSS with CSS's units; and
+/// one that scales by zero draws nothing.
+///
+/// flip: `transform_of` leaving out the origin → fails at the centred turn.
+#[test]
+fn transforms_read_origin_css_and_collapse() {
+    let (doc, out) = imported(
+        "<rect id=\"turned\" x=\"0\" y=\"0\" width=\"20\" height=\"10\" \
+          transform=\"rotate(180)\" transform-origin=\"center\"/>\
+         <rect id=\"left\" x=\"0\" y=\"0\" width=\"20\" height=\"10\" \
+          transform=\"rotate(180)\" transform-origin=\"25% top\"/>\
+         <rect id=\"css\" x=\"10\" y=\"10\" width=\"10\" height=\"10\" \
+          style=\"transform: translate(5px, 0) rotate(0.25turn)\"/>\
+         <g transform=\"matrix(0 0 0 0 0 0)\"><rect id=\"gone\" width=\"9\" height=\"9\"/></g>",
+    );
+    let res = Resolved::rebuild(&doc);
+    let bounds = |name: &str| {
+        let b = res.world_bounds(named(&doc, &out, name)).expect("bounds");
+        [b.x0, b.y0, b.width(), b.height()].map(|v| (v * 1000.0).round() / 1000.0)
+    };
+    assert_eq!(
+        bounds("turned"),
+        [180.0, 190.0, 20.0, 10.0],
+        "about (100, 100)"
+    );
+    assert_eq!(bounds("left"), [80.0, -10.0, 20.0, 10.0], "about (50, 0)");
+    assert_eq!(
+        bounds("css"),
+        [-15.0, 10.0, 10.0, 10.0],
+        "CSS's px and turn"
+    );
+    assert!(
+        subtree(&doc, out.root)
+            .into_iter()
+            .all(|id| doc.get(id).is_some_and(|n| n.name() != "gone")),
+        "a collapsed group draws nothing"
+    );
+}

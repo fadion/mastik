@@ -92,13 +92,8 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             });
             wrapper
         };
-        let empty = self.mask_under(
-            def,
-            mode,
-            attr,
-            wrapper,
-            (!hoist).then(|| element_transform(el)),
-        );
+        let transform = (!hoist).then(|| self.transform_of(el));
+        let empty = self.mask_under(def, mode, attr, wrapper, transform);
 
         if !hoist {
             self.node_ignoring(el, wrapper, inherited, &ig);
@@ -135,6 +130,14 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             self.approximate(attr);
         }
 
+        // A `<clipPath>`'s own transform maps its contents into the element's space.
+        let own = (def.tag_name().name() == "clipPath"
+            && property(def, "transform", &self.gradients.css).is_some())
+        .then(|| self.transform_of(def));
+        let transform = match (transform, own) {
+            (Some(t), Some(o)) => Some(t * o),
+            (t, o) => t.or(o),
+        };
         let clip = self.ids.mint();
         self.push(Operation::CreateNode {
             id: clip,
@@ -233,7 +236,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         inherited: &Style,
         ignore: &[&str],
     ) -> Option<NodeId> {
-        if self.out_of_budget() {
+        if self.out_of_budget() || self.collapsed(el) {
             return None;
         }
         let mut style = resolve(el, inherited, &self.gradients);
@@ -294,7 +297,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 let outer_viewport = self.gradients.viewport.get();
                 let transform = match el.tag_name().name() {
                     "svg" => self.nested_viewport(el, style.font_size),
-                    _ => element_transform(el),
+                    _ => self.transform_of(el),
                 };
                 let id = self.ids.mint();
                 self.push(Operation::CreateNode {
@@ -316,12 +319,13 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             // `systemLanguage` passes, so the first language listed is drawn.
             "switch" => {
                 let id = self.ids.mint();
+                let transform = self.transform_of(el);
                 self.push(Operation::CreateNode {
                     id,
                     parent,
                     index,
                     kind: NodeKind::Group,
-                    transform: Some(element_transform(el)),
+                    transform: Some(transform),
                     name: element_name(el),
                 });
                 self.chrome(el, id, style.current, false, None);
@@ -372,7 +376,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 let em = style.font_size;
                 let x = self.len(el, "x", em, Axis::X).unwrap_or(0.0);
                 let y = self.len(el, "y", em, Axis::Y).unwrap_or(0.0);
-                let transform = self.compose(element_transform(el), Affine::translate((x, y)));
+                let transform = self.compose(self.transform_of(el), Affine::translate((x, y)));
                 let id = self.ids.mint();
                 self.push(Operation::CreateNode {
                     id,
@@ -677,7 +681,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             .viewport
             .set(view_box.map(|r| r.size()).or(size));
         let local = Affine::translate((x, y)) * super::fit_view(el, size);
-        self.compose(element_transform(el), local)
+        self.compose(self.transform_of(el), local)
     }
 
     /// A `<rect>` with its two corner radii already clamped, as whichever of the
@@ -783,7 +787,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             self.clip_ink += 1;
         }
         // `rotate(45)` on a `<rect x="10">` turns about the user origin, not the corner.
-        let transform = self.compose(element_transform(el), local);
+        let transform = self.compose(self.transform_of(el), local);
         let bounds = crate::geometry::local_path(&kind)
             .map(|p| kurbo::Shape::bounding_box(&p))
             .unwrap_or_default();
@@ -1266,10 +1270,64 @@ fn head_of(def: roxmltree::Node<'_, '_>) -> Option<(crate::marker::Marker, f64)>
     Some((marker, bounds.width().max(bounds.height()) * scale))
 }
 
-pub(super) fn element_transform(el: roxmltree::Node<'_, '_>) -> Affine {
-    el.attribute("transform")
-        .map(parse_transform)
-        .unwrap_or(Affine::IDENTITY)
+impl Builder<'_, '_, '_> {
+    /// `el`'s `transform` (attribute, `style` or sheet, CSS's units allowed) about
+    /// its `transform-origin`, whose keywords and percentages are of the nearest
+    /// viewport (SVG 2's initial `transform-box: view-box`).
+    pub(super) fn transform_of(&self, el: roxmltree::Node<'_, '_>) -> Affine {
+        let css = &self.gradients.css;
+        let Some(t) = property(el, "transform", css).map(parse_transform) else {
+            return Affine::IDENTITY;
+        };
+        let origin = property(el, "transform-origin", css)
+            .and_then(|v| origin(v, self.gradients.viewport.get()))
+            .unwrap_or_default();
+        let about = Affine::translate(origin) * t * Affine::translate(-origin);
+        match crate::limits::affine_is_invertible(about) {
+            true => about,
+            false => t,
+        }
+    }
+
+    /// Whether `el`'s `transform` collapses it to nothing (a factor scales by
+    /// zero), so SVG draws nothing of it.
+    pub(super) fn collapsed(&self, el: roxmltree::Node<'_, '_>) -> bool {
+        property(el, "transform", &self.gradients.css).is_some_and(|v| transform_list(v).1)
+    }
+}
+
+/// A `transform-origin`: one or two of the keywords, lengths and percentages,
+/// `x` first unless the keywords say otherwise; `None` when it does not read.
+fn origin(v: &str, viewport: Option<Size>) -> Option<kurbo::Vec2> {
+    let (w, h) = viewport.map_or((0.0, 0.0), |s| (s.width, s.height));
+    let mut x = None;
+    let mut y = None;
+    let mut loose = Vec::new();
+    for word in v.split_whitespace().take(2) {
+        match word {
+            "left" => x = Some(0.0),
+            "right" => x = Some(w),
+            "top" => y = Some(0.0),
+            "bottom" => y = Some(h),
+            "center" => loose.push(None),
+            other => loose.push(Some(other)),
+        }
+    }
+    // The unclaimed words fill x, then y, in order; `center` is the middle.
+    for word in loose {
+        let (slot, axis, mid) = match x {
+            None => (&mut x, Axis::X, w / 2.0),
+            Some(_) => (&mut y, Axis::Y, h / 2.0),
+        };
+        if slot.is_some() {
+            return None;
+        }
+        *slot = Some(match word {
+            None => mid,
+            Some(len) => length(len, f64::NAN, viewport, axis).filter(|v| v.is_finite())?,
+        });
+    }
+    Some(kurbo::Vec2::new(x.unwrap_or(w / 2.0), y.unwrap_or(h / 2.0)))
 }
 
 /// An SVG `transform` list, as one affine.
@@ -1277,7 +1335,37 @@ pub(super) fn element_transform(el: roxmltree::Node<'_, '_>) -> Affine {
 /// Composes left to right on the right (`translate(10) rotate(45)` rotates first, in
 /// the translated space); angles are degrees, unlike kurbo's radians.
 pub(super) fn parse_transform(v: &str) -> Affine {
+    transform_list(v).0
+}
+
+/// The numbers of a transform function's arguments, CSS's units read: lengths in
+/// `px`, angles in degrees whatever unit they were given in.
+fn transform_args(v: &str) -> Vec<f64> {
+    v.split(|c: char| c.is_whitespace() || c == ',')
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| {
+            let units = [
+                ("px", 1.0),
+                ("deg", 1.0),
+                ("grad", 0.9),
+                ("rad", 180.0 / std::f64::consts::PI),
+                ("turn", 360.0),
+            ];
+            let (n, k) = units
+                .iter()
+                .find_map(|(u, k)| s.strip_suffix(u).map(|n| (n, *k)))
+                .unwrap_or((s, 1.0));
+            n.parse::<f64>().ok().map(|n| n * k)
+        })
+        .filter(|f| f.is_finite())
+        .collect()
+}
+
+/// [`parse_transform`], and whether a factor was singular: dropped from the
+/// product, but SVG draws nothing under it.
+fn transform_list(v: &str) -> (Affine, bool) {
     let mut out = Affine::IDENTITY;
+    let mut singular = false;
     let mut rest = v;
     while let Some(open) = rest.find('(') {
         let name = rest[..open]
@@ -1286,14 +1374,27 @@ pub(super) fn parse_transform(v: &str) -> Affine {
         let Some(close) = rest[open..].find(')') else {
             break;
         };
-        let args = numbers(&rest[open + 1..open + close]);
+        let args = transform_args(&rest[open + 1..open + close]);
         rest = &rest[open + close + 1..];
+        let skew = |x: f64, y: f64| {
+            Affine::new([
+                1.0,
+                y.to_radians().tan(),
+                x.to_radians().tan(),
+                1.0,
+                0.0,
+                0.0,
+            ])
+        };
         let t = match (name, args.as_slice()) {
             ("matrix", [a, b, c, d, e, f]) => Affine::new([*a, *b, *c, *d, *e, *f]),
-            ("translate", [x]) => Affine::translate((*x, 0.0)),
+            ("translate", [x]) | ("translateX", [x]) => Affine::translate((*x, 0.0)),
+            ("translateY", [y]) => Affine::translate((0.0, *y)),
             ("translate", [x, y]) => Affine::translate((*x, *y)),
             ("scale", [s]) => Affine::scale(*s),
             ("scale", [x, y]) => Affine::scale_non_uniform(*x, *y),
+            ("scaleX", [x]) => Affine::scale_non_uniform(*x, 1.0),
+            ("scaleY", [y]) => Affine::scale_non_uniform(1.0, *y),
             ("rotate", [a]) => Affine::rotate(a.to_radians()),
             // Rotation about a point.
             ("rotate", [a, cx, cy]) => {
@@ -1301,13 +1402,16 @@ pub(super) fn parse_transform(v: &str) -> Affine {
                     * Affine::rotate(a.to_radians())
                     * Affine::translate((-*cx, -*cy))
             }
-            ("skewX", [a]) => Affine::new([1.0, 0.0, a.to_radians().tan(), 1.0, 0.0, 0.0]),
-            ("skewY", [a]) => Affine::new([1.0, a.to_radians().tan(), 0.0, 1.0, 0.0, 0.0]),
+            ("skewX", [a]) => skew(*a, 0.0),
+            ("skewY", [a]) => skew(0.0, *a),
+            ("skew", [a]) => skew(*a, 0.0),
+            ("skew", [a, b]) => skew(*a, *b),
             _ => continue,
         };
         // A singular transform is dropped: `build::local_for_world` inverts the
         // parent's world, and the `NaN` it yields makes an unopenable file.
         if !crate::limits::affine_is_invertible(t) {
+            singular = true;
             continue;
         }
         // Each factor is finite, their product need not be (`scale(1e200)
@@ -1317,5 +1421,5 @@ pub(super) fn parse_transform(v: &str) -> Affine {
             out = next;
         }
     }
-    out
+    (out, singular)
 }
