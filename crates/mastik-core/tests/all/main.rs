@@ -80,6 +80,7 @@ mod resize_suite;
 mod resolve;
 mod scripts;
 mod shape_builder;
+mod shape_builder_suite;
 mod shapes;
 mod simplify_suite;
 mod sketch_in;
