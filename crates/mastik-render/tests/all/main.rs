@@ -20,6 +20,7 @@ mod live_brush;
 mod mesh;
 mod motion_effects;
 mod overrides;
+mod paints_same_suite;
 mod pattern;
 mod perf_pan;
 mod perf_suite;
