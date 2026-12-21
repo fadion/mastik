@@ -240,24 +240,8 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             return None;
         }
         let mut style = resolve(el, inherited, &self.gradients);
-        // Inside a `<clipPath>` the rule is `clip-rule`, never `fill-rule`; applied
-        // here, not in `resolve`, because it depends on where the walk is. It
-        // inherits through the document tree, so a `<clipPath>` or a `<g>` round it
-        // may carry it.
-        if self.in_clip {
-            let css = &self.gradients.css;
-            let rule = std::iter::successors(Some(el), |n| n.parent_element())
-                .find_map(|n| property(n, "clip-rule", css).filter(|v| v.trim() != "inherit"))
-                .map(str::trim);
-            style.fill_rule = match rule {
-                Some("evenodd") => FillRule::EvenOdd,
-                _ => FillRule::NonZero,
-            };
-            // A clip's members are shapes, text and `<use>`s of them; anything
-            // else inside it, a `<g>` included, is ignored, as SVG ignores it.
-            if !matches!(el.tag_name().name(), "text" | "use") && !is_shape(el) {
-                return None;
-            }
+        if self.in_clip && !self.clip_member(el, &mut style) {
+            return None;
         }
         // `clip-path` goes first: an element with both is clipped, then masked, one
         // wrapper each. Read as properties, since `style="clip-path:url(#c)"` is legal.
@@ -348,56 +332,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             "defs" | "title" | "desc" | "metadata" | "symbol" | "style" | "clipPath" | "mask" => {
                 None
             }
-            // `<use>` is a deep copy: a group with the use's transform and `x`/`y`. A
-            // `width`/`height` on a `<symbol>` or `<svg>` target would set a viewport;
-            // it is ignored and reported.
-            "use" => {
-                let href = el
-                    .attribute("href")
-                    .or_else(|| el.attribute(("http://www.w3.org/1999/xlink", "href")));
-                let Some(target) = href.and_then(|h| self.gradients.element(h)) else {
-                    self.skip("use (unresolved)");
-                    return None;
-                };
-                // In a clip, a `<use>` counts only as the shape or text it copies.
-                if self.in_clip && target.tag_name().name() != "text" && !is_shape(target) {
-                    return None;
-                }
-                // A depth cap is the cheap cycle check; nothing real nests 16 deep.
-                if self.use_depth >= 16 {
-                    self.skip("use (recursive)");
-                    return None;
-                }
-                if (el.has_attribute("width") || el.has_attribute("height"))
-                    && matches!(target.tag_name().name(), "symbol" | "svg")
-                {
-                    self.approximate("use (sized)");
-                }
-                let em = style.font_size;
-                let x = self.len(el, "x", em, Axis::X).unwrap_or(0.0);
-                let y = self.len(el, "y", em, Axis::Y).unwrap_or(0.0);
-                let transform = self.compose(self.transform_of(el), Affine::translate((x, y)));
-                let id = self.ids.mint();
-                self.push(Operation::CreateNode {
-                    id,
-                    parent,
-                    index,
-                    kind: NodeKind::Group,
-                    transform: Some(transform),
-                    name: element_name(el),
-                });
-                self.chrome(el, id, style.current, false, None);
-                self.use_depth += 1;
-                // A `<symbol>` contributes its contents; anything else, itself.
-                if matches!(target.tag_name().name(), "symbol" | "svg") {
-                    let inner = resolve(target, &style, &self.gradients);
-                    self.children(target, id, &inner);
-                } else {
-                    self.node(target, id, &style);
-                }
-                self.use_depth -= 1;
-                Some(id)
-            }
+            "use" => self.use_element(el, parent, index, &style),
             "rect" => {
                 let em = style.font_size;
                 let (Some(w), Some(h)) = (
@@ -520,92 +455,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 }
                 made.last().copied()
             }
-            // A picture is a `Rect` with an image fill; there is no `NodeKind::Image`.
-            "image" => {
-                let em = style.font_size;
-                let (Some(w), Some(h)) = (
-                    self.len(el, "width", em, Axis::X),
-                    self.len(el, "height", em, Axis::Y),
-                ) else {
-                    self.skip("image (no size)");
-                    return None;
-                };
-                let href = el
-                    .attribute("href")
-                    .or_else(|| el.attribute(("http://www.w3.org/1999/xlink", "href")))
-                    .unwrap_or_default();
-                // Charged at the payload's length before it is decoded: every
-                // copy a `<use>` makes decodes it again.
-                if !self.carry(href.len()) {
-                    return None;
-                }
-                let Some((bytes, format)) = data_uri(href) else {
-                    // An external reference is a skip, not a fetch: core does no I/O.
-                    self.skip("image (external)");
-                    return None;
-                };
-                let Some(sink) = self.images.as_deref_mut() else {
-                    self.skip("image");
-                    return None;
-                };
-                let Some((image, entry)) = sink.place(bytes, format) else {
-                    self.skip("image (undecodable)");
-                    return None;
-                };
-                // Once per picture: a second `AddImage` would invert into removing an
-                // entry still in use.
-                if !self.added.contains(&image) {
-                    self.added.push(image.clone());
-                    self.push(Operation::AddImage {
-                        id: image.clone(),
-                        entry,
-                    });
-                }
-                // `meet` is contain, `slice` cover; `none` is a stretch the model lacks.
-                let par = el
-                    .attribute("preserveAspectRatio")
-                    .unwrap_or("xMidYMid meet");
-                let fit = if par.contains("slice") {
-                    crate::image::ImageFit::Fill
-                } else {
-                    if par.trim().starts_with("none") {
-                        self.approximate("image (stretched)");
-                    }
-                    crate::image::ImageFit::Fit
-                };
-                let x = self.len(el, "x", em, Axis::X).unwrap_or(0.0);
-                let y = self.len(el, "y", em, Axis::Y).unwrap_or(0.0);
-                let mut brush = crate::image::image_brush(image.clone());
-                if let crate::image::Brush::Image(b) = &mut brush {
-                    b.image.fit = fit;
-                }
-                let id = self.shape(
-                    el,
-                    parent,
-                    index,
-                    NodeKind::Rect {
-                        size: Size::new(w, h),
-                        corner_radii: kurbo::RoundedRectRadii::default(),
-                        corner_smoothing: 0.0,
-                    },
-                    Affine::translate((x, y)),
-                    // Painted below; `shape` takes fills from the style.
-                    &Style {
-                        fill: None,
-                        stroke: None,
-                        ..style.clone()
-                    },
-                );
-                self.push(Operation::SetFills {
-                    id,
-                    // A node just made, so the list is built whole.
-                    fills: crate::item::keyed_by_position([Fill {
-                        brush: brush.into(),
-                        visible: true,
-                    }]),
-                });
-                Some(id)
-            }
+            "image" => self.image(el, parent, index, &style),
             "path" => {
                 let d = el.attribute("d")?;
                 if !self.carry(0) {
@@ -646,6 +496,272 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 None
             }
         }
+    }
+
+    /// An `<image>`: a `Rect` with an image fill, since there is no `NodeKind::Image`.
+    /// Kept out of [`Self::node_ignoring`], whose frame each nesting level stacks.
+    #[inline(never)]
+    fn image(
+        &mut self,
+        el: roxmltree::Node<'d, 'input>,
+        parent: NodeId,
+        index: usize,
+        style: &Style,
+    ) -> Option<NodeId> {
+        let em = style.font_size;
+        let (Some(w), Some(h)) = (
+            self.len(el, "width", em, Axis::X),
+            self.len(el, "height", em, Axis::Y),
+        ) else {
+            self.skip("image (no size)");
+            return None;
+        };
+        let href = el
+            .attribute("href")
+            .or_else(|| el.attribute(("http://www.w3.org/1999/xlink", "href")))
+            .unwrap_or_default();
+        // Charged at the payload's length before it is decoded: every
+        // copy a `<use>` makes decodes it again.
+        if !self.carry(href.len()) {
+            return None;
+        }
+        let Some((bytes, format)) = data_uri(href) else {
+            // An external reference is a skip, not a fetch: core does no I/O.
+            self.skip("image (external)");
+            return None;
+        };
+        let Some(sink) = self.images.as_deref_mut() else {
+            self.skip("image");
+            return None;
+        };
+        let Some((image, entry)) = sink.place(bytes, format) else {
+            self.skip("image (undecodable)");
+            return None;
+        };
+        // Once per picture: a second `AddImage` would invert into removing an
+        // entry still in use.
+        if !self.added.contains(&image) {
+            self.added.push(image.clone());
+            self.push(Operation::AddImage {
+                id: image.clone(),
+                entry,
+            });
+        }
+        // `meet` is contain, `slice` cover, both centred; `none` is a stretch the
+        // model lacks, and an alignment other than the centre one it does not hold.
+        let par = el
+            .attribute("preserveAspectRatio")
+            .unwrap_or("xMidYMid meet")
+            .trim();
+        let fit = if par.contains("slice") {
+            crate::image::ImageFit::Fill
+        } else {
+            if par.starts_with("none") {
+                self.approximate("image (stretched)");
+            }
+            crate::image::ImageFit::Fit
+        };
+        if !par.starts_with("none") && !par.starts_with("xMidYMid") {
+            self.approximate("image (aligned off centre)");
+        }
+        // Pixelated scaling is not held: the canvas smooths every picture.
+        if property(el, "image-rendering", &self.gradients.css)
+            .is_some_and(|v| matches!(v.trim(), "optimizeSpeed" | "pixelated" | "crisp-edges"))
+        {
+            self.approximate("image-rendering (drawn smooth)");
+        }
+        let x = self.len(el, "x", em, Axis::X).unwrap_or(0.0);
+        let y = self.len(el, "y", em, Axis::Y).unwrap_or(0.0);
+        let mut brush = crate::image::image_brush(image.clone());
+        if let crate::image::Brush::Image(b) = &mut brush {
+            b.image.fit = fit;
+        }
+        let id = self.shape(
+            el,
+            parent,
+            index,
+            NodeKind::Rect {
+                size: Size::new(w, h),
+                corner_radii: kurbo::RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            Affine::translate((x, y)),
+            // Painted below; `shape` takes fills from the style.
+            &Style {
+                fill: None,
+                stroke: None,
+                ..style.clone()
+            },
+        );
+        self.push(Operation::SetFills {
+            id,
+            // A node just made, so the list is built whole.
+            fills: crate::item::keyed_by_position([Fill {
+                brush: brush.into(),
+                visible: true,
+            }]),
+        });
+        Some(id)
+    }
+
+    /// Whether `el`, inside a `<clipPath>`, is a member SVG allows: shapes, text and
+    /// `<use>`s of them; anything else, a `<g>` included, SVG ignores. Sets
+    /// `style`'s rule to `clip-rule`, never `fill-rule`, here and not in `resolve`
+    /// because it depends on where the walk is; it inherits through the document
+    /// tree, so a `<clipPath>` or a `<g>` round it may carry it.
+    #[inline(never)]
+    fn clip_member(&self, el: roxmltree::Node<'_, '_>, style: &mut Style) -> bool {
+        let css = &self.gradients.css;
+        let rule = std::iter::successors(Some(el), |n| n.parent_element())
+            .find_map(|n| property(n, "clip-rule", css).filter(|v| v.trim() != "inherit"))
+            .map(str::trim);
+        style.fill_rule = match rule {
+            Some("evenodd") => FillRule::EvenOdd,
+            _ => FillRule::NonZero,
+        };
+        matches!(el.tag_name().name(), "text" | "use") || is_shape(el)
+    }
+
+    /// A `<use>`, a deep copy: a group with the use's transform and `x`/`y`. A
+    /// `<symbol>` target takes its viewport from the use ([`Self::symbol`]); a
+    /// `width`/`height` on an `<svg>` target would set one, which is ignored and
+    /// reported. Kept out of [`Self::node_ignoring`], whose frame each nesting
+    /// level stacks.
+    #[inline(never)]
+    fn use_element(
+        &mut self,
+        el: roxmltree::Node<'d, 'input>,
+        parent: NodeId,
+        index: usize,
+        style: &Style,
+    ) -> Option<NodeId> {
+        let href = el
+            .attribute("href")
+            .or_else(|| el.attribute(("http://www.w3.org/1999/xlink", "href")));
+        let Some(target) = href.and_then(|h| self.gradients.element(h)) else {
+            self.skip("use (unresolved)");
+            return None;
+        };
+        // In a clip, a `<use>` counts only as the shape or text it copies.
+        if self.in_clip && target.tag_name().name() != "text" && !is_shape(target) {
+            return None;
+        }
+        // A depth cap is the cheap cycle check; nothing real nests 16 deep.
+        if self.use_depth >= 16 {
+            self.skip("use (recursive)");
+            return None;
+        }
+        if (el.has_attribute("width") || el.has_attribute("height"))
+            && target.tag_name().name() == "svg"
+        {
+            self.approximate("use (sized)");
+        }
+        let em = style.font_size;
+        let x = self.len(el, "x", em, Axis::X).unwrap_or(0.0);
+        let y = self.len(el, "y", em, Axis::Y).unwrap_or(0.0);
+        let transform = self.compose(self.transform_of(el), Affine::translate((x, y)));
+        let id = self.ids.mint();
+        self.push(Operation::CreateNode {
+            id,
+            parent,
+            index,
+            kind: NodeKind::Group,
+            transform: Some(transform),
+            name: element_name(el),
+        });
+        self.chrome(el, id, style.current, false, None);
+        self.use_depth += 1;
+        if target.tag_name().name() == "symbol" {
+            self.symbol(el, target, id, style);
+        } else if target.tag_name().name() == "svg" {
+            let inner = resolve(target, style, &self.gradients);
+            self.children(target, id, &inner);
+        } else {
+            self.node(target, id, style);
+        }
+        self.use_depth -= 1;
+        Some(id)
+    }
+
+    /// A `<symbol>`'s contents under `group`, the group a `<use>` of it made.
+    ///
+    /// The use's `width` × `height` (the viewport's by default) is the symbol's
+    /// viewport. When either sets one apart from the enclosing viewport — a size
+    /// on the use, or a `viewBox` on the symbol — the viewport clips, as a shape
+    /// mask at the bottom of `group`. The contents come flat into `group` unless
+    /// the symbol has a `viewBox` to fit or chrome of its own, which take a group.
+    /// Kept out of [`Self::node_ignoring`], whose frame each nesting level stacks.
+    #[inline(never)]
+    fn symbol(
+        &mut self,
+        use_el: roxmltree::Node<'d, 'input>,
+        target: roxmltree::Node<'d, 'input>,
+        group: NodeId,
+        style: &Style,
+    ) {
+        let outer = self.gradients.viewport.get();
+        let em = style.font_size;
+        let side = |name: &str, axis: Axis, of: Option<f64>| {
+            self.len(use_el, name, em, axis).filter(|v| *v > 0.0).or(of)
+        };
+        let size = side("width", Axis::X, outer.map(|s| s.width))
+            .zip(side("height", Axis::Y, outer.map(|s| s.height)))
+            .map(|(w, h)| Size::new(w, h));
+        let view_box = super::view_box(target);
+        let sized = use_el.has_attribute("width") || use_el.has_attribute("height");
+        let overflows = property(target, "overflow", &self.gradients.css)
+            .is_some_and(|v| matches!(v.trim(), "visible" | "auto"));
+        if let Some(size) = size.filter(|_| (sized || view_box.is_some()) && !overflows) {
+            let clip = self.ids.mint();
+            self.push(Operation::CreateNode {
+                id: clip,
+                parent: group,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size,
+                    corner_radii: kurbo::RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: Some("Clip".to_string()),
+            });
+            self.push(Operation::SetMask {
+                id: clip,
+                mask: true,
+            });
+        }
+        let inner = resolve(target, style, &self.gradients);
+        let css = &self.gradients.css;
+        let own_chrome = [
+            "opacity",
+            "filter",
+            "mix-blend-mode",
+            "isolation",
+            "display",
+        ]
+        .iter()
+        .any(|p| property(target, p, css).is_some());
+        let parent = if view_box.is_some() || own_chrome {
+            let id = self.ids.mint();
+            let index = self.index_in(group);
+            self.push(Operation::CreateNode {
+                id,
+                parent: group,
+                index,
+                kind: NodeKind::Group,
+                transform: Some(super::fit_view(target, size)),
+                name: element_name(target),
+            });
+            self.chrome(target, id, inner.current, false, None);
+            id
+        } else {
+            group
+        };
+        self.gradients
+            .viewport
+            .set(view_box.map(|r| r.size()).or(size));
+        self.children(target, parent, &inner);
+        self.gradients.viewport.set(outer);
     }
 
     /// A nested `<svg>`'s transform, which makes its viewport [`Self::viewport`] for
@@ -1282,6 +1398,8 @@ impl Builder<'_, '_, '_> {
     /// `el`'s `transform` (attribute, `style` or sheet, CSS's units allowed) about
     /// its `transform-origin`, whose keywords and percentages are of the nearest
     /// viewport (SVG 2's initial `transform-box: view-box`).
+    /// Kept out of [`Self::node_ignoring`]'s frame, which each nesting level stacks.
+    #[inline(never)]
     pub(super) fn transform_of(&self, el: roxmltree::Node<'_, '_>) -> Affine {
         let css = &self.gradients.css;
         let Some(t) = property(el, "transform", css).map(parse_transform) else {
@@ -1299,6 +1417,7 @@ impl Builder<'_, '_, '_> {
 
     /// Whether `el`'s `transform` collapses it to nothing (a factor scales by
     /// zero), so SVG draws nothing of it.
+    #[inline(never)]
     pub(super) fn collapsed(&self, el: roxmltree::Node<'_, '_>) -> bool {
         property(el, "transform", &self.gradients.css).is_some_and(|v| transform_list(v).1)
     }

@@ -320,6 +320,88 @@ fn opacities_and_legacy_colours_read_css_color_4() {
     );
 }
 
+/// A `<symbol>`'s `viewBox` fits into the `<use>`'s size, its own opacity
+/// applies, and a viewport set apart from the enclosing one clips.
+///
+/// flip: `symbol` leaving out the `viewBox` fit → fails at the fitted bounds.
+#[test]
+fn a_symbol_fits_its_view_box_and_clips_its_viewport() {
+    let (doc, out) = imported(
+        "<symbol id=\"s\" viewBox=\"0 0 10 10\" opacity=\"0.5\">\
+         <rect id=\"r\" x=\"-5\" y=\"0\" width=\"10\" height=\"10\"/></symbol>\
+         <use href=\"#s\" x=\"20\" y=\"30\" width=\"100\" height=\"100\"/>",
+    );
+    let res = Resolved::rebuild(&doc);
+    let r = res.world_bounds(named(&doc, &out, "r")).expect("bounds");
+    assert_eq!(
+        [r.x0, r.y0, r.width(), r.height()],
+        [-30.0, 30.0, 100.0, 100.0],
+        "the viewBox scaled by ten into the use's box"
+    );
+    let symbol = doc.get(named(&doc, &out, "s")).expect("the symbol's group");
+    assert!(
+        (symbol.opacity() - 0.5).abs() < 1e-6,
+        "the symbol's opacity"
+    );
+    // In the use's own space, past its `x`/`y`.
+    let clip = clip_outline(&doc, &out);
+    assert!(FillRule::NonZero.contains(&clip, Point::new(5.0, 5.0)));
+    assert!(
+        !FillRule::NonZero.contains(&clip, Point::new(-5.0, 5.0)),
+        "the viewport clips the rect's left half"
+    );
+}
+
+/// A picture aligned off centre, or asked to scale pixelated, is reported: the
+/// model centres every fit and smooths every picture.
+#[test]
+fn image_alignment_and_rendering_are_reported() {
+    let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+    let mut ids = IdSource::new(0x5u64);
+    let root = ids.mint();
+    let mut doc = Document::new(root);
+    let page = doc.first_page();
+    let svg = format!(
+        "<svg viewBox=\"0 0 200 200\" xmlns=\"http://www.w3.org/2000/svg\">\
+         <image href=\"{png}\" width=\"20\" height=\"10\" preserveAspectRatio=\"xMinYMin\" \
+          image-rendering=\"optimizeSpeed\"/></svg>"
+    );
+    let mut sink = OnePicture;
+    let out = import(&svg, &mut ids, page, 0, Some(&mut sink)).expect("the SVG imports");
+    doc.apply(&out.tx).expect("the import applies");
+    for note in [
+        "image (aligned off centre)",
+        "image-rendering (drawn smooth)",
+    ] {
+        assert!(
+            out.approximated.iter().any(|s| s == note),
+            "{note}: {:?}",
+            out.approximated
+        );
+    }
+}
+
+/// A sink that places any picture as one 1 × 1 embedded PNG.
+struct OnePicture;
+
+impl mastik_core::image::ImageSink for OnePicture {
+    fn place(
+        &mut self,
+        bytes: Vec<u8>,
+        format: mastik_core::image::ImageFormat,
+    ) -> Option<(mastik_core::image::ImageId, mastik_core::image::ImageEntry)> {
+        Some((
+            mastik_core::image::ImageId("one".to_string()),
+            mastik_core::image::ImageEntry {
+                source: mastik_core::image::ImageSource::Embedded(bytes.into()),
+                format,
+                width: 1,
+                height: 1,
+            },
+        ))
+    }
+}
+
 /// The root `<svg>`'s own `clip-path` and `opacity` apply, as a group's do.
 ///
 /// flip: `import` not building the root's mask → fails at the clip.
