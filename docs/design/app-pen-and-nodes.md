@@ -233,7 +233,8 @@ exceptions as the mirror's leave an edit as it is.
   `rewrite_scrub`): drag, nudge, handle drag and fields, corner radius, align, distribute and
   spacing, point-box scale and rotate, segment move and bend. In the path's own space, where an
   anchor changed its image takes its reflection; where both changed, the first in path order wins.
-  An anchor on an axis is held to it and slides along it: where the run crosses the axis its two
+  Under both axes the winner decides its whole orbit at once, held to any axis it is on before its
+  images across each axis and across both are taken. An anchor on an axis is held to it and slides along it: where the run crosses the axis its two
   handles are each other's image, where the run lies along the axis both handles stay on it.
   An edit that changed every anchor (a nudge, drag, scale or turn of the whole set) is written as
   it is, as is one that maps every anchor and handle by one affine map over anchors spanning both

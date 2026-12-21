@@ -547,44 +547,52 @@ pub fn remirror(base: &[PenSubpath], edited: &mut [PenSubpath], mirror: PathMirr
 /// One mirrored axis: whether it is vertical, where it lies, and its [`partners`].
 type Axis = (bool, f64, Vec<Option<(usize, bool)>>);
 
-/// Each axis's pairs made each other's image again in `edited`: where one anchor
-/// changed its image takes its reflection, where both did the first wins, and an
-/// axis anchor is held to its axis.
+/// Each anchor's images across the axes made its images again in `edited`: the
+/// first anchor in order that changed decides its whole orbit (its image across
+/// each axis and across both), held first to any axis it is on. One orbit at a
+/// time, so an image across one axis is never taken of an anchor the other axis
+/// then moves.
 fn remirror_pairs(
     flat_base: &[PenAnchor],
     edited: &mut [PenSubpath],
     axes: [Option<Axis>; 2],
     tol: f64,
 ) {
-    for (vertical, c, pairs) in axes.into_iter().flatten() {
-        let mut flat: Vec<PenAnchor> = edited.iter().flat_map(|s| s.anchors.clone()).collect();
-        let mut done = vec![false; flat.len()];
-        for a in 0..flat.len() {
-            let Some((p, swap)) = pairs[a] else { continue };
-            if done[a] {
-                continue;
-            }
-            done[a] = true;
-            done[p] = true;
-            let (ca, cp) = (
-                changed(&flat_base[a], &flat[a], tol),
-                changed(&flat_base[p], &flat[p], tol),
-            );
-            if a == p {
-                if ca {
-                    flat[a] = on_axis(&flat_base[a], &flat[a], vertical, c, swap, tol);
-                }
-            } else if ca {
-                flat[p] = image_of(&flat[a], vertical, c, swap);
-            } else if cp {
-                flat[a] = image_of(&flat[p], vertical, c, swap);
+    let mut flat: Vec<PenAnchor> = edited.iter().flat_map(|s| s.anchors.clone()).collect();
+    let mut done = vec![false; flat.len()];
+    for a in 0..flat.len() {
+        if done[a] || !changed(&flat_base[a], &flat[a], tol) {
+            continue;
+        }
+        let mut source = flat[a];
+        for (vertical, c, pairs) in axes.iter().flatten() {
+            if let Some((p, swap)) = pairs[a]
+                && p == a
+            {
+                source = on_axis(&flat_base[a], &source, *vertical, *c, swap, tol);
             }
         }
-        let mut it = flat.into_iter();
-        for sub in edited.iter_mut() {
-            for a in &mut sub.anchors {
-                *a = it.next().expect("one anchor per anchor");
+        let mut orbit = vec![(a, source)];
+        for (vertical, c, pairs) in axes.iter().flatten() {
+            for k in 0..orbit.len() {
+                let (i, anchor) = orbit[k];
+                if let Some((p, swap)) = pairs[i]
+                    && !done[p]
+                    && !orbit.iter().any(|(j, _)| *j == p)
+                {
+                    orbit.push((p, image_of(&anchor, *vertical, *c, swap)));
+                }
             }
+        }
+        for (i, anchor) in orbit {
+            flat[i] = anchor;
+            done[i] = true;
+        }
+    }
+    let mut it = flat.into_iter();
+    for sub in edited.iter_mut() {
+        for a in &mut sub.anchors {
+            *a = it.next().expect("one anchor per anchor");
         }
     }
 }
