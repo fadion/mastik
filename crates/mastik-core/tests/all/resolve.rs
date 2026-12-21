@@ -4219,14 +4219,20 @@ fn an_incremental_update_is_not_slower_than_the_rebuild_it_replaces() {
     res.update(&doc, &dirty);
     let _ = Resolved::rebuild(&doc);
 
-    let dirty = nudge(&mut doc, 3.0);
-    let at = std::time::Instant::now();
-    res.update(&doc, &dirty);
-    let incremental = at.elapsed().as_secs_f64();
+    // The best of several samples of each, taken in turn: one sample is lost to
+    // a preemption when the suite's other tests hold every core.
+    let (mut incremental, mut whole) = (f64::INFINITY, f64::INFINITY);
+    let mut full = Resolved::rebuild(&doc);
+    for k in 0..7 {
+        let dirty = nudge(&mut doc, 3.0 + k as f64);
+        let at = std::time::Instant::now();
+        res.update(&doc, &dirty);
+        incremental = incremental.min(at.elapsed().as_secs_f64());
 
-    let at = std::time::Instant::now();
-    let full = Resolved::rebuild(&doc);
-    let whole = at.elapsed().as_secs_f64();
+        let at = std::time::Instant::now();
+        full = Resolved::rebuild(&doc);
+        whole = whole.min(at.elapsed().as_secs_f64());
+    }
 
     // And it still agrees with the thing it is being compared against, which is
     // the assertion that stops this becoming a test about speed alone.
