@@ -87,6 +87,7 @@ mod string_vars;
 mod stroke_suite;
 mod styles;
 mod swap;
+mod symmetry_suite;
 mod tables;
 mod take;
 mod text_styles;
