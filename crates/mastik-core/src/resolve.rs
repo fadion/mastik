@@ -1116,7 +1116,8 @@ impl Resolved {
 
     /// `brushed` brought up to date for the nodes `dirty` names, and `dirty`
     /// grown by every brushed layer whose brush, or a layer inside it, is dirty;
-    /// `None` when it gains none.
+    /// `None` when it gains none. A layer that lost its brush loses its ink here,
+    /// since `rebrush` only visits the layers still in `brushed`.
     fn sync_brushed(&mut self, doc: &Document, dirty: &DirtySet) -> Option<DirtySet> {
         for id in &dirty.0 {
             match doc.get(*id).and_then(|n| n.brush()) {
@@ -1125,6 +1126,7 @@ impl Resolved {
                 }
                 _ => {
                     self.brushed.remove(id);
+                    self.brush_ink.remove(id);
                 }
             }
         }
