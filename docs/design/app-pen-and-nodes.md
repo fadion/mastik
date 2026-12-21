@@ -392,9 +392,9 @@ of Pen and Pencil it shows) and free to overlap the ruler (`crate::path_bar`; ev
     two, its handles in line and the curves either side that cubic's halves to within 0.001 units;
     never a rounded corner, an anchor beside one, or an open end. *Add points*
     (`edit::split_segments`) cuts each segment into pieces of equal length, exactly, so the outline
-    draws as before; the two undo each other. Both leave a rounded corner's two legs as they are,
-    since its fillet is clamped to half of each leg and a longer or shorter leg would round it
-    differently.
+    draws as before, a rounded corner's legs too; the two undo each other away from rounded
+    corners. A point judged redundant within the tolerance may still turn a hair, which would end a
+    fillet's leg there (*Path corner radii*), so the removal keeps a rounded corner's neighbours.
     *Smooth selected* (`edit::smooth_points`) moves each selected anchor's handles that far toward
     fresh smooth ones, along the line between its neighbours, a third of the shorter leg long.
 - **The Distort card** (`crate::distort`, `mastik_core::distort`) is its own card rather than
@@ -546,6 +546,10 @@ only: nothing reaches the document and nothing is an undo step.
 `NodeKind::Path` carries a radius per anchor, resolved by `geometry::local_path` like a `Rect`'s four —
 never baked, except by *Simplify* and *Offset*, which replace the anchors; *Roughen* and *Zig-zag* drop it from the anchors they touch. The Appearance field writes the selected corner points, or every corner when the path is
 selected without the node tool. Every corner rounds; a radius on a smooth anchor draws nothing.
+Each fillet is clamped to half of each leg (`geometry::round_corners`), and a leg runs from the
+corner to the next anchor the path turns at, through any point added to a segment or smooth point
+on the way: *Add point* and *Add points* change no fillet, the trim cutting past the new anchor
+when the fillet reaches beyond it.
 
 ## Pixel-fit
 

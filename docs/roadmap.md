@@ -12,8 +12,6 @@ true.
 What the promise suites (`*_suite.rs` in `mastik-core` and `mastik-render`) found and left
 open, each needing a design call rather than a bug fix.
 
-- **A single *Add point* next to a rounded corner** shortens that corner's leg, so its fillet,
-  clamped to half of each leg, can shrink; *Add points* avoids this (`pen::insert_point`).
 - **A pencil stroke shaking past the accuracy between close samples** can fit a cubic that loops
   between them; preventing it means `fit::max_error` checking the curve between samples too.
 

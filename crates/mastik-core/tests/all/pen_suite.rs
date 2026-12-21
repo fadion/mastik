@@ -22,6 +22,10 @@ use mastik_core::kurbo::{
 /// floating-point noise, far under anything drawn.
 const TOL: f64 = 1e-6;
 
+/// How far a filleted outline may move under such an edit: a fillet is trimmed by
+/// an arc-length solve good to 1e-4, and a leg cut in two is measured in two.
+const FILLET_TOL: f64 = 1e-3;
+
 /// How far removing redundant points may move the outline: it judges a point
 /// redundant within 1e-3, so the outline may move about that much.
 const REDUNDANT_TOL: f64 = 1e-2;
@@ -229,12 +233,14 @@ fn round_trip(subs: &[PenSubpath], out: &mut Vec<String>) {
     out.extend(same_outline("read back", &pen_path(&back), &path, TOL));
 }
 
-/// Inserting a point on a segment changes nothing drawn; the point lands where
-/// the segment was at `t`, a line stays lines, and removing redundant points takes
-/// it out again. Compared without fillets: a point on a rounded corner's leg
-/// shortens it, and the fillet, clamped to half of each leg, may shrink.
+/// Inserting a point on a segment changes nothing drawn, a rounded corner's
+/// fillet included; the point lands where the segment was at `t`, a line stays
+/// lines, and removing redundant points takes it out again.
+///
+/// flip: `geometry::leg` ending at the first anchor → fails at the drawn outline
+/// ("rect, three corners rounded").
 fn insert(subs: &[PenSubpath], out: &mut Vec<String>) {
-    let before = pen_path(subs);
+    let before = drawn(subs);
     let nothing_redundant = redundant_points(subs).1.is_empty();
     for at in segments(subs) {
         for t in TS {
@@ -261,7 +267,8 @@ fn insert(subs: &[PenSubpath], out: &mut Vec<String>) {
             {
                 out.push(format!("{what}: a line split into curves"));
             }
-            out.extend(same_outline(&what, &pen_path(&e), &before, TOL));
+            out.extend(same_outline(&what, &pen_path(&e), &pen_path(subs), TOL));
+            out.extend(same_outline(&what, &drawn(&e), &before, FILLET_TOL));
             // Removing redundant points keeps a rounded corner's neighbours.
             let (a, b) = segment_ends(subs, at).expect("a segment");
             let rounded = anchor(subs, a).radius != 0.0 || anchor(subs, b).radius != 0.0;
@@ -292,18 +299,11 @@ fn add_points(subs: &[PenSubpath], out: &mut Vec<String>) {
     for pieces in [2, 3] {
         let what = format!("add points ×{pieces}");
         let e = split_segments(subs, pieces);
-        out.extend(same_outline(&what, &drawn(&e), &before, TOL));
+        out.extend(same_outline(&what, &drawn(&e), &before, FILLET_TOL));
         let (mut want_anchors, mut want_lines) = (count(subs), 0);
         for at in segments(subs) {
             let len = segment_cubic(subs, at).expect("a segment").arclen(1e-6);
-            let sub = &subs[at.0];
-            let rounded = sub.anchors[at.1].radius != 0.0
-                || sub.anchors[(at.1 + 1) % sub.anchors.len()].radius != 0.0;
-            let cut = if len > f64::EPSILON && !rounded {
-                pieces
-            } else {
-                1
-            };
+            let cut = if len > f64::EPSILON { pieces } else { 1 };
             want_anchors += cut - 1;
             if segment_is_straight(subs, at) {
                 want_lines += cut;

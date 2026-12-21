@@ -190,8 +190,11 @@ const ARCLEN_ACC: f64 = 1e-4;
 /// An endpoint of an open subpath is never rounded, and a radius on a **smooth**
 /// anchor does nothing, because the tangents are collinear.
 ///
-/// **Each radius is clamped to half of each adjoining segment**, so two rounded
-/// corners sharing a short edge cannot eat past each other and invert the outline.
+/// **Each radius is clamped to half of each leg**, so two rounded corners sharing
+/// a short edge cannot eat past each other and invert the outline. A leg runs from
+/// the corner to the next anchor the path turns at: through a point added to a
+/// segment or a smooth point, which changes no fillet, the trim cutting into the
+/// segment beyond it.
 pub fn round_corners(path: &BezPath, radii: &[f64]) -> BezPath {
     round_corners_smoothed(path, radii, 0.0)
 }
@@ -225,6 +228,10 @@ pub fn round_corners_smoothed(path: &BezPath, radii: &[f64], smoothing: f64) -> 
 /// One anchor's fillet: where it leaves the incoming segment, where it rejoins
 /// the outgoing one, and how to bridge the two.
 struct Fillet {
+    /// The places in the arriving and leaving legs ([`leg`]) of the segments it
+    /// cuts; those nearer the corner it takes whole.
+    k_in: usize,
+    k_out: usize,
     /// Parameter on the incoming segment to cut at, and on the outgoing one to
     /// resume from.
     u_in: f64,
@@ -250,9 +257,12 @@ fn round_run(out: &mut BezPath, run: &AnchorRun, radii: &[f64], smoothing: f64) 
         }
         return;
     }
-    let mut fillets: Vec<Option<Fillet>> = (0..n).map(|_| None).collect();
+    // Each fillet, by the segment after which its bridge is drawn: the one its
+    // trim starts on, which is the arriving segment unless the leg runs on.
+    let mut bridges: Vec<Option<Fillet>> = (0..ns).map(|_| None).collect();
     let mut trim_start = vec![0.0f64; ns];
     let mut trim_end = vec![1.0f64; ns];
+    let mut dropped = vec![false; ns];
     // Each segment's arc length is computed at most once: an interior segment
     // borders two corners and a cubic's `arclen` is a numeric integration, on a
     // per-frame path. Lazy rather than a pre-pass, so one rounded corner on a long
@@ -271,9 +281,9 @@ fn round_run(out: &mut BezPath, run: &AnchorRun, radii: &[f64], smoothing: f64) 
             } else {
                 (i - 1, i)
             };
-            let (Some(sa), Some(sb)) = (run.segs.get(ia), run.segs.get(ib)) else {
+            if run.segs.get(ia).is_none() || run.segs.get(ib).is_none() {
                 continue;
-            };
+            }
             // Hoisted out of `fillet` so the memo below is only filled for a
             // corner that is going to be cut.
             let radius = radii.get(i).copied().unwrap_or(0.0);
@@ -285,30 +295,40 @@ fn round_run(out: &mut BezPath, run: &AnchorRun, radii: &[f64], smoothing: f64) 
             if radius.is_nan() || radius <= 0.0 {
                 continue;
             }
-            let la = *lens[ia].get_or_insert_with(|| run.segs[ia].arclen(ARCLEN_ACC));
-            let lb = *lens[ib].get_or_insert_with(|| run.segs[ib].arclen(ARCLEN_ACC));
-            let Some(f) = fillet(sa, sb, radius, la, lb, smoothing) else {
+            let leg_in = leg(run, i, false, &mut lens);
+            let leg_out = leg(run, i, true, &mut lens);
+            let Some(f) = fillet(&run.segs, &leg_in, &leg_out, radius, smoothing) else {
                 continue;
             };
-            trim_end[ia] = f.u_in;
-            trim_start[ib] = f.u_out;
-            // Indexed, not pushed: the loop skips anchors, so position matters.
-            if let Some(slot) = fillets.get_mut(i) {
-                *slot = Some(f);
+            for &(k, _) in &leg_in[..f.k_in] {
+                dropped[k] = true;
             }
+            for &(k, _) in &leg_out[..f.k_out] {
+                dropped[k] = true;
+            }
+            let (seg_in, seg_out) = (leg_in[f.k_in].0, leg_out[f.k_out].0);
+            trim_end[seg_in] = f.u_in;
+            trim_start[seg_out] = f.u_out;
+            bridges[seg_in] = Some(f);
         }
     }
 
-    let start = fillets[0].as_ref().map_or(run.points[0], |f| f.to);
+    // The outline starts where the first thing drawn does.
+    let start = (0..ns)
+        .find_map(|k| match (dropped[k], &bridges[k]) {
+            (false, _) => Some(run.segs[k].eval(trim_start[k])),
+            (true, Some(f)) => Some(f.from),
+            (true, None) => None,
+        })
+        .unwrap_or(run.points[0]);
     out.move_to(start);
     for k in 0..ns {
-        // A segment cut at both ends by its two corners. The clamp to half its
-        // length is what guarantees the range is still ascending.
-        if trim_start[k] < trim_end[k] {
+        // A segment cut at both ends by its two corners. The clamp to half of each
+        // leg is what guarantees the range is still ascending.
+        if !dropped[k] && trim_start[k] < trim_end[k] {
             push_seg(out, run.segs[k].subsegment(trim_start[k]..trim_end[k]));
         }
-        let j = if run.closed { (k + 1) % n } else { k + 1 };
-        if let Some(f) = fillets.get(j).and_then(|f| f.as_ref()) {
+        if let Some(f) = &bridges[k] {
             bridge(out, f);
         }
     }
@@ -317,19 +337,64 @@ fn round_run(out: &mut BezPath, run: &AnchorRun, radii: &[f64], smoothing: f64) 
     }
 }
 
-/// The fillet at the corner where `sa` arrives and `sb` leaves, or `None` when
-/// there is no corner there to cut.
-///
-/// `la` and `lb` are the two legs' arc lengths, passed in because `round_run`
-/// memoizes them; the caller has already established `radius > 0.0`.
+/// The leg of anchor `i` arriving at it (`forward` false) or leaving it, as the
+/// segments it runs along from the corner outward with their arc lengths. A leg
+/// runs on through every anchor it does not turn at (a point added to the
+/// segment, a smooth point): only a corner ends it, so adding such a point
+/// changes no fillet.
+fn leg(run: &AnchorRun, i: usize, forward: bool, lens: &mut [Option<f64>]) -> Vec<(usize, f64)> {
+    let (n, ns) = (run.points.len(), run.segs.len());
+    let mut out: Vec<(usize, f64)> = Vec::new();
+    let mut k = match forward {
+        true => i,
+        false => (i + n - 1) % n,
+    };
+    loop {
+        let len = *lens[k].get_or_insert_with(|| run.segs[k].arclen(ARCLEN_ACC));
+        out.push((k, len));
+        // The anchor at the far end of segment `k`, and the segment beyond it.
+        let (far, next) = match forward {
+            true => ((k + 1) % n, (k + 1) % n),
+            false => (k, (k + n - 1) % n),
+        };
+        let at_end = !run.closed && (far == 0 || far + 1 == n);
+        if far == i || at_end || next >= ns || out.len() >= ns {
+            break;
+        }
+        let (into, from) = match forward {
+            true => (k, next),
+            false => (next, k),
+        };
+        if !passes_through(&run.segs[into], &run.segs[from]) {
+            break;
+        }
+        k = next;
+    }
+    out
+}
+
+/// Whether the path runs straight on where `sa` arrives and `sb` leaves: their
+/// tangents agree, so the anchor between them is no corner.
+fn passes_through(sa: &PathSeg, sb: &PathSeg) -> bool {
+    match (unit_tangent(sa, 1.0), unit_tangent(sb, 0.0)) {
+        (Some(a), Some(b)) => a.dot(b).clamp(-1.0, 1.0).acos() < 1e-6,
+        _ => false,
+    }
+}
+
+/// The fillet at the corner `leg_in` arrives at and `leg_out` leaves ([`leg`]), or
+/// `None` when there is no corner there to cut. The caller has already
+/// established `radius > 0.0`.
 fn fillet(
-    sa: &PathSeg,
-    sb: &PathSeg,
+    segs: &[PathSeg],
+    leg_in: &[(usize, f64)],
+    leg_out: &[(usize, f64)],
     radius: f64,
-    la: f64,
-    lb: f64,
     smoothing: f64,
 ) -> Option<Fillet> {
+    let (sa, sb) = (&segs[leg_in.first()?.0], &segs[leg_out.first()?.0]);
+    let la: f64 = leg_in.iter().map(|(_, l)| l).sum();
+    let lb: f64 = leg_out.iter().map(|(_, l)| l).sum();
     let corner = sa.eval(1.0);
     // The directions the two legs actually leave the corner in — tangents, so a
     // curved leg is measured by where it is going rather than by where its far
@@ -347,7 +412,14 @@ fn fillet(
     if t < EPS {
         return None;
     }
-    let straight = matches!((sa, sb), (PathSeg::Line(_), PathSeg::Line(_))).then_some(corner);
+    // Straight when every segment the fillet could reach into is a line.
+    let lines = |leg: &[(usize, f64)]| {
+        let (k, _) = along_leg(segs, leg, limit, false);
+        leg[..=k]
+            .iter()
+            .all(|(s, _)| matches!(segs[*s], PathSeg::Line(_)))
+    };
+    let straight = (lines(leg_in) && lines(leg_out)).then_some(corner);
     // The smoothed corner takes `(1 + s) × t` of each leg; the smoothing is cut
     // to what the legs allow first, the radius only by the clamp above.
     let smooth = (straight.is_some() && smoothing > 0.0).then(|| {
@@ -355,20 +427,37 @@ fn fillet(
         (t * (theta * 0.5).tan(), t, s)
     });
     let reach = smooth.map_or(t, |(_, t, s)| (1.0 + s) * t);
-    let (u_in, u_out) = (
-        sa.inv_arclen(la - reach, ARCLEN_ACC),
-        sb.inv_arclen(reach, ARCLEN_ACC),
-    );
+    let (k_in, u_in) = along_leg(segs, leg_in, reach, true);
+    let (k_out, u_out) = along_leg(segs, leg_out, reach, false);
+    let (si, so) = (&segs[leg_in[k_in].0], &segs[leg_out[k_out].0]);
     Some(Fillet {
+        k_in,
+        k_out,
         u_in,
         u_out,
-        from: sa.eval(u_in),
-        to: sb.eval(u_out),
-        d_from: unit_tangent(sa, u_in)?,
-        d_to: unit_tangent(sb, u_out)?,
+        from: si.eval(u_in),
+        to: so.eval(u_out),
+        d_from: unit_tangent(si, u_in)?,
+        d_to: unit_tangent(so, u_out)?,
         straight,
         smooth: smooth.filter(|(_, _, s)| *s > 0.0),
     })
+}
+
+/// Where `reach` of arc length out from the corner falls on `leg`: its place in
+/// the leg and the parameter on that segment. `arriving` legs run back from the
+/// corner, so their segments are measured from their far end.
+fn along_leg(segs: &[PathSeg], leg: &[(usize, f64)], reach: f64, arriving: bool) -> (usize, f64) {
+    let mut left = reach;
+    for (k, &(s, len)) in leg.iter().enumerate() {
+        if left <= len || k + 1 == leg.len() {
+            let along = left.clamp(0.0, len);
+            let along = if arriving { len - along } else { along };
+            return (k, segs[s].inv_arclen(along, ARCLEN_ACC));
+        }
+        left -= len;
+    }
+    (0, if arriving { 1.0 } else { 0.0 })
 }
 
 /// The unit tangent of `seg` at `t`, pointing along the direction of travel.

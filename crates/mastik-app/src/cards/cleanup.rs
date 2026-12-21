@@ -744,9 +744,9 @@ mod tests {
         }
     }
 
-    /// *Add points* halves every segment of the ring but the rounded first corner's
-    /// two legs in one *Add points* step, and *Remove redundant points* takes exactly
-    /// those back out in one *Remove points* step; the rounded corner stays throughout.
+    /// *Add points* halves every segment of the ring in one *Add points* step, and
+    /// *Remove redundant points* takes those back out in one *Remove points* step but
+    /// the two beside the rounded first corner; the rounded corner stays throughout.
     #[test]
     fn adding_then_removing_points_comes_back_to_the_ring() {
         let ctx = crate::theme::test_context();
@@ -754,14 +754,14 @@ mod tests {
         let path = stored(&app, id);
         app.toggle_cleanup(id);
         commit(&mut app, Row::Add);
-        assert_eq!(anchors(&app, id), 126);
+        assert_eq!(anchors(&app, id), 128);
         assert_eq!(last_step(&app), "Add points");
         // The card reads the path again on its next frame.
         pass(&ctx, &mut app, Vec::new());
         assert_eq!(app.cleanup.as_ref().map(|c| c.redundant), Some(62));
         commit(&mut app, Row::Remove);
         assert_eq!(last_step(&app), "Remove points");
-        assert_eq!(anchors(&app, id), 64);
+        assert_eq!(anchors(&app, id), 66);
         let (now, radii) = stored(&app, id);
         assert_eq!(
             radii.first(),
@@ -769,7 +769,7 @@ mod tests {
             "the rounded corner kept its radius"
         );
         assert!(radii[1..].iter().all(|r| *r == 0.0), "{radii:?}");
-        assert_eq!(now.segments().count(), path.0.segments().count());
+        assert_eq!(now.segments().count(), path.0.segments().count() + 2);
     }
 
     /// A row is shown on the canvas only while it is hot, with the points it would

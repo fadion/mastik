@@ -5385,14 +5385,14 @@ fn added_points_draw_the_same_and_are_redundant() {
     assert_eq!(none[0].anchors.len(), 4);
 }
 
-/// Next to a rounded corner, whose fillet is clamped to half of each leg, neither
-/// *Remove redundant points* nor *Add points* changes a leg, so the rounded outline
-/// draws as before.
+/// Next to a rounded corner *Remove redundant points* keeps the corner's
+/// neighbours, and *Add points* cuts its legs like any other, the fillet running on
+/// through the points it adds; either way the rounded outline draws as before.
 /// flip: `merged_handles` refusing only a rounded `b` → fails at "the point beside
-/// the fillet stays"; `split_segments` cutting a rounded corner's legs → fails at
-/// "the legs of a rounded corner stay whole".
+/// the fillet stays"; `geometry::leg` ending at the first anchor → fails at the
+/// halves' shape.
 #[test]
-fn points_beside_a_rounded_corner_are_neither_removed_nor_added() {
+fn points_beside_a_rounded_corner_keep_its_fillet() {
     let drawn =
         |subs: &[PenSubpath]| crate::geometry::round_corners(&pen_path(subs), &pen_radii(subs));
     let corner = |x, y, radius| PenAnchor {
@@ -5419,14 +5419,8 @@ fn points_beside_a_rounded_corner_are_neither_removed_nor_added() {
     let mut square = shelf.clone();
     square[0].anchors.remove(1);
     let halves = split_segments(&square, 2);
-    assert_eq!(
-        halves[0].anchors.len(),
-        6,
-        "the legs of a rounded corner stay whole"
-    );
+    assert_eq!(halves[0].anchors.len(), 8, "every leg cut in two");
     assert_same_shape(&drawn(&square), &drawn(&halves));
-    let (back, _) = redundant_points(&halves);
-    assert_eq!(back, square, "the two still undo each other");
 }
 
 /// A point twinned on the one before it is redundant, and so is one in the

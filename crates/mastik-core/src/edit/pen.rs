@@ -871,8 +871,10 @@ const REDUNDANT_EPS: f64 = 1e-3;
 ///   either side the two halves of a single cubic.
 ///
 /// A rounded corner draws more than its anchor, so it is kept, and so are its two
-/// neighbours, since its fillet is clamped to half of each leg and a longer leg
-/// would round it further. A run's open ends and its last two anchors stay too.
+/// neighbours: its fillet is clamped to half of each leg, which runs on only
+/// through an anchor the path does not turn at, and one judged redundant within
+/// the tolerance may still turn a hair and end the leg. A run's open ends and its
+/// last two anchors stay too.
 pub fn redundant_points(subpaths: &[PenSubpath]) -> (Vec<PenSubpath>, Vec<Point>) {
     use std::collections::VecDeque;
     let mut out = Vec::with_capacity(subpaths.len());
@@ -969,9 +971,8 @@ fn merged_handles(a: PenAnchor, b: PenAnchor, c: PenAnchor) -> Option<(Vec2, Vec
 }
 
 /// *Add points*: cut every segment into `pieces` of equal length, the new anchors
-/// smooth where the segment curves, so the outline draws as before. The two legs
-/// of a rounded corner stay whole: its fillet is clamped to half of each leg, so a
-/// shorter leg would round it less.
+/// smooth where the segment curves, so the outline draws as before, a rounded
+/// corner's fillet too: its leg runs on through the points added to it.
 pub fn split_segments(subpaths: &[PenSubpath], pieces: usize) -> Vec<PenSubpath> {
     use crate::kurbo::ParamCurveArclen;
     let pieces = pieces.max(1);
@@ -992,8 +993,7 @@ pub fn split_segments(subpaths: &[PenSubpath], pieces: usize) -> Vec<PenSubpath>
             };
             let length = curve.arclen(1e-6);
             let j = (i + 1) % n;
-            let rounded = sub.anchors[i].radius != 0.0 || sub.anchors[j].radius != 0.0;
-            if pieces < 2 || length <= f64::EPSILON || rounded {
+            if pieces < 2 || length <= f64::EPSILON {
                 continue;
             }
             let straight = sub.anchors[i].out == Vec2::ZERO && sub.anchors[j].back == Vec2::ZERO;
