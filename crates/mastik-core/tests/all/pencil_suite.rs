@@ -512,15 +512,17 @@ fn the_pencil_reduces_strokes() {
 }
 
 /// A hand shaking by up to twice the accuracy, over samples closer than it, can
-/// double the trail back: the fit still ties no loop wider than the accuracy and
-/// strays no further from the trail. Only those two promises: such a shake can
-/// leave a sample past the accuracy, which this does not pin.
+/// double the trail back; the fit and the pencil still keep every promise.
 ///
 /// flip: `max_error` without `cubic_loop` → fails at "loops"; without its check
-/// between samples → "strays" (seeds 1970 and 2208).
+/// between samples → "strays" (seeds 1970 and 2208); `fit_run` drawing the chord
+/// when its depth runs out → "the sample" (seed 14077); `straightened` taking a
+/// handle past an end as on the chord → "the sample", pencil only (seed 82).
 #[test]
-fn a_shake_past_the_accuracy_ties_no_loop() {
+fn a_shake_past_the_accuracy_keeps_the_promises() {
+    // Three later seeds too, whose fit runs out of depth.
     let cases: Vec<(String, Stroke)> = (0..2500u64)
+        .chain([14077, 14637, 15297])
         .map(|seed| (format!("shaky seed {seed}"), wandering(seed, true)))
         .collect();
     common::run_all(&cases, |s: &Stroke| {
@@ -528,6 +530,13 @@ fn a_shake_past_the_accuracy_ties_no_loop() {
             true => fit_closed(&s.points, s.accuracy, FREEHAND_CORNER_DEG),
             false => fit_open(&s.points, s.accuracy, FREEHAND_CORNER_DEG),
         };
-        fit_case(s, &fitted, f64::INFINITY)
+        let pencil = freehand_outline(&s.points, s.closed, &s.corners, s.accuracy);
+        let mut out = fit_case(s, &fitted, s.accuracy + 1e-9);
+        out.extend(
+            fit_case(s, &pencil, 1.25 * s.accuracy + 1e-9)
+                .into_iter()
+                .map(|e| format!("pencil: {e}")),
+        );
+        out
     });
 }

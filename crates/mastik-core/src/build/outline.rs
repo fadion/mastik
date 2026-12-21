@@ -525,12 +525,20 @@ fn cut(
 /// `path` with every cubic whose handles lie on its chord written as the line it is.
 /// Runs of lines along one line become one, and a line back to the start just
 /// before a close is left to the close, as a drawn path has it.
+///
+/// On the chord means between its ends too: a handle reaching back past an end
+/// draws a spike along the line, the trail doubling back where a hand shook,
+/// whose tip the line would drop.
 fn straightened(path: &kurbo::BezPath, accuracy: f64) -> kurbo::BezPath {
     // How far a point may sit off a chord and still count as on it: a quarter of
     // the fit's `accuracy`, which a straight stretch fitted with a cubic is within.
     let on = accuracy / 4.0;
     let off = |a: kurbo::Point, b: kurbo::Point, p: kurbo::Point| {
-        (b - a).cross(p - a).abs() / (b - a).hypot().max(1e-12)
+        let ab = b - a;
+        let len = ab.hypot().max(1e-12);
+        let along = (p - a).dot(ab) / len;
+        let past = (-along).max(along - len).max(0.0);
+        (ab.cross(p - a).abs() / len).max(past)
     };
     let mut out: Vec<kurbo::PathEl> = Vec::new();
     let mut start = kurbo::Point::ZERO;

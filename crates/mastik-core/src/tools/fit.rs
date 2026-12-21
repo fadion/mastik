@@ -251,9 +251,24 @@ fn unit(v: Vec2) -> Vec2 {
 fn fit_run(pts: &[Point], t1: Vec2, t2: Vec2, accuracy: f64, depth: u32, out: &mut BezPath) {
     let (first, last) = (pts[0], pts[pts.len() - 1]);
     let span = (last - first).hypot();
-    // Two points, or a recursion that is not converging: the chord, as a cubic.
-    if pts.len() <= 2 || depth > 24 {
+    // Two points: the chord, as a cubic.
+    if pts.len() <= 2 {
         out.curve_to(first + t1 * span / 3.0, last + t2 * span / 3.0, last);
+        return;
+    }
+    // A recursion that is not converging, as on a trail a shake past the accuracy
+    // doubles back on, where each split peels a point or two off an end: lines
+    // through the points that keep the rest within the accuracy.
+    if depth > 24 {
+        let mut from = first;
+        for i in kept_corners(pts, accuracy).into_iter().skip(1) {
+            out.curve_to(
+                from.lerp(pts[i], 1.0 / 3.0),
+                from.lerp(pts[i], 2.0 / 3.0),
+                pts[i],
+            );
+            from = pts[i];
+        }
         return;
     }
     // A run its chord already passes within the accuracy of is a line, not a curve
@@ -305,6 +320,32 @@ fn fit_run(pts: &[Point], t1: Vec2, t2: Vec2, accuracy: f64, depth: u32, out: &m
     let centre = -through(pts[behind], pts[split], pts[ahead]);
     fit_run(&pts[..=split], t1, centre, accuracy, depth + 1, out);
     fit_run(&pts[split..], -centre, t2, accuracy, depth + 1, out);
+}
+
+/// The indices of the points of `pts` a polyline needs to pass every other within
+/// `accuracy`, its ends included, in order (Ramer–Douglas–Peucker).
+fn kept_corners(pts: &[Point], accuracy: f64) -> Vec<usize> {
+    let last = pts.len() - 1;
+    let mut keep = vec![false; pts.len()];
+    (keep[0], keep[last]) = (true, true);
+    let mut spans = vec![(0, last)];
+    while let Some((a, b)) = spans.pop() {
+        let (p, q) = (pts[a], pts[b]);
+        let pq = q - p;
+        let far = (a + 1..b)
+            .map(|i| {
+                let s = ((pts[i] - p).dot(pq) / pq.hypot2().max(1e-18)).clamp(0.0, 1.0);
+                ((p + pq * s - pts[i]).hypot(), i)
+            })
+            .max_by(|x, y| x.0.total_cmp(&y.0));
+        if let Some((d, i)) = far
+            && d > accuracy
+        {
+            keep[i] = true;
+            spans.extend([(a, i), (i, b)]);
+        }
+    }
+    (0..=last).filter(|&i| keep[i]).collect()
 }
 
 /// Each point's parameter by cumulative chord length, from 0 to 1.
