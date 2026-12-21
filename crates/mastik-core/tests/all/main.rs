@@ -95,3 +95,4 @@ mod variables;
 mod variants;
 mod verbs;
 mod verbs_slips;
+mod warp_suite;
