@@ -15,9 +15,52 @@ use mastik_render::{RenderOverrides, VelloCpuRenderer};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// Every case's `viewBox` is 200 units square, drawn by resvg at 300 pixels.
+/// Most cases' `viewBox` is 200 units square; resvg draws every case at 300 pixels.
 const VIEW: f64 = 200.0;
 const PIXELS: u32 = 300;
+
+/// The world box a case's root viewport covers: its `width` × `height` from the
+/// origin when it states both (the import fits the `viewBox` into them), else its
+/// `viewBox`. Read off the root tag's text, since the import keeps neither. A
+/// viewport that is not square, which resvg letterboxes into the square
+/// picture, falls back to the usual 200 square.
+fn view_of(markup: &str) -> Rect {
+    let fallback = Rect::new(0.0, 0.0, VIEW, VIEW);
+    let Some(tag) = markup
+        .find("<svg")
+        .and_then(|i| markup[i..].find('>').map(|j| &markup[i..i + j]))
+    else {
+        return fallback;
+    };
+    let attr = |name: &str| {
+        let at = tag
+            .match_indices(&format!("{name}=\""))
+            .find(|(i, _)| tag[..*i].ends_with(char::is_whitespace))?
+            .0
+            + name.len()
+            + 2;
+        Some(&tag[at..at + tag[at..].find('"')?])
+    };
+    let number = |name: &str| attr(name)?.trim().parse::<f64>().ok().filter(|v| *v > 0.0);
+    let view = match (number("width"), number("height")) {
+        (Some(w), Some(h)) => Rect::new(0.0, 0.0, w, h),
+        _ => {
+            let vb: Vec<f64> = attr("viewBox")
+                .unwrap_or_default()
+                .split([' ', ','])
+                .filter_map(|s| s.parse().ok())
+                .collect();
+            match vb[..] {
+                [x, y, w, h] if w > 0.0 && h > 0.0 => Rect::new(x, y, x + w, y + h),
+                _ => fallback,
+            }
+        }
+    };
+    match (view.width() - view.height()).abs() < 1e-9 {
+        true => view,
+        false => fallback,
+    }
+}
 
 fn suite_dir() -> PathBuf {
     let dir = std::env::var_os("MASTIK_SVG_SUITE").map_or_else(
@@ -76,7 +119,8 @@ fn grade(dir: &Path, case: &str) -> Option<(Grade, f64)> {
         // of the app's snapping would fail every case on its one-unit frame alone.
         let mut exact = RenderOverrides::default();
         exact.set_exact(true);
-        let vp = viewport_at(Rect::new(0.0, 0.0, VIEW, VIEW), f64::from(PIXELS) / VIEW);
+        let view = view_of(&markup);
+        let vp = viewport_at(view, f64::from(PIXELS) / view.width());
         let mut images = mastik_export::media::feed::store();
         images.prepare(&doc);
         let (rgba, width, height) = VelloCpuRenderer::new().render_subtrees_with(

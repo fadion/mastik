@@ -275,7 +275,6 @@ noted filters/flood-color/inheritance-5.svg
 noted filters/flood-color/simple-case.svg
 noted filters/flood-opacity/50percent.svg
 noted filters/flood-opacity/simple-case.svg
-noted masking/clip/simple-case.svg
 noted masking/clipPath/clip-path-on-child-with-transform.svg
 noted masking/clipPath/clip-path-on-child.svg
 noted masking/clipPath/clip-path-on-children.svg
@@ -347,7 +346,6 @@ noted paint-servers/pattern/with-patternTransform.svg
 noted paint-servers/pattern/with-viewBox.svg
 noted paint-servers/pattern/with-x-and-y.svg
 noted paint-servers/radialGradient/attributes-via-xlink-href-from-linearGradient.svg
-noted paint-servers/radialGradient/focal-point-correction.svg
 noted paint-servers/radialGradient/fr=0.2.svg
 noted paint-servers/radialGradient/fr=0.5.svg
 noted paint-servers/radialGradient/fr=0.7.svg
@@ -398,7 +396,6 @@ noted painting/fill/radial-gradient-on-text.svg
 silent painting/fill/rgba-0-127-0-50percent.svg
 silent painting/fill/rgba-0-50percent-0-0.5.svg
 noted painting/fill/valid-FuncIRI-with-a-fallback-ICC-color.svg
-silent painting/image-rendering/high-quality.svg
 noted painting/image-rendering/on-feImage.svg
 noted painting/image-rendering/optimizeSpeed-on-SVG.svg
 silent painting/image-rendering/optimizeSpeed.svg
@@ -519,19 +516,11 @@ noted shapes/path/missing-coordinate-in-L.svg
 noted structure/a/inside-text.svg
 noted structure/a/on-text.svg
 noted structure/defs/style-inheritance-on-text.svg
-silent structure/image/embedded-16bit-png.svg
-silent structure/image/embedded-gif.svg
-silent structure/image/embedded-jpeg-as-image-jpeg.svg
-silent structure/image/embedded-jpeg-as-image-jpg.svg
-silent structure/image/embedded-jpeg-luma.svg
 noted structure/image/embedded-jpeg-without-mime.svg
-silent structure/image/embedded-png-luma.svg
-silent structure/image/embedded-png.svg
 noted structure/image/embedded-svg-with-text.svg
 noted structure/image/embedded-svg-without-mime.svg
 noted structure/image/embedded-svg.svg
 noted structure/image/embedded-svgz.svg
-silent structure/image/embedded-webp.svg
 noted structure/image/external-gif.svg
 noted structure/image/external-jpeg.svg
 noted structure/image/external-png.svg
@@ -540,7 +529,6 @@ noted structure/image/external-svg.svg
 noted structure/image/external-svgz.svg
 noted structure/image/external-webp.svg
 noted structure/image/float-size.svg
-silent structure/image/image-with-float-size-scaling.svg
 noted structure/image/nested-embedded-png.svg
 noted structure/image/nested-external-png.svg
 noted structure/image/no-height-non-square.svg
@@ -563,15 +551,8 @@ silent structure/image/preserveAspectRatio=xMinYMin-meet.svg
 noted structure/image/preserveAspectRatio=xMinYMin-slice-on-svg.svg
 silent structure/image/preserveAspectRatio=xMinYMin-slice.svg
 noted structure/image/raster-image-and-size-with-odd-numbers.svg
-noted structure/image/recursive-1.svg
 noted structure/image/recursive-2.svg
-noted structure/image/url-to-png.svg
-noted structure/image/url-to-svg.svg
 noted structure/image/width-and-height-set-to-auto.svg
-silent structure/image/with-transform.svg
-noted structure/image/with-zero-width-and-height.svg
-noted structure/image/zero-height.svg
-noted structure/image/zero-width.svg
 silent structure/style-attribute/comments.svg
 noted structure/style/attribute-selector.svg
 silent structure/style/current-color-fill-before-color.svg
