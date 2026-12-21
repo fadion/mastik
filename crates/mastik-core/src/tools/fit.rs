@@ -188,7 +188,10 @@ fn densified(run: &[Point], spacing: f64) -> Vec<Point> {
     let mut out = vec![run[0]];
     for w in run.windows(2) {
         let steps = ((w[1] - w[0]).hypot() / spacing).ceil().max(1.0) as usize;
-        out.extend((1..=steps).map(|k| w[0].lerp(w[1], k as f64 / steps as f64)));
+        out.extend((1..steps).map(|k| w[0].lerp(w[1], k as f64 / steps as f64)));
+        // The sample itself, which a lerp to its end can miss by a rounding, so
+        // the fit ends exactly on the stroke's last point.
+        out.push(w[1]);
     }
     out
 }
