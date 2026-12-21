@@ -974,8 +974,8 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         let clip_rect = prop("clip").is_some_and(|v| !matches!(v.trim(), "auto" | "inherit"));
         // A product (50% inside 50% is 25%), with `None` when stated on neither.
         let opacity = match (
-            prop("opacity").and_then(parse_len),
-            outer("opacity").and_then(parse_len),
+            prop("opacity").and_then(parse_opacity),
+            outer("opacity").and_then(parse_opacity),
         ) {
             (None, None) => None,
             (a, b) => Some(a.unwrap_or(1.0) * b.unwrap_or(1.0)),
@@ -1091,6 +1091,14 @@ fn even_odd_outline(kind: &NodeKind) -> Option<NodeKind> {
         corner_smoothing: 0.0,
         mirror: crate::symmetry::PathMirror::NONE,
     })
+}
+
+/// An opacity: a number, or a percentage (CSS Color 4).
+pub(super) fn parse_opacity(v: &str) -> Option<f64> {
+    match v.trim().strip_suffix('%') {
+        Some(p) => parse_len(p).map(|p| p / 100.0),
+        None => parse_len(v),
+    }
 }
 
 /// Which side of the viewport a percentage length is a share of.

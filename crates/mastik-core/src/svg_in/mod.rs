@@ -101,7 +101,7 @@ const MAX_SVG_CARRIED: usize = 128 << 20;
 /// How many CSS rules one stylesheet may declare before the rest is skipped and
 /// reported.
 ///
-/// `Css::declaration` walks every rule for every element and property, so a huge
+/// `Css::ranked_declaration` walks every rule for every element and property, so a huge
 /// sheet is cubic in the file. Past the limit the sheet is reported through
 /// [`Css::complex`] and shapes take their presentation attributes instead.
 const MAX_CSS_RULES: usize = 2_048;
@@ -1052,6 +1052,10 @@ struct Style {
     stroke_opacity: f32,
     /// `currentColor`'s value, which is what the `color` property is for.
     current: Color,
+    /// Whether `fill` and `stroke` are `currentColor`, which inherits as the
+    /// keyword: a descendant's `color` repaints them.
+    fill_current: bool,
+    stroke_current: bool,
     /// The font properties inherit like paint. The family is the raw list, unresolved:
     /// picking from it needs the machine's fonts and reporting a miss is not pure.
     font_family: Option<String>,
@@ -1127,6 +1131,8 @@ impl Style {
             fill_opacity: 1.0,
             stroke_opacity: 1.0,
             current: Color::BLACK,
+            fill_current: false,
+            stroke_current: false,
             // SVG's `medium` is 16, which is also the model's default.
             font_family: None,
             font_size: 16.0,

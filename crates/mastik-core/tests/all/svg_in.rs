@@ -243,6 +243,83 @@ fn stroke_lengths_read_css_units() {
     assert!(stroke("c").dashes.is_empty(), "a zero total");
 }
 
+/// The colour a node's first fill paints, as 8-bit RGBA.
+fn fill_rgba(doc: &Document, out: &Import, name: &str) -> [u8; 4] {
+    let n = doc.get(named(doc, out, name)).expect("the node");
+    match n.paint().fills[0].value.brush.literal() {
+        Some(mastik_core::Brush::Solid(c)) => c.to_rgba8().to_u8_array(),
+        other => panic!("{name}: a solid fill, not {other:?}"),
+    }
+}
+
+/// The cascade's details: `!important` outranks specificity and an inline
+/// declaration, comments round a `style` declaration are not part of it, and a
+/// `<style>` of another `type` is not CSS.
+///
+/// flip: `Css::ranked_declaration` ranking by specificity alone → fails at the
+/// important rule.
+#[test]
+fn the_cascade_reads_important_comments_and_type() {
+    let (doc, out) = imported(
+        "<style>#a { fill: #008000 !important } #a { fill: red } \
+         .b { fill: #008000 !important }</style>\
+         <style type=\"text/x-other\">#d { fill: red }</style>\
+         <rect id=\"a\" width=\"9\" height=\"9\"/>\
+         <rect id=\"b\" class=\"b\" width=\"9\" height=\"9\" style=\"fill: red\"/>\
+         <rect id=\"c\" width=\"9\" height=\"9\" style=\"/*x*/fill:#008000/*y*/\"/>\
+         <rect id=\"d\" width=\"9\" height=\"9\" fill=\"#008000\"/>",
+    );
+    for name in ["a", "b", "c", "d"] {
+        assert_eq!(fill_rgba(&doc, &out, name), [0, 128, 0, 255], "{name}");
+    }
+}
+
+/// `currentColor` inherits as the keyword, so a descendant's `color` repaints
+/// it, and it reaches a `url()` fallback and a stop.
+///
+/// flip: `resolve` not repainting a `currentColor` fill on a new `color` → fails
+/// at the nested rect.
+#[test]
+fn current_color_inherits_as_a_keyword() {
+    let (doc, out) = imported(
+        "<g fill=\"currentColor\"><g color=\"#008000\">\
+         <rect id=\"nested\" width=\"9\" height=\"9\"/></g></g>\
+         <rect id=\"fallback\" width=\"9\" height=\"9\" color=\"#008000\" \
+          fill=\"url(#missing) currentColor\"/>",
+    );
+    assert_eq!(fill_rgba(&doc, &out, "nested"), [0, 128, 0, 255]);
+    assert_eq!(fill_rgba(&doc, &out, "fallback"), [0, 128, 0, 255]);
+}
+
+/// Opacities read percentages, and the legacy comma colours follow CSS Color 4:
+/// a percentage alpha, a clamped saturation, and no mixing of numbers and
+/// percentages among the channels.
+///
+/// flip: `parse_opacity` reading the number alone → fails at the opacity.
+#[test]
+fn opacities_and_legacy_colours_read_css_color_4() {
+    let (doc, out) = imported(
+        "<rect id=\"o\" width=\"9\" height=\"9\" opacity=\"50%\" fill-opacity=\"50%\"/>\
+         <rect id=\"rgba\" width=\"9\" height=\"9\" fill=\"rgba(0, 128, 0, 50%)\"/>\
+         <rect id=\"hsl\" width=\"9\" height=\"9\" fill=\"hsl(120, 200%, 25%)\"/>\
+         <rect id=\"mixed\" width=\"9\" height=\"9\" fill=\"rgba(0, 50%, 0, 0.5)\"/>",
+    );
+    let o = doc.get(named(&doc, &out, "o")).expect("the rect");
+    assert!((o.opacity() - 0.5).abs() < 1e-6, "opacity 50%");
+    assert_eq!(fill_rgba(&doc, &out, "o")[3], 128, "fill-opacity 50%");
+    assert_eq!(fill_rgba(&doc, &out, "rgba"), [0, 128, 0, 128]);
+    assert_eq!(
+        fill_rgba(&doc, &out, "hsl"),
+        [0, 128, 0, 255],
+        "saturation clamps"
+    );
+    assert_eq!(
+        fill_rgba(&doc, &out, "mixed"),
+        [0, 0, 0, 255],
+        "a mixed rgba does not read, leaving black"
+    );
+}
+
 /// The root `<svg>`'s own `clip-path` and `opacity` apply, as a group's do.
 ///
 /// flip: `import` not building the root's mask → fails at the clip.
