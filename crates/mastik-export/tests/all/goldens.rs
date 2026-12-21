@@ -122,7 +122,7 @@ fn kind_name(k: &NodeKind) -> &'static str {
 /// `common::fixture()`, whose substring assertions would have to move with it.
 /// Everything is fixed — id seed, geometry, colours, and the bundled `Inter` — so
 /// the output does not depend on the machine.
-fn golden_document() -> (Document, Resolved) {
+pub(crate) fn golden_document() -> (Document, Resolved) {
     let mut ids = IdSource::new(0x601D);
     let root = ids.mint();
     let mut doc = Document::new(root);
@@ -1085,8 +1085,8 @@ fn the_fixture_paints_with_every_brush_kind() {
 /// flip: a guarded arm `E::Filters(_) if false => "halftone"` in `effect_name` →
 /// fails at "the golden fixture no longer covers every EffectKind".
 ///
-/// Not covered by either golden: `<radialGradient>`, `<image>`, `<textPath>` and
-/// `<use>`. The SVG filter emits the blur and colour matrix
+/// Not covered by either golden: `<radialGradient>` and `<textPath>`. The SVG
+/// filter emits the blur and colour matrix
 /// first and casts both shadows off that result (§6.4), which is why the stack's
 /// list order is not the markup order. A pivot changes no SVG, since the writer
 /// never sees it.

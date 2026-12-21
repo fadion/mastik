@@ -172,6 +172,14 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
+      # resvg's SVG suite as an import corpus, fetched at a pinned commit rather
+      # than committed (`crates/mastik-export/tests/all/svg_suite.rs`). Once, on
+      # Linux: the grades are the import's, not the platform's.
+      - name: Test against resvg's SVG suite
+        if: runner.os == 'Linux'
+        run: |
+          sh crates/mastik-export/tests/fetch-svg-suite.sh
+          cargo test --workspace -- svg_suite --ignored
       # **The one gate that runs anything under the release cfg** (§15 D597):
       # every other step compiles with `debug_assertions` on, and egui reads that
       # cfg on our behalf — one test went red under it with nobody looking.

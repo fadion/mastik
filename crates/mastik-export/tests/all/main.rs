@@ -7,6 +7,7 @@
 //! `per_row_memory`'s counting allocator does, stays a file of its own.
 
 mod common;
+mod corpus;
 mod rich;
 
 mod boolean;
@@ -30,12 +31,14 @@ mod flow_map;
 mod goldens;
 mod icon_files;
 mod icon_svg;
+mod independent_render;
 mod insets;
 mod live_brush;
 mod noise_reference;
 mod paint_box;
 mod pattern;
 mod pdf;
+mod pdf_corpus;
 mod pdf_in;
 mod penpot;
 mod per_row;
@@ -49,6 +52,7 @@ mod snapshot;
 mod svg;
 mod svg_motion;
 mod svg_roundtrip;
+mod svg_suite;
 mod timelines;
 mod two_walks;
 mod vault;

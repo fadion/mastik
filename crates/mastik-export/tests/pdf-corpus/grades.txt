@@ -1,0 +1,4 @@
+# The PDF corpus as Mastik imports it: every file that does not pass,
+# with its grade (`tests/all/corpus.rs`).
+noted chrome-gradients.pdf
+noted qpdf-uncompressed.pdf
