@@ -10,6 +10,7 @@ mod common;
 
 mod apply_brush;
 mod apply_rollback;
+mod arrange_suite;
 mod arrangement;
 mod blend;
 mod blend_shapes;
