@@ -8164,7 +8164,7 @@ fn fill_content_fills_a_named_text() {
 #[test]
 fn import_svg_says_what_it_approximated() {
     let (doc, mut ids, page) = blank();
-    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><defs><symbol id="s" viewBox="0 0 10 10"><rect width="10" height="10"/></symbol></defs><use href="#s" width="20" height="20"/></svg>"##;
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><svg width="10" height="10"><rect width="20" height="20"/></svg></svg>"##;
     let done = answer(
         &doc,
         &mut ids,
