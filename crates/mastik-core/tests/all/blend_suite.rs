@@ -12,8 +12,8 @@
 //!   `common`; and each step's colour and opacity are the mix a fraction
 //!   `k / (n + 1)` of the way, monotone in every channel.
 
+use crate::common::scene::{Scene, fill_of};
 use crate::common::{self, Fill};
-use crate::knife_suite::{Scene, fill_of};
 use mastik_core::blend::{self, Blend, Refusal};
 use mastik_core::kurbo::{Affine, BezPath, PathEl, Point, Shape};
 use mastik_core::peniko::Color;

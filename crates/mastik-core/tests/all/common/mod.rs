@@ -10,6 +10,7 @@
 //! and runaway segment counts.
 
 pub mod chart;
+pub mod scene;
 
 use mastik_core::kurbo::{
     self, BezPath, ParamCurve, ParamCurveArclen, ParamCurveDeriv, ParamCurveNearest, PathSeg,

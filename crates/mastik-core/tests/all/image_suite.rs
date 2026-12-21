@@ -12,7 +12,7 @@
 //!   usable settings keep every channel inside `0..=1`, and a tone curve through
 //!   rising points never turns back.
 
-use crate::knife_suite::Rng;
+use crate::common::scene::Rng;
 use mastik_core::image::{crop_clamped, crop_panned, crop_scaled, whole_crop};
 use mastik_core::kurbo::{Affine, Point, Rect, Vec2};
 use mastik_core::{Adjustment, CurvePoints, ImageAdjust, ImageId, ImageOrient, ImageRef, OrientOp};

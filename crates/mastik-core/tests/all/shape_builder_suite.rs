@@ -13,8 +13,8 @@
 //! - *Divide* makes one path per face and nothing moves on screen: every point
 //!   shows the paint of the topmost source over it, before and after.
 
+use crate::common::scene::{Rng, Scene, chords, fill_of};
 use crate::common::{self, Fill, circle, polygon};
-use crate::knife_suite::{Rng, Scene, chords, fill_of};
 use mastik_core::kurbo::{self, Affine, BezPath, Point, Rect, Shape};
 use mastik_core::peniko::Color;
 use mastik_core::shape_builder::{self, Refusal};

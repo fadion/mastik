@@ -15,7 +15,7 @@
 //! taken in is never the parent's.
 
 use crate::common;
-use crate::knife_suite::Scene;
+use crate::common::scene::Scene;
 use mastik_core::kurbo::{Affine, Point, Rect, RoundedRectRadii, Size, Vec2};
 use mastik_core::repeat::{self, Grid, Line, Pattern, Place, Ring};
 use mastik_core::{NodeId, NodeKind, Operation, Resolved, Transaction};
