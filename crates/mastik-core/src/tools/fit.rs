@@ -239,9 +239,8 @@ fn fit_run(pts: &[Point], t1: Vec2, t2: Vec2, accuracy: f64, depth: u32, out: &m
     let chord = last - first;
     if span > 1e-9
         && pts.iter().all(|p| {
-            chord.cross(*p - first).abs() / span <= accuracy
-                && (*p - first).dot(chord) >= -accuracy * span
-                && (*p - last).dot(chord) <= accuracy * span
+            let t = ((*p - first).dot(chord) / (span * span)).clamp(0.0, 1.0);
+            (first + chord * t - *p).hypot() <= accuracy
         })
     {
         out.curve_to(
