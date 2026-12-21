@@ -2959,26 +2959,36 @@ mod tests {
     }
 
     /// Through a codec with a waker, `prepare` leaves a missing still decoding
-    /// off the frame, pending and not refused, and a later `prepare` holds it;
-    /// more stills than decoders queue, pending too, and `settle_opens` finishes
-    /// them all. Without a waker `prepare` decodes on the call.
+    /// off the frame, not refused, and a later `prepare` holds it; more stills
+    /// than decoders queue, pending, and `settle_opens` finishes them all.
+    /// Without a waker `prepare` decodes on the call.
     ///
-    /// flip: `ensure` never calling `decode_off_frame` → fails at "pending".
+    /// A started worker may land within the same `prepare`, so only the queued
+    /// stills are sure to be pending.
+    /// flip: `ensure` never calling `decode_off_frame` → fails at "queue".
     #[test]
     fn a_still_decodes_off_the_frame_through_a_waking_codec() {
-        let doc = doc_with(&["a", "b", "c", "d", "e"], 8);
+        let stills = ["a", "b", "c", "d", "e"];
+        let doc = doc_with(&stills, 8);
         let (tx, rx) = std::sync::mpsc::channel();
         let mut store = ImageStore::new().with_video(Arc::new(WakingCodec(Mutex::new(tx))));
         store.prepare(&doc);
-        for s in ["a", "b", "c", "d", "e"] {
-            assert!(store.pending(&id(s)), "{s} pending");
-            assert!(store.get(&id(s)).is_none(), "{s} not decoded on the frame");
+        let pending = stills.iter().filter(|s| store.pending(&id(s))).count();
+        assert!(
+            pending >= stills.len() - DECODERS,
+            "the stills past the decoders queue: {pending} pending"
+        );
+        for s in stills {
+            assert!(
+                !(store.pending(&id(s)) && store.get(&id(s)).is_some()),
+                "{s} pending or held, never both"
+            );
             assert!(store.failure(&id(s)).is_none(), "{s} not refused");
         }
         rx.recv_timeout(std::time::Duration::from_secs(10))
             .expect("woken");
         store.settle_opens();
-        for s in ["a", "b", "c", "d", "e"] {
+        for s in stills {
             assert!(store.get(&id(s)).is_some(), "{s} held once settled");
             assert!(!store.pending(&id(s)), "{s} no longer pending");
         }
@@ -3005,7 +3015,16 @@ mod tests {
         let mut store = ImageStore::new().with_video(Arc::new(WakingCodec(Mutex::new(tx))));
         let started = ImageStore::decoders_running;
         store.prepare(&a);
-        assert_eq!(started(&store), DECODERS, "fixture: A's first three start");
+        // A started worker may already have landed within that `prepare`.
+        let held = ["a1", "a2", "a3", "a4"]
+            .iter()
+            .filter(|s| store.get(&id(s)).is_some())
+            .count();
+        assert_eq!(
+            started(&store) + held,
+            DECODERS,
+            "fixture: A's first three start"
+        );
         store.prepare(&b);
         assert!(started(&store) <= DECODERS, "B's wait their turn");
         // Pending, or held already if its worker finished before B's prepare.
