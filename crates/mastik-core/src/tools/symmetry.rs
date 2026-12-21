@@ -480,8 +480,18 @@ pub fn symmetric_edit(
 /// which may hold one edge still and so not move every anchor. A base on one line
 /// fixes no map, so a lone anchor's drag along it is not taken for one; nor do
 /// three corners alone, which some map always fits, so a triangle's corner drag
-/// stays a drag.
+/// stays a drag. Nor does an edit of one anchor: a shear holding the line
+/// through the others fits it whenever their handles lie along that line.
 fn one_map(base: &[PenAnchor], edited: &[PenAnchor], tol: f64) -> bool {
+    if base
+        .iter()
+        .zip(edited)
+        .filter(|(a, b)| changed(a, b, tol))
+        .count()
+        < 2
+    {
+        return false;
+    }
     let handled = |a: &PenAnchor| a.out.hypot() > tol || a.back.hypot() > tol;
     if base.len() <= 3 && !base.iter().any(handled) {
         return false;
