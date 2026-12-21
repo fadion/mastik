@@ -2,7 +2,7 @@
 //!
 //! A shape's outline is first read as the boolean union reads it, so its rings are
 //! wound one way and its holes the other; where the layer's fill rule reads its
-//! subpaths otherwise, each face it fills is cut on its own. The parts of the line between two
+//! subpaths otherwise, or two of them overlap, the union of the faces it fills is cut. The parts of the line between two
 //! crossings of the outline that run inside it are its *chords*, and each is cut
 //! along exactly, by surgery on the rings rather than by a boolean (flo_curves
 //! mishandles operands that share an edge, which every piece and the knife's own
@@ -182,14 +182,45 @@ fn crossings(outline: &BezPath, trail: &[Point]) -> Vec<(f64, Point)> {
             continue;
         }
         for seg in outline.segments() {
+            let seg = straightened(seg);
             for hit in seg.intersect_line(line) {
-                crossed.push((k as f64 + hit.line_t, line.eval(hit.line_t)));
+                let at = line.eval(hit.line_t);
+                // The root finding can answer a point on neither when the line
+                // passes through the segment's end.
+                if at.distance(seg.eval(hit.segment_t)) <= ON_RING {
+                    crossed.push((k as f64 + hit.line_t, at));
+                }
             }
         }
     }
     crossed.sort_by(|a, b| a.0.total_cmp(&b.0));
     crossed.dedup_by(|b, a| a.1.distance(b.1) < ON_RING);
     crossed
+}
+
+/// `seg` as a line when its handles lie on its chord, between its ends. A boolean
+/// hands straight edges back as cubics, and once a transform's rounding leaves such
+/// a cubic's leading coefficient a hair off zero, kurbo's cubic root finding loses
+/// the hits at its ends: a line through two corners of a turned square cut nothing.
+fn straightened(seg: PathSeg) -> PathSeg {
+    let chord = Line::new(seg.start(), seg.end());
+    let d = chord.p1 - chord.p0;
+    let len2 = d.hypot2();
+    let on_chord = |p: Point| {
+        let v = p - chord.p0;
+        let along = v.dot(d) / len2;
+        v.cross(d).abs() <= 1e-9 * len2 && (-1e-9..=1.0 + 1e-9).contains(&along)
+    };
+    let straight = len2 > 0.0
+        && match seg {
+            PathSeg::Line(_) => false,
+            PathSeg::Quad(q) => on_chord(q.p1),
+            PathSeg::Cubic(c) => on_chord(c.p1) && on_chord(c.p2),
+        };
+    match straight {
+        true => PathSeg::Line(chord),
+        false => seg,
+    }
 }
 
 /// The parts of `trail` that run inside `outline` from one crossing of it to the
@@ -435,7 +466,9 @@ fn subjects(
 fn parted(doc: &Document, res: &Resolved, id: NodeId, trail: &[Point]) -> Option<Vec<BezPath>> {
     let mut outline = world_outline(doc, res, id)?;
     let rule = doc.get(id)?.fill_rule();
-    if let Some(faces) = boolean::filled_faces(&outline, rule) {
+    if let Some(faces) =
+        boolean::filled_faces(&outline, rule).or_else(|| overlapping_faces(&outline, rule))
+    {
         outline = boolean::evaluate(BoolOp::Union, &faces)?;
     }
     let whole = boolean::pieces(&boolean::evaluate(
@@ -445,6 +478,29 @@ fn parted(doc: &Document, res: &Resolved, id: NodeId, trail: &[Point]) -> Option
     .len();
     let parts = pieces(&outline, trail)?;
     (parts.len() > whole).then_some(parts)
+}
+
+/// The faces `outline` fills under `rule` when two of its subpaths fill the same
+/// place. A boolean reads them as one there, as the rule does, so
+/// [`boolean::filled_faces`] has no faces to give; but a single-operand union
+/// leaves the rings crossing, and the surgery in [`pieces`] needs rings that do not.
+fn overlapping_faces(outline: &BezPath, rule: crate::node::FillRule) -> Option<Vec<BezPath>> {
+    let subs = crate::geometry::subpaths(outline);
+    if subs.len() < 2 {
+        return None;
+    }
+    let mut overlap = false;
+    let mut kept = Vec::new();
+    for face in boolean::regions(&subs)? {
+        let Some(p) = boolean::point_inside(&face.path) else {
+            continue;
+        };
+        if boolean::fills(outline, rule, p) {
+            overlap |= face.covers.len() > 1;
+            kept.push(face.path);
+        }
+    }
+    overlap.then_some(kept)
 }
 
 /// Cut the closed shapes the knife acts on ([`subjects`]) along `trail`, in world
