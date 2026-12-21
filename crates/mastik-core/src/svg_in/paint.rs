@@ -190,6 +190,10 @@ pub(super) struct Gradients<'a, 'input> {
     pub(super) unreadable_paint: std::cell::Cell<bool>,
     /// Whether any gradient's stop list was resampled down to [`MAX_GRADIENT_STOPS`].
     pub(super) resampled: bool,
+    /// The nearest viewport's size in user units, which a percentage length and a
+    /// nested `<svg>`'s missing `width`/`height` are read against; `None` when the
+    /// root declares none. A `Cell` because the walk moves it as `resolve` reads it.
+    pub(super) viewport: std::cell::Cell<Option<Size>>,
 }
 
 /// The most stops this reader keeps from one `<linearGradient>`/`<radialGradient>`.
@@ -311,6 +315,7 @@ impl<'a, 'input> Gradients<'a, 'input> {
             resampled,
             patterns,
             unreadable_paint: std::cell::Cell::new(false),
+            viewport: std::cell::Cell::new(None),
         }
     }
 

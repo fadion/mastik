@@ -405,6 +405,19 @@ pub(super) fn style_sheets(
         .collect()
 }
 
+/// A `stroke-dasharray` list read with `len`. A value that does not read, a
+/// negative one or a zero total makes the whole list `none`, a solid stroke.
+fn dash_lengths(v: &str, len: impl Fn(&str) -> Option<f64>) -> Vec<f64> {
+    let dashes: Option<Vec<f64>> = v
+        .split(|c: char| c.is_whitespace() || c == ',')
+        .filter(|s| !s.is_empty())
+        .map(|s| len(s).filter(|n| *n >= 0.0))
+        .collect();
+    dashes
+        .filter(|d| d.iter().sum::<f64>() > 0.0)
+        .unwrap_or_default()
+}
+
 /// One element's resolved style: the inherited properties, overridden by whatever
 /// this element states.
 pub(super) fn resolve(
@@ -414,6 +427,20 @@ pub(super) fn resolve(
 ) -> Style {
     let prop = |name: &str| property(el, name, &gradients.css);
     let mut s = inherited.clone();
+    // First: the lengths below read `em` against it. Its own `em` and `%` are the
+    // parent's size.
+    let parent_em = inherited.font_size;
+    let font_size = |v: &str| match v.trim().strip_suffix('%') {
+        Some(p) => parse_len(p).map(|p| p / 100.0 * parent_em),
+        None => length(v, parent_em, None, Axis::Other),
+    };
+    if let Some(v) = prop("font-size").and_then(font_size)
+        && v > 0.0
+    {
+        s.font_size = v;
+    }
+    let (em, viewport) = (s.font_size, gradients.viewport.get());
+    let len = move |v: &str| length(v, em, viewport, Axis::Other);
     if let Some(v) = prop("color").and_then(parse_paint_color) {
         s.current = v;
     }
@@ -438,7 +465,7 @@ pub(super) fn resolve(
             None => gradients.unreadable_paint.set(true),
         }
     }
-    if let Some(v) = prop("stroke-width").and_then(parse_len) {
+    if let Some(v) = prop("stroke-width").and_then(len) {
         s.stroke_width = v.max(0.0);
     }
     // `inherit` keeps what the parent gave `s`; any other unknown word is the
@@ -461,10 +488,10 @@ pub(super) fn resolve(
         s.dashes = if v.trim() == "none" {
             Vec::new()
         } else {
-            numbers(v).into_iter().filter(|n| *n >= 0.0).collect()
+            dash_lengths(v, len)
         };
     }
-    if let Some(v) = prop("stroke-dashoffset").and_then(parse_len) {
+    if let Some(v) = prop("stroke-dashoffset").and_then(len) {
         s.dash_offset = v;
     }
     if let Some(v) = prop("stroke-miterlimit").and_then(parse_len) {
@@ -485,11 +512,6 @@ pub(super) fn resolve(
     }
     if let Some(v) = prop("font-family") {
         s.font_family = Some(v.to_string());
-    }
-    if let Some(v) = prop("font-size").and_then(parse_len)
-        && v > 0.0
-    {
-        s.font_size = v;
     }
     if let Some(w) = prop("font-weight").and_then(|v| match v.trim() {
         "normal" => Some(400),

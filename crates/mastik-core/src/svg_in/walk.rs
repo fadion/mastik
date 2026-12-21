@@ -291,9 +291,9 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         match el.tag_name().name() {
             // Containers. `<a>` is a group; its href is not held.
             "g" | "a" | "svg" => {
-                let outer_viewport = self.viewport;
+                let outer_viewport = self.gradients.viewport.get();
                 let transform = match el.tag_name().name() {
-                    "svg" => self.nested_viewport(el),
+                    "svg" => self.nested_viewport(el, style.font_size),
                     _ => element_transform(el),
                 };
                 let id = self.ids.mint();
@@ -307,7 +307,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 });
                 self.chrome(el, id, style.current, false, None);
                 self.children(el, id, &style);
-                self.viewport = outer_viewport;
+                self.gradients.viewport.set(outer_viewport);
                 Some(id)
             }
             // A group drawing its first child whose conditions pass, as a
@@ -369,8 +369,9 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 {
                     self.approximate("use (sized)");
                 }
-                let x = el.attribute("x").and_then(parse_len).unwrap_or(0.0);
-                let y = el.attribute("y").and_then(parse_len).unwrap_or(0.0);
+                let em = style.font_size;
+                let x = self.len(el, "x", em, Axis::X).unwrap_or(0.0);
+                let y = self.len(el, "y", em, Axis::Y).unwrap_or(0.0);
                 let transform = self.compose(element_transform(el), Affine::translate((x, y)));
                 let id = self.ids.mint();
                 self.push(Operation::CreateNode {
@@ -394,20 +395,21 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 Some(id)
             }
             "rect" => {
+                let em = style.font_size;
                 let (Some(w), Some(h)) = (
-                    el.attribute("width").and_then(parse_len),
-                    el.attribute("height").and_then(parse_len),
+                    self.len(el, "width", em, Axis::X),
+                    self.len(el, "height", em, Axis::Y),
                 ) else {
                     return None;
                 };
                 if w <= 0.0 || h <= 0.0 {
                     return None;
                 }
-                let x = el.attribute("x").and_then(parse_len).unwrap_or(0.0);
-                let y = el.attribute("y").and_then(parse_len).unwrap_or(0.0);
+                let x = self.len(el, "x", em, Axis::X).unwrap_or(0.0);
+                let y = self.len(el, "y", em, Axis::Y).unwrap_or(0.0);
                 // `rx`/`ry` default to each other, and each clamps to half its own side.
-                let rx = el.attribute("rx").and_then(parse_len);
-                let ry = el.attribute("ry").and_then(parse_len);
+                let rx = self.len(el, "rx", em, Axis::X);
+                let ry = self.len(el, "ry", em, Axis::Y);
                 let (rx, ry) = match (rx, ry) {
                     (Some(a), Some(b)) => (a, b),
                     (Some(a), None) | (None, Some(a)) => (a, a),
@@ -419,20 +421,25 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 Some(self.rounded_rect(el, parent, index, rect, (rx, ry), &style))
             }
             "circle" | "ellipse" => {
+                let em = style.font_size;
                 let (rx, ry) = if el.tag_name().name() == "circle" {
-                    let r = el.attribute("r").and_then(parse_len).unwrap_or(0.0);
+                    let r = self.len(el, "r", em, Axis::Other).unwrap_or(0.0);
                     (r, r)
                 } else {
-                    (
-                        el.attribute("rx").and_then(parse_len).unwrap_or(0.0),
-                        el.attribute("ry").and_then(parse_len).unwrap_or(0.0),
-                    )
+                    // SVG 2: a missing or negative radius is `auto`, the other one.
+                    let rx = self.len(el, "rx", em, Axis::X).filter(|r| *r >= 0.0);
+                    let ry = self.len(el, "ry", em, Axis::Y).filter(|r| *r >= 0.0);
+                    match (rx, ry) {
+                        (Some(a), Some(b)) => (a, b),
+                        (Some(a), None) | (None, Some(a)) => (a, a),
+                        (None, None) => (0.0, 0.0),
+                    }
                 };
                 if rx <= 0.0 || ry <= 0.0 {
                     return None;
                 }
-                let cx = el.attribute("cx").and_then(parse_len).unwrap_or(0.0);
-                let cy = el.attribute("cy").and_then(parse_len).unwrap_or(0.0);
+                let cx = self.len(el, "cx", em, Axis::X).unwrap_or(0.0);
+                let cy = self.len(el, "cy", em, Axis::Y).unwrap_or(0.0);
                 Some(self.shape(
                     el,
                     parent,
@@ -447,10 +454,11 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 ))
             }
             "line" => {
-                let x1 = el.attribute("x1").and_then(parse_len).unwrap_or(0.0);
-                let y1 = el.attribute("y1").and_then(parse_len).unwrap_or(0.0);
-                let x2 = el.attribute("x2").and_then(parse_len).unwrap_or(0.0);
-                let y2 = el.attribute("y2").and_then(parse_len).unwrap_or(0.0);
+                let em = style.font_size;
+                let x1 = self.len(el, "x1", em, Axis::X).unwrap_or(0.0);
+                let y1 = self.len(el, "y1", em, Axis::Y).unwrap_or(0.0);
+                let x2 = self.len(el, "x2", em, Axis::X).unwrap_or(0.0);
+                let y2 = self.len(el, "y2", em, Axis::Y).unwrap_or(0.0);
                 Some(self.shape(
                     el,
                     parent,
@@ -510,9 +518,10 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             }
             // A picture is a `Rect` with an image fill; there is no `NodeKind::Image`.
             "image" => {
+                let em = style.font_size;
                 let (Some(w), Some(h)) = (
-                    el.attribute("width").and_then(parse_len),
-                    el.attribute("height").and_then(parse_len),
+                    self.len(el, "width", em, Axis::X),
+                    self.len(el, "height", em, Axis::Y),
                 ) else {
                     self.skip("image (no size)");
                     return None;
@@ -560,8 +569,8 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                     }
                     crate::image::ImageFit::Fit
                 };
-                let x = el.attribute("x").and_then(parse_len).unwrap_or(0.0);
-                let y = el.attribute("y").and_then(parse_len).unwrap_or(0.0);
+                let x = self.len(el, "x", em, Axis::X).unwrap_or(0.0);
+                let y = self.len(el, "y", em, Axis::Y).unwrap_or(0.0);
                 let mut brush = crate::image::image_brush(image.clone());
                 if let crate::image::Brush::Image(b) = &mut brush {
                     b.image.fit = fit;
@@ -642,10 +651,10 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
     /// `viewBox` is fitted into it as the root's is; its clip is not held. Kept out
     /// of [`Self::node_ignoring`], whose frame each nesting level stacks.
     #[inline(never)]
-    fn nested_viewport(&mut self, el: roxmltree::Node<'_, '_>) -> Affine {
-        let x = el.attribute("x").and_then(parse_len).unwrap_or(0.0);
-        let y = el.attribute("y").and_then(parse_len).unwrap_or(0.0);
-        let outer = self.viewport;
+    fn nested_viewport(&mut self, el: roxmltree::Node<'_, '_>, font_size: f64) -> Affine {
+        let outer = self.gradients.viewport.get();
+        let x = self.len(el, "x", font_size, Axis::X).unwrap_or(0.0);
+        let y = self.len(el, "y", font_size, Axis::Y).unwrap_or(0.0);
         let side = |name: &str, of: Option<f64>| match el.attribute(name).map(str::trim) {
             Some(v) => match v.strip_suffix('%') {
                 Some(p) => Some(parse_len(p)? / 100.0 * of?),
@@ -664,7 +673,9 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         if el.has_attribute("width") || el.has_attribute("height") {
             self.approximate("nested svg (not clipped)");
         }
-        self.viewport = view_box.map(|r| r.size()).or(size);
+        self.gradients
+            .viewport
+            .set(view_box.map(|r| r.size()).or(size));
         let local = Affine::translate((x, y)) * super::fit_view(el, size);
         self.compose(element_transform(el), local)
     }
@@ -1031,10 +1042,9 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
     }
 }
 
-/// A length, in the one unit the model has.
-///
-/// Only `px` (or none) is read; reading `10mm` as `10` would be wrong by nearly 4x,
-/// so any other unit is refused and the attribute falls back to its default.
+/// A bare number or `px`, the model's one unit; any other unit is refused, since
+/// reading `10mm` as `10` would be wrong by nearly 4x. A length that may carry a
+/// unit goes through [`length`].
 pub(super) fn parse_len(v: &str) -> Option<f64> {
     let v = v.trim();
     let n = v.strip_suffix("px").unwrap_or(v);
@@ -1077,6 +1087,59 @@ fn even_odd_outline(kind: &NodeKind) -> Option<NodeKind> {
         corner_smoothing: 0.0,
         mirror: crate::symmetry::PathMirror::NONE,
     })
+}
+
+/// Which side of the viewport a percentage length is a share of.
+#[derive(Clone, Copy)]
+pub(super) enum Axis {
+    X,
+    Y,
+    /// Neither, as a radius or a stroke width: the viewport's diagonal over √2.
+    Other,
+}
+
+/// A length in user units: a number, `px`, CSS's absolute units at 96 px to the
+/// inch, `em` and `ex` of `font_size` (an `ex` taken as half an `em`, as resvg
+/// and Chrome without the font's x-height do), or a percentage of `viewport` along
+/// `axis`. Any other unit is refused, so the attribute falls back to its default;
+/// that includes `Q`, which resvg does not read either.
+pub(super) fn length(v: &str, font_size: f64, viewport: Option<Size>, axis: Axis) -> Option<f64> {
+    let v = v.trim();
+    if let Some(p) = v.strip_suffix('%') {
+        let vp = viewport?;
+        let of = match axis {
+            Axis::X => vp.width,
+            Axis::Y => vp.height,
+            Axis::Other => (vp.width.hypot(vp.height)) / std::f64::consts::SQRT_2,
+        };
+        return parse_len(p).map(|p| p / 100.0 * of);
+    }
+    let relative = [("em", font_size), ("ex", font_size / 2.0)];
+    for (unit, px) in relative.into_iter().chain(super::ABSOLUTE_UNITS) {
+        if let Some(n) = v.strip_suffix(unit) {
+            // `1rem` ends in `em`; its number part does not parse.
+            return parse_len(n).map(|n| n * px);
+        }
+    }
+    parse_len(v)
+}
+
+impl Builder<'_, '_, '_> {
+    /// `el`'s `name` attribute as a [`length`], read against the nearest viewport.
+    pub(super) fn len(
+        &self,
+        el: roxmltree::Node<'_, '_>,
+        name: &str,
+        font_size: f64,
+        axis: Axis,
+    ) -> Option<f64> {
+        length(
+            el.attribute(name)?,
+            font_size,
+            self.gradients.viewport.get(),
+            axis,
+        )
+    }
 }
 
 /// The numbers in a whitespace- or comma-separated list.

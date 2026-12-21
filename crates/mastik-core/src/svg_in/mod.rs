@@ -652,9 +652,6 @@ pub fn import<'s>(
         ids,
         ops: Vec::new(),
         created: 0,
-        viewport: view_box(root)
-            .map(|r| r.size())
-            .or_else(|| declared_pair(root)),
         carried: 0,
         heads: rustc_hash::FxHashMap::default(),
         child_counts: rustc_hash::FxHashMap::default(),
@@ -669,6 +666,11 @@ pub fn import<'s>(
         images,
         added: Vec::new(),
     };
+    out.gradients.viewport.set(
+        view_box(root)
+            .map(|r| r.size())
+            .or_else(|| declared_pair(root)),
+    );
 
     let group = out.ids.mint();
     out.push(Operation::CreateNode {
@@ -971,20 +973,21 @@ fn declared_pair(root: roxmltree::Node<'_, '_>) -> Option<Size> {
     (w > 0.0 && h > 0.0).then(|| Size::new(w, h))
 }
 
+/// CSS's absolute units in px, at 96 px to the inch.
+const ABSOLUTE_UNITS: [(&str, f64); 5] = [
+    ("in", 96.0),
+    ("cm", 96.0 / 2.54),
+    ("mm", 96.0 / 25.4),
+    ("pt", 4.0 / 3.0),
+    ("pc", 16.0),
+];
+
 /// A root length in px, CSS's absolute units converted at 96 px to the inch
 /// (Inkscape writes `mm`, matplotlib and dvisvgm `pt`); a relative unit
-/// (`%`, `em`) has no box to resolve against and is refused, as in
-/// [`parse_len`].
+/// (`%`, `em`) has no box to resolve against and is refused.
 fn parse_abs_len(v: &str) -> Option<f64> {
     let v = v.trim();
-    const UNITS: [(&str, f64); 5] = [
-        ("in", 96.0),
-        ("cm", 96.0 / 2.54),
-        ("mm", 96.0 / 25.4),
-        ("pt", 4.0 / 3.0),
-        ("pc", 16.0),
-    ];
-    for (unit, px) in UNITS {
+    for (unit, px) in ABSOLUTE_UNITS {
         if let Some(n) = v.strip_suffix(unit) {
             return parse_len(n).map(|n| n * px);
         }
@@ -1146,9 +1149,6 @@ struct Builder<'a, 'd, 'input> {
     ops: Vec<Operation>,
     /// Nodes emitted, against [`MAX_SVG_NODES`]; unlike [`Self::shapes`] it counts all.
     created: usize,
-    /// The nearest viewport's size in user units, which a nested `<svg>`'s missing or
-    /// percentage `width`/`height` is read against; `None` when the root declares none.
-    viewport: Option<Size>,
     /// Bytes of path and text the nodes carry, against [`MAX_SVG_CARRIED`].
     carried: usize,
     /// Each `<marker>`'s head and drawing span, read once however many strokes name it.

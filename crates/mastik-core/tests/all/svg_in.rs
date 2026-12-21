@@ -172,6 +172,77 @@ fn a_clip_inside_a_clip_is_reported() {
     }
 }
 
+/// The node the import named `name` (its element's `id`).
+fn named(doc: &Document, out: &Import, name: &str) -> NodeId {
+    subtree(doc, out.root)
+        .into_iter()
+        .find(|id| doc.get(*id).is_some_and(|n| n.name() == name))
+        .unwrap_or_else(|| panic!("a node named {name}"))
+}
+
+/// Geometry lengths read CSS's units: absolute ones at 96 px to the inch, `em`
+/// and `ex` of the element's font size, and a percentage of the nearest
+/// viewport along the attribute's own axis.
+///
+/// flip: `length` not reading `em` → fails at the `em` rect, which is not built.
+#[test]
+fn geometry_reads_css_units() {
+    let (doc, out) = imported(
+        "<g font-size=\"20\">\
+         <rect id=\"em\" x=\"1em\" y=\"2ex\" width=\"2em\" height=\"1ex\"/></g>\
+         <rect id=\"mm\" x=\"25.4mm\" y=\"1in\" width=\"12pt\" height=\"1pc\"/>\
+         <svg viewBox=\"0 0 100 50\" width=\"100\" height=\"50\">\
+         <rect id=\"pc\" x=\"10%\" y=\"10%\" width=\"50%\" height=\"50%\"/></svg>\
+         <ellipse id=\"auto\" cx=\"100\" cy=\"100\" ry=\"30\"/>",
+    );
+    let res = Resolved::rebuild(&doc);
+    let bounds = |name: &str| {
+        let b = res.world_bounds(named(&doc, &out, name)).expect("bounds");
+        [b.x0, b.y0, b.width(), b.height()].map(|v| (v * 1000.0).round() / 1000.0)
+    };
+    assert_eq!(bounds("em"), [20.0, 20.0, 40.0, 10.0], "em and ex");
+    assert_eq!(bounds("mm"), [96.0, 96.0, 16.0, 16.0], "absolute units");
+    assert_eq!(
+        bounds("pc"),
+        [10.0, 5.0, 50.0, 25.0],
+        "percentages per axis"
+    );
+    assert_eq!(
+        bounds("auto"),
+        [70.0, 70.0, 60.0, 60.0],
+        "a missing rx is ry"
+    );
+}
+
+/// Stroke lengths read the same units, and a dash list with a negative value or
+/// a zero total is `none`.
+///
+/// flip: `dash_lengths` clamping a negative entry to zero → fails at the negative list.
+#[test]
+fn stroke_lengths_read_css_units() {
+    let (doc, out) = imported(
+        "<g font-size=\"10\" stroke=\"black\">\
+         <path id=\"a\" d=\"M0 0H100\" stroke-width=\"10%\" stroke-dasharray=\"2em 1em\" \
+          stroke-dashoffset=\"1in\"/>\
+         <path id=\"b\" d=\"M0 0H100\" stroke-dasharray=\"20 40 -20\"/>\
+         <path id=\"c\" d=\"M0 0H100\" stroke-dasharray=\"0 0\"/></g>",
+    );
+    let stroke = |name: &str| {
+        let n = doc.get(named(&doc, &out, name)).expect("the path");
+        n.paint().strokes[0].value.clone()
+    };
+    let a = stroke("a");
+    assert!(
+        (a.width - 20.0).abs() < 1e-9,
+        "10% of a 200 square: {}",
+        a.width
+    );
+    assert_eq!(a.dashes, vec![20.0, 10.0]);
+    assert!((a.dash_offset - 96.0).abs() < 1e-9);
+    assert!(stroke("b").dashes.is_empty(), "a negative dash");
+    assert!(stroke("c").dashes.is_empty(), "a zero total");
+}
+
 /// The root `<svg>`'s own `clip-path` and `opacity` apply, as a group's do.
 ///
 /// flip: `import` not building the root's mask → fails at the clip.
