@@ -7,6 +7,54 @@ work is described in `architecture.md`. Refs are file + function name, never lin
 the code before picking an item up — an item's premise can go stale while its ask still reads
 true.
 
+## Now — Coverage
+
+Promise suites like `mastik-core/tests/all/simplify_suite.rs`: a catalogue of inputs run
+through one tool, each result checked against what the tool promises (an oracle or an
+invariant), not a stored answer. Boolean, offset, outline stroke, simplify, tidy up and
+hit-testing have one; exports are covered apart. Each line below is one suite; a defect it
+finds is fixed with it.
+
+Tier 1 — a strong oracle and thin coverage:
+
+- **Undo / redo.** Every verb in a catalogue: apply, undo, and the document equals the original;
+  redo equals the applied state (`history.rs`, `tests/all/apply_rollback.rs`).
+- **Point editing.** Adding a point on a segment leaves the outline unchanged; delete, convert,
+  join and break keep their rules (`edit/pen.rs`).
+- **Symmetric paths under editing.** After any sequence of point edits a mirrored or radial path
+  is still symmetric (`tools/symmetry.rs`, `edit/mirror.rs`).
+- **Resize.** The opposite handle holds, aspect lock holds, a flip through zero is clean, and
+  rotated or skewed layers, children and strokes follow (`edit/resize.rs`).
+- **Structure that must not move anything.** Group, ungroup, frame, mask and reparent leave every
+  layer's world geometry as it was, under rotated, flipped, skewed and auto-layout parents
+  (`build/structure.rs`).
+- **Convert to path.** Outline, outline text and flatten paint the same as before
+  (`build::outline`, `build::outline_text`, `build::flatten`).
+
+Tier 2 — a good oracle, moderate coverage:
+
+- **Knife.** The pieces tile the original exactly, never overlap, and each lies on one side of
+  the cut (`tools/knife.rs`).
+- **Shape builder / Divide.** The faces partition the inputs, each inside one fixed set of them
+  (`tools/shape_builder.rs`).
+- **Clean up.** What it removes drew nothing: the render before equals the render after
+  (`tools/clean_up.rs`).
+- **Pencil / curve fitting.** Every drawn point is within the accuracy, corners are kept,
+  nothing loops, on backtracking, pausing and nearly closed strokes (`tools/fit.rs`,
+  `build::freehand_outline`).
+- **Pixel fit.** Corners land on the grid, no point moves more than half a pixel, a second fit
+  moves nothing, and no shape collapses (`tools/pixel_fit.rs`).
+
+Tier 3 — worth having, lower return:
+
+- **Align, distribute and flip.** A flip twice is the identity, its box holds, distributed gaps
+  come out equal and order holds (`build/arrange.rs`).
+- **Warp and distort.** A flat envelope or zero amount is the identity, perspective keeps lines
+  straight, corners map to corners, nothing goes NaN (`tools/warp.rs`, `tools/distort.rs`).
+- **Blend, repeat and image adjustments.** A blend's ends are its inputs, four quarter turns are
+  the identity, neutral settings change nothing (`tools/blend.rs`, `tools/repeat.rs`,
+  `image/adjust.rs`).
+
 ## Considerations
 
 Ideas worth weighing, not yet decided or scheduled.
