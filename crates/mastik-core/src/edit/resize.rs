@@ -123,7 +123,17 @@ pub(super) fn resized_box(
             (false, false) => {}
         }
     }
-    let (w, h) = (w.max(1.0), h.max(1.0));
+    // The one-unit floor. A locked box keeps its ratio down to it, its shorter side
+    // stopping at one unit, or a drop on the anchor would leave it square.
+    let locked = keep_ratio && size.width > 0.0 && size.height > 0.0;
+    let (w, h) = match locked && (w < 1.0 || h < 1.0) {
+        true => {
+            let ratio = size.width / size.height;
+            let w = w.max(1.0).max(ratio);
+            (w, w / ratio)
+        }
+        false => (w.max(1.0), h.max(1.0)),
+    };
 
     // Symmetric centres both axes, owned or not (`keep_ratio` can drive an unowned one);
     // anchored keeps the held edge.
