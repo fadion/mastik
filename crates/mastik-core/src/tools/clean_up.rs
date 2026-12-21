@@ -710,6 +710,9 @@ impl Run<'_> {
             || n.effects().iter().any(|e| e.value.visible);
         match n.kind() {
             NodeKind::Root | NodeKind::Slice { .. } => None,
+            // An empty boolean under another is the empty set, not nothing: it
+            // empties an intersection, or a subtraction it is the base of.
+            NodeKind::Boolean { .. } if self.in_boolean(id) => None,
             NodeKind::Group | NodeKind::Boolean { .. } => {
                 n.children().is_empty().then_some("No layers")
             }
@@ -756,6 +759,8 @@ impl Run<'_> {
                     })
                 } else if self.in_layout(id) {
                     Some(Kept::Spacer)
+                } else if self.brushes.contains(&id) {
+                    Some(Kept::Brush)
                 } else if self.state_paired(id) {
                     Some(Kept::State)
                 } else {
@@ -809,6 +814,8 @@ impl Run<'_> {
             Some(Kept::Export)
         } else if self.tiled.contains(&id) {
             Some(Kept::Pattern)
+        } else if self.brushes.contains(&id) {
+            Some(Kept::Brush)
         } else if n.in_prototype() || self.targets.contains(&id) {
             Some(Kept::Prototype)
         } else if self.sim.resolved_display(id).is_some() {
