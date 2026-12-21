@@ -310,7 +310,8 @@ pub const WIDTH_STEP: f64 = 400.0;
 /// [`WIDTH_STEP`] more each. Refused with a sentence when another collection is
 /// picked by width already. Unticked, the modes stay and the widths go, and
 /// every frame that picked a mode by width is set to the mode it drew, so
-/// nothing on the canvas changes. Empty when there is nothing to change.
+/// nothing on the canvas changes — but a chart, which may set no modes, is left
+/// to its page's. Empty when there is nothing to change.
 pub fn by_width_ops(
     doc: &crate::Document,
     c: CollectionId,
@@ -354,7 +355,7 @@ pub fn by_width_ops(
     let mut ops: Vec<crate::Operation> = frames
         .into_iter()
         .filter_map(|(id, m)| {
-            let n = doc.get(id)?;
+            let n = doc.get(id).filter(|n| n.chart().is_none())?;
             Some(crate::Operation::SetModes {
                 id,
                 modes: with_mode(t, n.modes(), ModeOwner::Collection(c), Some(m)),
