@@ -49,6 +49,7 @@ mod kit_collections;
 mod kit_tokens;
 mod kits;
 mod knife;
+mod knife_suite;
 mod lasso;
 mod layout_styles;
 mod limit_vars;
