@@ -33,9 +33,17 @@ pub(crate) fn fetch_figma(
     if cfg!(test) {
         return Err("A test build does not reach Figma".into());
     }
-    // A status is read here, since a 429's `Retry-After` says how long to wait.
     let agent = crate::infra::net::agent(crate::infra::net::Deadlines::LONG, false);
-    fetch_with(key, &mut |url, with_token, max| {
+    fetch_with(key, &mut transport(&agent, token))
+}
+
+/// [`Get`] over the network: `token` sent only where a request asks for it.
+/// A status is read here, since a 429's `Retry-After` says how long to wait.
+fn transport<'a>(
+    agent: &'a ureq::Agent,
+    token: &'a str,
+) -> impl FnMut(&str, bool, u64) -> Result<Vec<u8>, Got> + 'a {
+    move |url, with_token, max| {
         let mut req = agent.get(url);
         if with_token {
             req = req.header("X-Figma-Token", token);
@@ -65,7 +73,7 @@ pub(crate) fn fetch_figma(
                 false => Got::Failed(format!("Figma's answer did not arrive whole: {e}")),
             }
         })
-    })
+    }
 }
 
 /// Why one request of a fetch brought nothing: its answer passed the bytes it
@@ -282,5 +290,165 @@ mod tests {
         assert!(waits(Some(600)).ends_with("in 10 minutes"));
         assert!(waits(Some(181_924)).ends_with("in 51 hours"));
         assert!(waits(Some(400_000)).ends_with("in 5 days"));
+    }
+}
+
+/// A Figma file captured for `mastik-export`'s Figma corpus (`tests/figma-corpus`),
+/// by the requests the app makes, plus Figma's own picture of each top-level frame.
+/// A tool, not a check: it reaches Figma, so it is ignored and run by hand:
+///
+/// ```text
+/// FIGMA_TOKEN=… FIGMA_CAPTURE=<link> [FIGMA_CAPTURE_NAME=<case>] \
+///   cargo test -p mastik-app --bin mastik capture_figma -- --ignored --nocapture
+/// ```
+#[cfg(test)]
+mod capture {
+    use super::{FIGMA_API, Got, fetch_with, transport};
+    use serde_json::{Value, json};
+    use std::path::PathBuf;
+
+    /// The frame kinds Figma draws a picture of, at the top of a page.
+    const FRAMES: [&str; 5] = ["FRAME", "COMPONENT", "COMPONENT_SET", "SECTION", "INSTANCE"];
+
+    /// The most frames asked for in one images request.
+    const IDS_PER_REQUEST: usize = 50;
+
+    /// Every top-level frame: its id, its page's index, its name, which of the
+    /// page's frames of that name it is, and its box on the page.
+    fn frames(file: &Value) -> Vec<Value> {
+        let mut out = Vec::new();
+        let pages = file["document"]["children"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        for (page, canvas) in pages.iter().enumerate() {
+            let mut seen = std::collections::HashMap::<String, usize>::new();
+            for n in canvas["children"].as_array().into_iter().flatten() {
+                if !FRAMES.contains(&n["type"].as_str().unwrap_or_default()) {
+                    continue;
+                }
+                let name = n["name"].as_str().unwrap_or_default().to_owned();
+                let nth = seen.entry(name.clone()).or_default();
+                out.push(json!({
+                    "id": n["id"], "page": page, "name": name, "nth": *nth,
+                    "box": n["absoluteBoundingBox"],
+                }));
+                *nth += 1;
+            }
+        }
+        out
+    }
+
+    /// Every `imageRef` anywhere in `v`.
+    fn image_refs(v: &Value) -> std::collections::HashSet<String> {
+        fn walk(v: &Value, out: &mut std::collections::HashSet<String>) {
+            match v {
+                Value::Object(o) => {
+                    for (k, x) in o {
+                        match (k.as_str(), x.as_str()) {
+                            ("imageRef", Some(r)) => {
+                                out.insert(r.to_owned());
+                            }
+                            _ => walk(x, out),
+                        }
+                    }
+                }
+                Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
+                _ => {}
+            }
+        }
+        let mut out = std::collections::HashSet::new();
+        walk(v, &mut out);
+        out
+    }
+
+    /// Writes `file.json`, `images/<ref>`, `renders/<n>.png` and `renders.json`
+    /// into `tests/figma-corpus/<case>/`. The file's thumbnail address, a signed
+    /// link that expires, is dropped; read the rest before committing it, since
+    /// the repository is public.
+    #[test]
+    #[ignore = "reaches Figma: FIGMA_TOKEN and FIGMA_CAPTURE name the file"]
+    fn capture_figma() {
+        let token = std::env::var("FIGMA_TOKEN").expect("FIGMA_TOKEN holds a personal token");
+        let link = std::env::var("FIGMA_CAPTURE").expect("FIGMA_CAPTURE holds the file's link");
+        let key = mastik_core::figma_in::file_key(&link).expect("a Figma file link");
+        let agent = crate::infra::net::agent(crate::infra::net::Deadlines::LONG, false);
+        let mut get = transport(&agent, &token);
+        let (mut files, _) = fetch_with(&key, &mut get).expect("the file arrives");
+
+        let mut file: Value = serde_json::from_slice(&files["file.json"]).expect("JSON");
+        if let Some(o) = file.as_object_mut() {
+            o.remove("thumbnailUrl");
+        }
+        let case = std::env::var("FIGMA_CAPTURE_NAME").unwrap_or_else(|_| {
+            let name = file["name"].as_str().unwrap_or("figma").to_lowercase();
+            name.split(|c: char| !c.is_ascii_alphanumeric())
+                .filter(|w| !w.is_empty())
+                .collect::<Vec<_>>()
+                .join("-")
+        });
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../mastik-export/tests/figma-corpus")
+            .join(&case);
+        // A recapture replaces the case whole, so no picture of the last one stays.
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir).expect("the old capture removed");
+        }
+        std::fs::create_dir_all(dir.join("images")).expect("the case folder");
+        std::fs::create_dir_all(dir.join("renders")).expect("the renders folder");
+        files.insert("file.json".into(), serde_json::to_vec(&file).expect("JSON"));
+        // Figma lists every picture the file has ever held; keep those it fills with.
+        let used = image_refs(&file);
+        files.retain(|name, _| {
+            name.strip_prefix("images/")
+                .is_none_or(|r| used.contains(r))
+        });
+        for (name, bytes) in &files {
+            std::fs::write(dir.join(name), bytes).expect("an entry written");
+        }
+
+        let mut frames = frames(&file);
+        let mut drawn = Vec::new();
+        for chunk in frames.chunks(IDS_PER_REQUEST) {
+            let ids: Vec<String> = chunk
+                .iter()
+                .map(|f| f["id"].as_str().unwrap_or_default().replace(':', "%3A"))
+                .collect();
+            let url = format!(
+                "{FIGMA_API}/images/{key}?ids={}&format=png&scale=1&use_absolute_bounds=true",
+                ids.join(",")
+            );
+            let answer = get(&url, true, 1 << 20).unwrap_or_else(|e| match e {
+                Got::TooLarge => panic!("the images answer is too large"),
+                Got::Failed(why) => panic!("{why}"),
+            });
+            let answer: Value = serde_json::from_slice(&answer).expect("JSON");
+            drawn.extend(
+                answer["images"]
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|(id, url)| Some((id.clone(), url.as_str()?.to_owned()))),
+            );
+        }
+        for (n, frame) in frames.iter_mut().enumerate() {
+            let id = frame["id"].as_str().unwrap_or_default();
+            let Some((_, url)) = drawn.iter().find(|(d, _)| d == id) else {
+                eprintln!("Figma drew no picture of {id}");
+                continue;
+            };
+            let png = get(url, false, 64 << 20).unwrap_or_else(|_| panic!("{id}'s picture"));
+            let name = format!("renders/{n}.png");
+            std::fs::write(dir.join(&name), png).expect("a picture written");
+            frame["render"] = json!(name);
+        }
+        let list = serde_json::to_vec_pretty(&frames).expect("JSON");
+        std::fs::write(dir.join("renders.json"), list).expect("renders.json written");
+        eprintln!(
+            "captured {} frames of {:?} into {}",
+            frames.len(),
+            file["name"],
+            dir.display()
+        );
     }
 }

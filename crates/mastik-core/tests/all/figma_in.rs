@@ -93,7 +93,7 @@ static SPEC: LazyLock<Schema> =
 const AHEAD_OF_SPEC: &[(&str, &str)] = &[
     (
         "unknown key \"vectorNetwork\"",
-        "the spec has no vector networks; the reader draws an open path's centre line from one when a file carries it",
+        "the spec has no vector networks, but the API sends them with `geometry=paths`; the reader draws an open path's centre line from one",
     ),
     (
         "type=\"GLASS\"",

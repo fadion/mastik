@@ -6,6 +6,9 @@ crates/mastik-export/tests/goldens/** -text
 # The PDF corpus likewise: an uncompressed PDF looks like text, and a rewritten
 # line ending moves every offset in its cross-reference table.
 crates/mastik-export/tests/pdf-corpus/*.pdf binary
+# And the Figma corpus's pictures, which carry no extension to say so.
+crates/mastik-export/tests/figma-corpus/*/images/* binary
+crates/mastik-export/tests/figma-corpus/*/renders/* binary
 
 # Scripts and packaging metadata run or parsed on Linux and macOS (§15 D956):
 # LF whatever the checkout's `core.autocrlf`, or a CRLF `install.sh` piped into

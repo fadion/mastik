@@ -26,6 +26,7 @@ mod dtcg;
 mod dtcg_collections;
 mod dtcg_in;
 mod fidelity;
+mod figma_corpus;
 mod fill_in_export;
 mod flow_map;
 mod goldens;
