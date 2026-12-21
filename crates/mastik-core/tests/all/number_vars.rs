@@ -128,6 +128,82 @@ fn dark(f: &mut F) {
         .unwrap();
 }
 
+/// Ungrouping a group whose opacity is bound binds its fully opaque child to the
+/// same variable and writes a translucent child the product, unbound; the group's
+/// blend goes to a child on its default and not to one with a blend of its own.
+///
+/// flip: `lent_to_child` multiplying every child's literal instead of binding the
+/// opaque one → fails at "the opaque child takes the binding".
+#[test]
+fn ungroup_carries_a_bound_group_opacity_and_its_blend() {
+    use mastik_core::BlendMode;
+    let mut f = fixture();
+    let half = f.ids.mint();
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: half,
+                parent: f.frame,
+                index: 1,
+                kind: NodeKind::Rect {
+                    size: Size::new(10.0, 10.0),
+                    corner_radii: RoundedRectRadii::from_single_radius(0.0),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetOpacity {
+                id: half,
+                opacity: 0.5,
+            },
+            Operation::SetBlend {
+                id: half,
+                blend: BlendMode::Screen,
+            },
+        ]))
+        .unwrap();
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let (tx, group) = mastik_core::build::group(&f.doc, &res, &mut f.ids, &[f.rect, half]).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let mut ops = mastik_core::build::bind_opacity_ops(&f.doc, group, f.muted);
+    ops.push(Operation::SetBlend {
+        id: group,
+        blend: BlendMode::Multiply,
+    });
+    f.doc.apply(&Transaction(ops)).unwrap();
+
+    let res = mastik_core::Resolved::rebuild(&f.doc);
+    let tx = mastik_core::build::ungroup(&f.doc, &res, group).unwrap();
+    f.doc.apply(&tx).unwrap();
+    let (opaque, translucent) = (f.doc.get(f.rect).unwrap(), f.doc.get(half).unwrap());
+    assert_eq!(
+        opaque.opacity_var(),
+        Some(f.muted),
+        "the opaque child takes the binding"
+    );
+    assert!(
+        (f.doc.drawn_opacity(f.rect) - 0.4).abs() < 1e-6,
+        "and draws Light's 40%"
+    );
+    assert_eq!(
+        translucent.opacity_var(),
+        None,
+        "the translucent child stays unbound"
+    );
+    assert!((translucent.opacity() - 0.2).abs() < 1e-6, "at half of 40%");
+    assert_eq!(
+        opaque.blend(),
+        BlendMode::Multiply,
+        "a default blend takes the group's"
+    );
+    assert_eq!(
+        translucent.blend(),
+        BlendMode::Screen,
+        "an own blend is kept"
+    );
+}
+
 /// **A bound opacity draws its variable's number as a percentage, in the mode in
 /// force** (§15 D1072): 40 in Light draws 0.4, Dark's 70 draws 0.7, the literal
 /// 0 throughout. (The SVG writer's reading is `mastik-export`'s

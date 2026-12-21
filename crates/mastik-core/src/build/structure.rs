@@ -3,7 +3,7 @@
 
 use crate::document::Document;
 use crate::id::{IdSource, NodeId};
-use crate::node::{Fill, Node, NodeKind};
+use crate::node::{BlendMode, Fill, Node, NodeKind};
 use crate::op::{GeometryPatch, OpError, Operation, Transaction};
 use crate::resolve::Resolved;
 use kurbo::{Affine, Point, RoundedRectRadii, Vec2};
@@ -2693,7 +2693,8 @@ pub fn ungroups(doc: &Document, id: NodeId) -> bool {
 
 /// Dissolve a `Group` or a `Boolean`, or a frame [`ungroups`] lets go, splicing
 /// its children into the container's parent at its own z-position and folding
-/// its transform into each child so nothing moves.
+/// its transform into each child so nothing moves. Its opacity and blend go to
+/// the children ([`lent_to_child`]).
 ///
 /// A boolean releases through here too; its own fill and stroke vanish and each
 /// operand's own paint comes back.
@@ -2748,6 +2749,7 @@ pub fn ungroup(doc: &Document, res: &Resolved, id: NodeId) -> Result<Transaction
             id: *child,
             transform: group_transform * child_local,
         });
+        ops.extend(lent_to_child(doc, node, *child));
         ops.extend(baked_size(doc, res, *child));
         ops.push(Operation::Reparent {
             id: *child,
@@ -2766,6 +2768,46 @@ pub fn ungroup(doc: &Document, res: &Resolved, id: NodeId) -> Result<Transaction
     }
     ops.push(Operation::DeleteNode { id });
     Ok(Transaction(ops))
+}
+
+/// What `group` lends `child` of its look as [`ungroup`] lets it go. Its opacity
+/// multiplies the child's; a fully opaque, unbound child under a bound group is
+/// bound to the same variable, and otherwise the product is written and the
+/// child's own binding dropped. Its blend goes to a child still on its kind's
+/// default; one with a blend of its own keeps it. Overlapping children differ
+/// from the group's flattened composite, which no per-layer value can match.
+fn lent_to_child(doc: &Document, group: &Node, child: NodeId) -> Vec<Operation> {
+    let Some(c) = doc.get(child) else {
+        return Vec::new();
+    };
+    let mut ops = Vec::new();
+    let g = doc.drawn_opacity_of(group);
+    if g < 1.0 {
+        let own = doc.drawn_opacity_of(c);
+        match group.opacity_var() {
+            Some(var) if own >= 1.0 && c.opacity_var().is_none() => {
+                ops.extend(super::bind_opacity_ops(doc, child, var));
+            }
+            _ => {
+                if c.opacity_var().is_some() {
+                    ops.push(Operation::SetOpacityVar {
+                        id: child,
+                        var: None,
+                    });
+                }
+                ops.push(Operation::SetOpacity {
+                    id: child,
+                    opacity: own * g,
+                });
+            }
+        }
+    }
+    let blend = group.blend();
+    let lends = !matches!(blend, BlendMode::PassThrough | BlendMode::Normal);
+    if lends && c.blend() == BlendMode::default_for(c.kind()) {
+        ops.push(Operation::SetBlend { id: child, blend });
+    }
+    ops
 }
 
 /// Dissolve several containers as **one** transaction, in the order given.

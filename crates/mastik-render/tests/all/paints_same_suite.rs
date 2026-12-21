@@ -134,22 +134,34 @@ fn fixture() -> &'static Fixture {
                 text("Mirror text", "Ab", [1.0, 0.0, 0.0, 1.0, 60.0, 10.0]),
             ],
         });
-        let faded = json!({
-            "kind": "Group", "name": "Faded", "opacity": 0.5,
-            "transform": [1, 0, 0, 1, 40, 230],
-            "children": [
-                rect("Under", 60.0, 60.0, "#ff2200", [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
-                rect("Over", 60.0, 60.0, "#0022ff", [1.0, 0.0, 0.0, 1.0, 30.0, 30.0]),
-            ],
-        });
-        let multiplied = json!({
-            "kind": "Group", "name": "Multiplied", "blend": "Multiply",
-            "transform": [1, 0, 0, 1, 180, 230],
-            "children": [
-                rect("Cyan", 60.0, 60.0, "#00ffff", [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
-                rect("Magenta", 60.0, 60.0, "#ff00ff", [1.0, 0.0, 0.0, 1.0, 30.0, 30.0]),
-            ],
-        });
+        // Over a backdrop, so a carried opacity and blend have something to show
+        // against; each pair once apart and once overlapping.
+        let backdrop = rect("Backdrop", 280.0, 200.0, "#f0d040", [1.0, 0.0, 0.0, 1.0, 30.0, 220.0]);
+        let pair = |name: &str, look: (&str, Value), a: (&str, &str), b: (&str, &str), x: f64, y: f64, gap: f64| {
+            let mut g = json!({
+                "kind": "Group", "name": name,
+                "transform": [1, 0, 0, 1, x, y],
+                "children": [
+                    rect(a.0, 50.0, 50.0, a.1, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
+                    rect(b.0, 50.0, 50.0, b.1, [1.0, 0.0, 0.0, 1.0, gap, gap / 2.0]),
+                ],
+            });
+            g[look.0] = look.1;
+            g
+        };
+        let half = || ("opacity", json!(0.5));
+        let multiply = || ("blend", json!("Multiply"));
+        let faded = pair("Faded", half(), ("Under", "#ff2200"), ("Over", "#0022ff"), 40.0, 230.0, 60.0);
+        let faded_overlap = pair(
+            "Faded overlap", half(), ("Under 2", "#ff2200"), ("Over 2", "#0022ff"), 40.0, 320.0, 25.0,
+        );
+        let multiplied = pair(
+            "Multiplied", multiply(), ("Cyan", "#00ffff"), ("Magenta", "#ff00ff"), 180.0, 230.0, 60.0,
+        );
+        let multiplied_overlap = pair(
+            "Multiplied overlap", multiply(), ("Cyan 2", "#00ffff"), ("Magenta 2", "#ff00ff"), 180.0, 320.0,
+            25.0,
+        );
         let nested = json!({
             "kind": "Group", "name": "Outer",
             "transform": [0.8, 0, 0, 0.8, 330, 230],
@@ -176,12 +188,15 @@ fn fixture() -> &'static Fixture {
             shapes,
             skewed,
             mirrored,
+            backdrop,
             faded,
+            faded_overlap,
             multiplied,
+            multiplied_overlap,
             nested,
             clip,
-            text("Plain text", "Plain", [1.0, 0.0, 0.0, 1.0, 40.0, 380.0]),
-            text("Turned text", "Turned", [0.866, -0.5, 0.5, 0.866, 180.0, 400.0]),
+            text("Plain text", "Plain", [1.0, 0.0, 0.0, 1.0, 40.0, 450.0]),
+            text("Turned text", "Turned", [0.866, -0.5, 0.5, 0.866, 180.0, 480.0]),
             json!({ "kind": "Group", "name": "Twins", "transform": [1, 0, 0, 1, 330, 380],
                 "children": [
                     rect("Twin A", 50.0, 40.0, "#557733", [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
@@ -327,7 +342,9 @@ fn cases(fx: &Fixture) -> Vec<(String, &'static str, Value)> {
         "Skewed",
         "Mirrored",
         "Faded",
+        "Faded overlap",
         "Multiplied",
+        "Multiplied overlap",
         "Outer",
         "Inner",
     ];
@@ -467,9 +484,11 @@ fn dump(stem: &str, wpx: u32, before: &[u8], after: &[u8]) {
 /// Failures known and left, each a case's name and a phrase of its failure; one
 /// that stops failing is reported, so it is struck off.
 const KNOWN: &[(&str, &str)] = &[
-    // `build::ungroup` folds the group's transform into its children but drops
-    // its opacity: the children come back opaque.
-    ("ungroup Faded", "pixels differ"),
+    // A group's opacity and blend apply to its children composited together;
+    // carried to each child, overlapping children show or blend through each
+    // other, which no per-layer value can undo.
+    ("ungroup Faded overlap", "pixels differ"),
+    ("ungroup Multiplied overlap", "pixels differ"),
 ];
 
 /// Every edit that promises to change nothing on the canvas paints the page as it
