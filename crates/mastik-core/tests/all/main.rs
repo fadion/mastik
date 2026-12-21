@@ -70,6 +70,7 @@ mod prototype;
 mod push;
 mod queries;
 mod reset;
+mod resize_suite;
 mod resolve;
 mod scripts;
 mod shape_builder;
