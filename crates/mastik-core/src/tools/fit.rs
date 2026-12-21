@@ -322,11 +322,29 @@ fn generate(pts: &[Point], u: &[f64], t1: Vec2, t2: Vec2) -> CubicBez {
         (span / 3.0, span / 3.0)
     };
     // A handle of no length, or one pointing backwards, is the least-squares fit
-    // going wrong; Schneider's fallback is a third of the chord.
-    if l < 1e-6 * span || r < 1e-6 * span {
+    // going wrong; Schneider's fallback is a third of the chord. So is one longer
+    // than the whole run: on a few points round a sharp turn the least squares
+    // can pass through each at its parameter on a curve flung hundreds of units
+    // out between them. And so are two handles that cross, which tie the curve
+    // in a loop.
+    let run: f64 = pts.windows(2).map(|w| (w[1] - w[0]).hypot()).sum();
+    let crossed = handles_cross(first, first + t1 * l, last + t2 * r, last);
+    if l < 1e-6 * span || r < 1e-6 * span || l > run || r > run || crossed {
         (l, r) = (span / 3.0, span / 3.0);
     }
     CubicBez::new(first, first + t1 * l, last + t2 * r, last)
+}
+
+/// Whether the handle `a`–`b` crosses the handle `c`–`d` between their ends.
+fn handles_cross(a: Point, b: Point, c: Point, d: Point) -> bool {
+    let (r, s) = (b - a, d - c);
+    let den = r.cross(s);
+    if den.abs() < 1e-12 {
+        return false;
+    }
+    let t = (c - a).cross(s) / den;
+    let u = (c - a).cross(r) / den;
+    t > 0.0 && t < 1.0 && u > 0.0 && u < 1.0
 }
 
 /// The largest distance from a point to where the cubic puts it, and the index of
