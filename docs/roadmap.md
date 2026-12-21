@@ -7,12 +7,6 @@ work is described in `architecture.md`. Refs are file + function name, never lin
 the code before picking an item up — an item's premise can go stale while its ask still reads
 true.
 
-## Now
-
-1. **A Figma capture command.** Saves a file's REST JSON, its pictures and Figma's own renders
-   of each frame as a corpus case, so an import is compared with what Figma draws. Needs the
-   maintainer's access token.
-
 ## Considerations
 
 Ideas worth weighing, not yet decided or scheduled.
