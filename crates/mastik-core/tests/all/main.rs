@@ -31,6 +31,7 @@ mod content_fill;
 mod credits;
 mod deps_forbidden;
 mod diff;
+mod distort_suite;
 mod duplicated_attributes;
 mod element;
 mod figma_in;
