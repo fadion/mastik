@@ -98,7 +98,7 @@ fn corners(points: &[Point], closed: bool, accuracy: f64, corner_deg: f64) -> Ve
     let reach = (8.0 * accuracy).min(length(points, closed) / 12.0);
     let cos_corner = corner_deg.to_radians().cos();
     // The point at least `reach` from `i` stepping by `step`, or the last in range.
-    let away = |i: usize, back: bool| {
+    let away = |i: usize, back: bool, reach: f64| {
         let mut j = i;
         for _ in 1..n {
             let next = match (back, closed) {
@@ -115,23 +115,31 @@ fn corners(points: &[Point], closed: bool, accuracy: f64, corner_deg: f64) -> Ve
         }
         j
     };
-    let turn = |i: usize| {
+    let turn = |i: usize, reach: f64| {
         let (a, b) = (
-            points[i] - points[away(i, true)],
-            points[away(i, false)] - points[i],
+            points[i] - points[away(i, true, reach)],
+            points[away(i, false, reach)] - points[i],
         );
         match a.hypot() > 1e-12 && b.hypot() > 1e-12 {
             true => a.normalize().dot(b.normalize()),
             false => 1.0,
         }
     };
-    let cos: Vec<f64> = (0..n).map(turn).collect();
+    let cos: Vec<f64> = (0..n).map(|i| turn(i, reach)).collect();
+    // The turn between the nearest points that are not this one: at a stroke that
+    // doubles back on itself every vertex within `reach` of the tip turns right
+    // round over `reach`, and only the tip does so close in.
+    let close: Vec<f64> = (0..n).map(|i| turn(i, 1e-9)).collect();
     let candidate = |i: usize| cos[i] < cos_corner;
+    let sharper = |j: usize, i: usize, back: bool| {
+        cos[j] < cos[i]
+            || (cos[j] == cos[i] && (close[j] < close[i] || (close[j] == close[i] && back)))
+    };
     (0..n)
         .filter(|&i| candidate(i))
         .filter(|&i| {
             // The sharpest of the candidates within `reach` either side; a tie goes
-            // to the first.
+            // to the one turning sharper close in, then to the first.
             let mut best = true;
             for back in [true, false] {
                 let mut j = i;
@@ -147,7 +155,7 @@ fn corners(points: &[Point], closed: bool, accuracy: f64, corner_deg: f64) -> Ve
                     if j == i || (points[j] - points[i]).hypot() > reach {
                         break;
                     }
-                    if candidate(j) && (cos[j] < cos[i] || (cos[j] == cos[i] && back)) {
+                    if candidate(j) && sharper(j, i, back) {
                         best = false;
                     }
                 }
