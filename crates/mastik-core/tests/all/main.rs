@@ -14,6 +14,7 @@ mod arrange_suite;
 mod arrangement;
 mod blend;
 mod blend_shapes;
+mod blend_suite;
 mod boolean_suite;
 mod breakpoints;
 mod build;
