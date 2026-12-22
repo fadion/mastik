@@ -14,27 +14,54 @@ pub(super) fn property<'a>(
 ) -> Option<&'a str> {
     // No `?` on the `style` attribute: it would return `None` for the whole property
     // instead of falling through to the sheet and the attribute.
-    if let Some(style) = el.attribute("style")
-        && let Some(v) = declaration(style, name)
-    {
-        return Some(v);
+    let inline = el
+        .attribute("style")
+        .and_then(|style| ranked_declaration(style, name));
+    let sheet = css.ranked_declaration(el, name);
+    // An `!important` rule in a sheet beats an inline declaration that is not.
+    match (inline, sheet) {
+        (Some((_, false)), Some((s, true))) => Some(s),
+        (Some((v, _)), _) => Some(v),
+        (None, Some((s, _))) => Some(s),
+        (None, None) => el.attribute(name),
     }
-    css.declaration(el, name).or_else(|| el.attribute(name))
 }
 
-/// One `name: value` out of a `;`-separated declaration block, borrowed from the document.
-fn declaration<'a>(block: &'a str, name: &str) -> Option<&'a str> {
+/// One `name: value` out of a `;`-separated declaration block, borrowed from the
+/// document, and whether it is `!important`.
+fn ranked_declaration<'a>(block: &'a str, name: &str) -> Option<(&'a str, bool)> {
     // The last of a repeated declaration wins, as in a browser.
     block.rsplit(';').find_map(|decl| {
         let (k, v) = decl.split_once(':')?;
-        // Stripped, not parsed: there is no important ordering here.
-        let v = v.trim();
-        let v = v
-            .strip_suffix("!important")
-            .map_or(v, |head| head.trim_end())
-            .trim_end_matches(|c: char| c.is_whitespace());
-        (k.trim() == name).then_some(v)
+        let v = uncommented(v);
+        let (v, important) = match v.strip_suffix("!important") {
+            Some(head) => (uncommented(head), true),
+            None => (v, false),
+        };
+        (uncommented(k) == name).then_some((v, important))
     })
+}
+
+/// `s` without the whitespace and `/* … */` comments round it; a comment inside
+/// it is left, since a value is a slice of the document.
+fn uncommented(mut s: &str) -> &str {
+    loop {
+        let t = s.trim();
+        let t = match t
+            .strip_prefix("/*")
+            .and_then(|r| r.find("*/").map(|i| &r[i + 2..]))
+        {
+            Some(rest) => rest,
+            None => match t
+                .strip_suffix("*/")
+                .and_then(|r| r.rfind("/*").map(|i| &r[..i]))
+            {
+                Some(rest) => rest,
+                None => return t,
+            },
+        };
+        s = t;
+    }
 }
 
 /// The document's `<style>` rules: a small cascade engine over compounds of type,
@@ -167,22 +194,27 @@ fn match_chain(chain: &[(Combinator, Compound<'_>)], el: roxmltree::Node<'_, '_>
 }
 
 impl<'a> Css<'a> {
-    /// The winning declaration for `name` on `el`, or `None` if no rule matches.
+    /// The winning declaration for `name` on `el`, and whether it is
+    /// `!important`, which outranks any specificity; `None` if no rule matches.
     ///
     /// The ancestor walk in `Sel::matches` is deliberately last, so most rules fail
     /// the cheap tests first.
-    fn declaration(&self, el: roxmltree::Node<'_, '_>, name: &str) -> Option<&'a str> {
-        let mut best: Option<(u32, &'a str)> = None;
+    fn ranked_declaration(
+        &self,
+        el: roxmltree::Node<'_, '_>,
+        name: &str,
+    ) -> Option<(&'a str, bool)> {
+        let mut best: Option<((bool, u32), &'a str)> = None;
         for (sel, spec, block) in &self.rules {
-            // `>=`: a later rule of equal specificity wins.
-            if best.is_none_or(|(s, _)| *spec >= s)
-                && let Some(v) = declaration(block, name)
+            // `>=`: a later rule of equal rank wins.
+            if let Some((v, important)) = ranked_declaration(block, name)
+                && best.is_none_or(|(rank, _)| (important, *spec) >= rank)
                 && sel.matches(el)
             {
-                best = Some((*spec, v));
+                best = Some(((important, *spec), v));
             }
         }
-        best.map(|(_, v)| v)
+        best.map(|((important, _), v)| (v, important))
     }
 }
 
@@ -405,6 +437,19 @@ pub(super) fn style_sheets(
         .collect()
 }
 
+/// A `stroke-dasharray` list read with `len`. A value that does not read, a
+/// negative one or a zero total makes the whole list `none`, a solid stroke.
+fn dash_lengths(v: &str, len: impl Fn(&str) -> Option<f64>) -> Vec<f64> {
+    let dashes: Option<Vec<f64>> = v
+        .split(|c: char| c.is_whitespace() || c == ',')
+        .filter(|s| !s.is_empty())
+        .map(|s| len(s).filter(|n| *n >= 0.0))
+        .collect();
+    dashes
+        .filter(|d| d.iter().sum::<f64>() > 0.0)
+        .unwrap_or_default()
+}
+
 /// One element's resolved style: the inherited properties, overridden by whatever
 /// this element states.
 pub(super) fn resolve(
@@ -414,8 +459,28 @@ pub(super) fn resolve(
 ) -> Style {
     let prop = |name: &str| property(el, name, &gradients.css);
     let mut s = inherited.clone();
+    // First: the lengths below read `em` against it. Its own `em` and `%` are the
+    // parent's size.
+    let parent_em = inherited.font_size;
+    let font_size = |v: &str| match v.trim().strip_suffix('%') {
+        Some(p) => parse_len(p).map(|p| p / 100.0 * parent_em),
+        None => length(v, parent_em, None, Axis::Other),
+    };
+    if let Some(v) = prop("font-size").and_then(font_size)
+        && v > 0.0
+    {
+        s.font_size = v;
+    }
+    let (em, viewport) = (s.font_size, gradients.viewport.get());
+    let len = move |v: &str| length(v, em, viewport, Axis::Other);
     if let Some(v) = prop("color").and_then(parse_paint_color) {
         s.current = v;
+        if s.fill_current {
+            s.fill = Some(Paint::Solid(v));
+        }
+        if s.stroke_current {
+            s.stroke = Some(Paint::Solid(v));
+        }
     }
     // `None` means unpainted, so a value peniko refuses (`var(--brand)`) must leave the
     // inherited paint standing, as CSS drops an invalid declaration. A dead `url(#…)`
@@ -424,21 +489,22 @@ pub(super) fn resolve(
         let v = v.trim();
         matches!(v, "none" | "transparent") || v.starts_with("url(")
     };
+    let current = |v: &str| v.trim() == "currentColor";
     if let Some(v) = prop("fill") {
         match parse_paint(v, s.current, gradients) {
-            Some(p) => s.fill = Some(p),
-            None if unpainted(v) => s.fill = None,
+            Some(p) => (s.fill, s.fill_current) = (Some(p), current(v)),
+            None if unpainted(v) => (s.fill, s.fill_current) = (None, false),
             None => gradients.unreadable_paint.set(true),
         }
     }
     if let Some(v) = prop("stroke") {
         match parse_paint(v, s.current, gradients) {
-            Some(p) => s.stroke = Some(p),
-            None if unpainted(v) => s.stroke = None,
+            Some(p) => (s.stroke, s.stroke_current) = (Some(p), current(v)),
+            None if unpainted(v) => (s.stroke, s.stroke_current) = (None, false),
             None => gradients.unreadable_paint.set(true),
         }
     }
-    if let Some(v) = prop("stroke-width").and_then(parse_len) {
+    if let Some(v) = prop("stroke-width").and_then(len) {
         s.stroke_width = v.max(0.0);
     }
     // `inherit` keeps what the parent gave `s`; any other unknown word is the
@@ -461,10 +527,10 @@ pub(super) fn resolve(
         s.dashes = if v.trim() == "none" {
             Vec::new()
         } else {
-            numbers(v).into_iter().filter(|n| *n >= 0.0).collect()
+            dash_lengths(v, len)
         };
     }
-    if let Some(v) = prop("stroke-dashoffset").and_then(parse_len) {
+    if let Some(v) = prop("stroke-dashoffset").and_then(len) {
         s.dash_offset = v;
     }
     if let Some(v) = prop("stroke-miterlimit").and_then(parse_len) {
@@ -477,19 +543,14 @@ pub(super) fn resolve(
             FillRule::NonZero
         };
     }
-    if let Some(v) = prop("fill-opacity").and_then(parse_len) {
+    if let Some(v) = prop("fill-opacity").and_then(parse_opacity) {
         s.fill_opacity = v.clamp(0.0, 1.0) as f32;
     }
-    if let Some(v) = prop("stroke-opacity").and_then(parse_len) {
+    if let Some(v) = prop("stroke-opacity").and_then(parse_opacity) {
         s.stroke_opacity = v.clamp(0.0, 1.0) as f32;
     }
     if let Some(v) = prop("font-family") {
         s.font_family = Some(v.to_string());
-    }
-    if let Some(v) = prop("font-size").and_then(parse_len)
-        && v > 0.0
-    {
-        s.font_size = v;
     }
     if let Some(w) = prop("font-weight").and_then(|v| match v.trim() {
         "normal" => Some(400),

@@ -92,7 +92,33 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             });
             wrapper
         };
+        let transform = (!hoist).then(|| self.transform_of(el));
+        let empty = self.mask_under(def, mode, attr, wrapper, transform);
 
+        if !hoist {
+            self.node_ignoring(el, wrapper, inherited, &ig);
+        }
+        if empty {
+            self.push(Operation::SetVisible {
+                id: wrapper,
+                visible: false,
+            });
+        }
+        Some(wrapper)
+    }
+
+    /// `def`'s contents built as the mask node at the bottom of `wrapper`, under
+    /// `transform`; `attr` is the attribute that named it. True when the def is
+    /// a clip enclosing nothing, which clips its element away: a shape mask with
+    /// no outline masks nothing, so the caller hides the element instead.
+    pub(super) fn mask_under(
+        &mut self,
+        def: roxmltree::Node<'d, 'input>,
+        mode: MaskMode,
+        attr: &str,
+        wrapper: NodeId,
+        transform: Option<Affine>,
+    ) -> bool {
         // `objectBoundingBox` units are read as user space and reported: resolving
         // them needs the referencing element's bounds, which do not exist yet.
         let units = if attr == "clip-path" {
@@ -104,13 +130,21 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             self.approximate(attr);
         }
 
+        // A `<clipPath>`'s own transform maps its contents into the element's space.
+        let own = (def.tag_name().name() == "clipPath"
+            && property(def, "transform", &self.gradients.css).is_some())
+        .then(|| self.transform_of(def));
+        let transform = match (transform, own) {
+            (Some(t), Some(o)) => Some(t * o),
+            (t, o) => t.or(o),
+        };
         let clip = self.ids.mint();
         self.push(Operation::CreateNode {
             id: clip,
             parent: wrapper,
             index: 0,
             kind: NodeKind::Group,
-            transform: (!hoist).then(|| element_transform(el)),
+            transform,
             name: Some(if attr == "clip-path" { "Clip" } else { "Mask" }.to_string()),
         });
         self.push(Operation::SetMask {
@@ -135,14 +169,18 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         // `<mask>` conventionally carries `fill="white"` itself).
         let seed = resolve(def, &Style::initial(), &self.gradients);
         let was = self.in_clip;
+        let ink = self.clip_ink;
         self.in_clip = mode == MaskMode::Shape;
+        // A clip on a `<clipPath>` itself would intersect it; the model's shape mask
+        // holds one outline, so it is dropped and reported.
+        if self.in_clip
+            && property(def, "clip-path", &self.gradients.css).is_some_and(|v| v.trim() != "none")
+        {
+            self.skip("clip-path on a clipPath");
+        }
         self.children(def, clip, &seed);
         self.in_clip = was;
-
-        if !hoist {
-            self.node_ignoring(el, wrapper, inherited, &ig);
-        }
-        Some(wrapper)
+        mode == MaskMode::Shape && self.clip_ink == ink
     }
 
     /// The one way an operation joins the transaction, so [`Self::child_counts`]
@@ -198,20 +236,14 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         inherited: &Style,
         ignore: &[&str],
     ) -> Option<NodeId> {
-        if self.out_of_budget() {
+        // An element of another namespace is not SVG's, and SVG renders none of it.
+        let foreign = el.tag_name().namespace().is_some_and(|ns| ns != SVG_NS);
+        if foreign || self.out_of_budget() || self.collapsed(el) {
             return None;
         }
         let mut style = resolve(el, inherited, &self.gradients);
-        // Inside a `<clipPath>` the rule is `clip-rule`; applied here, not in `resolve`,
-        // because it depends on where the walk is.
-        if self.in_clip
-            && let Some(v) = property(el, "clip-rule", &self.gradients.css)
-        {
-            style.fill_rule = if v.trim() == "evenodd" {
-                FillRule::EvenOdd
-            } else {
-                FillRule::NonZero
-            };
+        if self.in_clip && !self.clip_member(el, &mut style) {
+            return None;
         }
         // `clip-path` goes first: an element with both is clipped, then masked, one
         // wrapper each. Read as properties, since `style="clip-path:url(#c)"` is legal.
@@ -220,6 +252,14 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             ("mask", MaskMode::Luminance),
         ] {
             if ignore.contains(&attr) {
+                continue;
+            }
+            // A clip member's own clip would intersect its outline alone; the
+            // model's shape mask unions its members' outlines and holds no more.
+            if self.in_clip && attr == "clip-path" {
+                if property(el, attr, &self.gradients.css).is_some_and(|v| v.trim() != "none") {
+                    self.skip("clip-path inside a clipPath");
+                }
                 continue;
             }
             // `none` is the initial value; reporting it as a dropped clip would be noise.
@@ -240,10 +280,10 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         match el.tag_name().name() {
             // Containers. `<a>` is a group; its href is not held.
             "g" | "a" | "svg" => {
-                let outer_viewport = self.viewport;
+                let outer_viewport = self.gradients.viewport.get();
                 let transform = match el.tag_name().name() {
-                    "svg" => self.nested_viewport(el),
-                    _ => element_transform(el),
+                    "svg" => self.nested_viewport(el, style.font_size),
+                    _ => self.transform_of(el),
                 };
                 let id = self.ids.mint();
                 self.push(Operation::CreateNode {
@@ -256,7 +296,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 });
                 self.chrome(el, id, style.current, false, None);
                 self.children(el, id, &style);
-                self.viewport = outer_viewport;
+                self.gradients.viewport.set(outer_viewport);
                 Some(id)
             }
             // A group drawing its first child whose conditions pass, as a
@@ -265,12 +305,13 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             // `systemLanguage` passes, so the first language listed is drawn.
             "switch" => {
                 let id = self.ids.mint();
+                let transform = self.transform_of(el);
                 self.push(Operation::CreateNode {
                     id,
                     parent,
                     index,
                     kind: NodeKind::Group,
-                    transform: Some(element_transform(el)),
+                    transform: Some(transform),
                     name: element_name(el),
                 });
                 self.chrome(el, id, style.current, false, None);
@@ -293,66 +334,23 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             "defs" | "title" | "desc" | "metadata" | "symbol" | "style" | "clipPath" | "mask" => {
                 None
             }
-            // `<use>` is a deep copy: a group with the use's transform and `x`/`y`. A
-            // `width`/`height` on a `<symbol>` or `<svg>` target would set a viewport;
-            // it is ignored and reported.
-            "use" => {
-                let href = el
-                    .attribute("href")
-                    .or_else(|| el.attribute(("http://www.w3.org/1999/xlink", "href")));
-                let Some(target) = href.and_then(|h| self.gradients.element(h)) else {
-                    self.skip("use (unresolved)");
-                    return None;
-                };
-                // A depth cap is the cheap cycle check; nothing real nests 16 deep.
-                if self.use_depth >= 16 {
-                    self.skip("use (recursive)");
-                    return None;
-                }
-                if (el.has_attribute("width") || el.has_attribute("height"))
-                    && matches!(target.tag_name().name(), "symbol" | "svg")
-                {
-                    self.approximate("use (sized)");
-                }
-                let x = el.attribute("x").and_then(parse_len).unwrap_or(0.0);
-                let y = el.attribute("y").and_then(parse_len).unwrap_or(0.0);
-                let transform = self.compose(element_transform(el), Affine::translate((x, y)));
-                let id = self.ids.mint();
-                self.push(Operation::CreateNode {
-                    id,
-                    parent,
-                    index,
-                    kind: NodeKind::Group,
-                    transform: Some(transform),
-                    name: element_name(el),
-                });
-                self.chrome(el, id, style.current, false, None);
-                self.use_depth += 1;
-                // A `<symbol>` contributes its contents; anything else, itself.
-                if matches!(target.tag_name().name(), "symbol" | "svg") {
-                    let inner = resolve(target, &style, &self.gradients);
-                    self.children(target, id, &inner);
-                } else {
-                    self.node(target, id, &style);
-                }
-                self.use_depth -= 1;
-                Some(id)
-            }
+            "use" => self.use_element(el, parent, index, &style),
             "rect" => {
+                let em = style.font_size;
                 let (Some(w), Some(h)) = (
-                    el.attribute("width").and_then(parse_len),
-                    el.attribute("height").and_then(parse_len),
+                    self.len(el, "width", em, Axis::X),
+                    self.len(el, "height", em, Axis::Y),
                 ) else {
                     return None;
                 };
                 if w <= 0.0 || h <= 0.0 {
                     return None;
                 }
-                let x = el.attribute("x").and_then(parse_len).unwrap_or(0.0);
-                let y = el.attribute("y").and_then(parse_len).unwrap_or(0.0);
+                let x = self.len(el, "x", em, Axis::X).unwrap_or(0.0);
+                let y = self.len(el, "y", em, Axis::Y).unwrap_or(0.0);
                 // `rx`/`ry` default to each other, and each clamps to half its own side.
-                let rx = el.attribute("rx").and_then(parse_len);
-                let ry = el.attribute("ry").and_then(parse_len);
+                let rx = self.len(el, "rx", em, Axis::X);
+                let ry = self.len(el, "ry", em, Axis::Y);
                 let (rx, ry) = match (rx, ry) {
                     (Some(a), Some(b)) => (a, b),
                     (Some(a), None) | (None, Some(a)) => (a, a),
@@ -364,20 +362,25 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 Some(self.rounded_rect(el, parent, index, rect, (rx, ry), &style))
             }
             "circle" | "ellipse" => {
+                let em = style.font_size;
                 let (rx, ry) = if el.tag_name().name() == "circle" {
-                    let r = el.attribute("r").and_then(parse_len).unwrap_or(0.0);
+                    let r = self.len(el, "r", em, Axis::Other).unwrap_or(0.0);
                     (r, r)
                 } else {
-                    (
-                        el.attribute("rx").and_then(parse_len).unwrap_or(0.0),
-                        el.attribute("ry").and_then(parse_len).unwrap_or(0.0),
-                    )
+                    // SVG 2: a missing or negative radius is `auto`, the other one.
+                    let rx = self.len(el, "rx", em, Axis::X).filter(|r| *r >= 0.0);
+                    let ry = self.len(el, "ry", em, Axis::Y).filter(|r| *r >= 0.0);
+                    match (rx, ry) {
+                        (Some(a), Some(b)) => (a, b),
+                        (Some(a), None) | (None, Some(a)) => (a, a),
+                        (None, None) => (0.0, 0.0),
+                    }
                 };
                 if rx <= 0.0 || ry <= 0.0 {
                     return None;
                 }
-                let cx = el.attribute("cx").and_then(parse_len).unwrap_or(0.0);
-                let cy = el.attribute("cy").and_then(parse_len).unwrap_or(0.0);
+                let cx = self.len(el, "cx", em, Axis::X).unwrap_or(0.0);
+                let cy = self.len(el, "cy", em, Axis::Y).unwrap_or(0.0);
                 Some(self.shape(
                     el,
                     parent,
@@ -392,10 +395,11 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 ))
             }
             "line" => {
-                let x1 = el.attribute("x1").and_then(parse_len).unwrap_or(0.0);
-                let y1 = el.attribute("y1").and_then(parse_len).unwrap_or(0.0);
-                let x2 = el.attribute("x2").and_then(parse_len).unwrap_or(0.0);
-                let y2 = el.attribute("y2").and_then(parse_len).unwrap_or(0.0);
+                let em = style.font_size;
+                let x1 = self.len(el, "x1", em, Axis::X).unwrap_or(0.0);
+                let y1 = self.len(el, "y1", em, Axis::Y).unwrap_or(0.0);
+                let x2 = self.len(el, "x2", em, Axis::X).unwrap_or(0.0);
+                let y2 = self.len(el, "y2", em, Axis::Y).unwrap_or(0.0);
                 Some(self.shape(
                     el,
                     parent,
@@ -448,93 +452,12 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                     return None;
                 }
                 let made = self.text(el, parent, &style);
+                if self.in_clip && !made.is_empty() {
+                    self.clip_ink += 1;
+                }
                 made.last().copied()
             }
-            // A picture is a `Rect` with an image fill; there is no `NodeKind::Image`.
-            "image" => {
-                let (Some(w), Some(h)) = (
-                    el.attribute("width").and_then(parse_len),
-                    el.attribute("height").and_then(parse_len),
-                ) else {
-                    self.skip("image (no size)");
-                    return None;
-                };
-                let href = el
-                    .attribute("href")
-                    .or_else(|| el.attribute(("http://www.w3.org/1999/xlink", "href")))
-                    .unwrap_or_default();
-                // Charged at the payload's length before it is decoded: every
-                // copy a `<use>` makes decodes it again.
-                if !self.carry(href.len()) {
-                    return None;
-                }
-                let Some((bytes, format)) = data_uri(href) else {
-                    // An external reference is a skip, not a fetch: core does no I/O.
-                    self.skip("image (external)");
-                    return None;
-                };
-                let Some(sink) = self.images.as_deref_mut() else {
-                    self.skip("image");
-                    return None;
-                };
-                let Some((image, entry)) = sink.place(bytes, format) else {
-                    self.skip("image (undecodable)");
-                    return None;
-                };
-                // Once per picture: a second `AddImage` would invert into removing an
-                // entry still in use.
-                if !self.added.contains(&image) {
-                    self.added.push(image.clone());
-                    self.push(Operation::AddImage {
-                        id: image.clone(),
-                        entry,
-                    });
-                }
-                // `meet` is contain, `slice` cover; `none` is a stretch the model lacks.
-                let par = el
-                    .attribute("preserveAspectRatio")
-                    .unwrap_or("xMidYMid meet");
-                let fit = if par.contains("slice") {
-                    crate::image::ImageFit::Fill
-                } else {
-                    if par.trim().starts_with("none") {
-                        self.approximate("image (stretched)");
-                    }
-                    crate::image::ImageFit::Fit
-                };
-                let x = el.attribute("x").and_then(parse_len).unwrap_or(0.0);
-                let y = el.attribute("y").and_then(parse_len).unwrap_or(0.0);
-                let mut brush = crate::image::image_brush(image.clone());
-                if let crate::image::Brush::Image(b) = &mut brush {
-                    b.image.fit = fit;
-                }
-                let id = self.shape(
-                    el,
-                    parent,
-                    index,
-                    NodeKind::Rect {
-                        size: Size::new(w, h),
-                        corner_radii: kurbo::RoundedRectRadii::default(),
-                        corner_smoothing: 0.0,
-                    },
-                    Affine::translate((x, y)),
-                    // Painted below; `shape` takes fills from the style.
-                    &Style {
-                        fill: None,
-                        stroke: None,
-                        ..style.clone()
-                    },
-                );
-                self.push(Operation::SetFills {
-                    id,
-                    // A node just made, so the list is built whole.
-                    fills: crate::item::keyed_by_position([Fill {
-                        brush: brush.into(),
-                        visible: true,
-                    }]),
-                });
-                Some(id)
-            }
+            "image" => self.image(el, parent, index, &style),
             "path" => {
                 let d = el.attribute("d")?;
                 if !self.carry(0) {
@@ -577,17 +500,283 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         }
     }
 
-    /// A nested `<svg>`'s transform, which makes its viewport [`Self::viewport`] for
+    /// An `<image>`: a `Rect` with an image fill, since there is no `NodeKind::Image`.
+    /// Kept out of [`Self::node_ignoring`], whose frame each nesting level stacks.
+    #[inline(never)]
+    fn image(
+        &mut self,
+        el: roxmltree::Node<'d, 'input>,
+        parent: NodeId,
+        index: usize,
+        style: &Style,
+    ) -> Option<NodeId> {
+        let em = style.font_size;
+        let (Some(w), Some(h)) = (
+            self.len(el, "width", em, Axis::X),
+            self.len(el, "height", em, Axis::Y),
+        ) else {
+            self.skip("image (no size)");
+            return None;
+        };
+        let href = el
+            .attribute("href")
+            .or_else(|| el.attribute(("http://www.w3.org/1999/xlink", "href")))
+            .unwrap_or_default();
+        // Charged at the payload's length before it is decoded: every
+        // copy a `<use>` makes decodes it again.
+        if !self.carry(href.len()) {
+            return None;
+        }
+        let Some((bytes, format)) = data_uri(href) else {
+            // An external reference is a skip, not a fetch: core does no I/O.
+            self.skip("image (external)");
+            return None;
+        };
+        let Some(sink) = self.images.as_deref_mut() else {
+            self.skip("image");
+            return None;
+        };
+        let Some((image, entry)) = sink.place(bytes, format) else {
+            self.skip("image (undecodable)");
+            return None;
+        };
+        // Once per picture: a second `AddImage` would invert into removing an
+        // entry still in use.
+        if !self.added.contains(&image) {
+            self.added.push(image.clone());
+            self.push(Operation::AddImage {
+                id: image.clone(),
+                entry,
+            });
+        }
+        // `meet` is contain, `slice` cover, both centred; `none` is a stretch the
+        // model lacks, and an alignment other than the centre one it does not hold.
+        let par = el
+            .attribute("preserveAspectRatio")
+            .unwrap_or("xMidYMid meet")
+            .trim();
+        let fit = if par.contains("slice") {
+            crate::image::ImageFit::Fill
+        } else {
+            if par.starts_with("none") {
+                self.approximate("image (stretched)");
+            }
+            crate::image::ImageFit::Fit
+        };
+        if !par.starts_with("none") && !par.starts_with("xMidYMid") {
+            self.approximate("image (aligned off centre)");
+        }
+        // Pixelated scaling is not held: the canvas smooths every picture.
+        if property(el, "image-rendering", &self.gradients.css)
+            .is_some_and(|v| matches!(v.trim(), "optimizeSpeed" | "pixelated" | "crisp-edges"))
+        {
+            self.approximate("image-rendering (drawn smooth)");
+        }
+        let x = self.len(el, "x", em, Axis::X).unwrap_or(0.0);
+        let y = self.len(el, "y", em, Axis::Y).unwrap_or(0.0);
+        let mut brush = crate::image::image_brush(image.clone());
+        if let crate::image::Brush::Image(b) = &mut brush {
+            b.image.fit = fit;
+        }
+        let id = self.shape(
+            el,
+            parent,
+            index,
+            NodeKind::Rect {
+                size: Size::new(w, h),
+                corner_radii: kurbo::RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            Affine::translate((x, y)),
+            // Painted below; `shape` takes fills from the style.
+            &Style {
+                fill: None,
+                stroke: None,
+                ..style.clone()
+            },
+        );
+        self.push(Operation::SetFills {
+            id,
+            // A node just made, so the list is built whole.
+            fills: crate::item::keyed_by_position([Fill {
+                brush: brush.into(),
+                visible: true,
+            }]),
+        });
+        Some(id)
+    }
+
+    /// Whether `el`, inside a `<clipPath>`, is a member SVG allows: shapes, text and
+    /// `<use>`s of them; anything else, a `<g>` included, SVG ignores. Sets
+    /// `style`'s rule to `clip-rule`, never `fill-rule`, here and not in `resolve`
+    /// because it depends on where the walk is; it inherits through the document
+    /// tree, so a `<clipPath>` or a `<g>` round it may carry it.
+    #[inline(never)]
+    fn clip_member(&self, el: roxmltree::Node<'_, '_>, style: &mut Style) -> bool {
+        let css = &self.gradients.css;
+        let rule = std::iter::successors(Some(el), |n| n.parent_element())
+            .find_map(|n| property(n, "clip-rule", css).filter(|v| v.trim() != "inherit"))
+            .map(str::trim);
+        style.fill_rule = match rule {
+            Some("evenodd") => FillRule::EvenOdd,
+            _ => FillRule::NonZero,
+        };
+        matches!(el.tag_name().name(), "text" | "use") || is_shape(el)
+    }
+
+    /// A `<use>`, a deep copy: a group with the use's transform and `x`/`y`. A
+    /// `<symbol>` target takes its viewport from the use ([`Self::symbol`]); a
+    /// `width`/`height` on an `<svg>` target would set one, which is ignored and
+    /// reported. Kept out of [`Self::node_ignoring`], whose frame each nesting
+    /// level stacks.
+    #[inline(never)]
+    fn use_element(
+        &mut self,
+        el: roxmltree::Node<'d, 'input>,
+        parent: NodeId,
+        index: usize,
+        style: &Style,
+    ) -> Option<NodeId> {
+        let href = el
+            .attribute("href")
+            .or_else(|| el.attribute(("http://www.w3.org/1999/xlink", "href")));
+        let Some(target) = href.and_then(|h| self.gradients.element(h)) else {
+            self.skip("use (unresolved)");
+            return None;
+        };
+        // In a clip, a `<use>` counts only as the shape or text it copies.
+        if self.in_clip && target.tag_name().name() != "text" && !is_shape(target) {
+            return None;
+        }
+        // A depth cap is the cheap cycle check; nothing real nests 16 deep.
+        if self.use_depth >= 16 {
+            self.skip("use (recursive)");
+            return None;
+        }
+        if (el.has_attribute("width") || el.has_attribute("height"))
+            && target.tag_name().name() == "svg"
+        {
+            self.approximate("use (sized)");
+        }
+        let em = style.font_size;
+        let x = self.len(el, "x", em, Axis::X).unwrap_or(0.0);
+        let y = self.len(el, "y", em, Axis::Y).unwrap_or(0.0);
+        let transform = self.compose(self.transform_of(el), Affine::translate((x, y)));
+        let id = self.ids.mint();
+        self.push(Operation::CreateNode {
+            id,
+            parent,
+            index,
+            kind: NodeKind::Group,
+            transform: Some(transform),
+            name: element_name(el),
+        });
+        self.chrome(el, id, style.current, false, None);
+        self.use_depth += 1;
+        if target.tag_name().name() == "symbol" {
+            self.symbol(el, target, id, style);
+        } else if target.tag_name().name() == "svg" {
+            let inner = resolve(target, style, &self.gradients);
+            self.children(target, id, &inner);
+        } else {
+            self.node(target, id, style);
+        }
+        self.use_depth -= 1;
+        Some(id)
+    }
+
+    /// A `<symbol>`'s contents under `group`, the group a `<use>` of it made.
+    ///
+    /// The use's `width` × `height` (the viewport's by default) is the symbol's
+    /// viewport. When either sets one apart from the enclosing viewport — a size
+    /// on the use, or a `viewBox` on the symbol — the viewport clips, as a shape
+    /// mask at the bottom of `group`. The contents come flat into `group` unless
+    /// the symbol has a `viewBox` to fit or chrome of its own, which take a group.
+    /// Kept out of [`Self::node_ignoring`], whose frame each nesting level stacks.
+    #[inline(never)]
+    fn symbol(
+        &mut self,
+        use_el: roxmltree::Node<'d, 'input>,
+        target: roxmltree::Node<'d, 'input>,
+        group: NodeId,
+        style: &Style,
+    ) {
+        let outer = self.gradients.viewport.get();
+        let em = style.font_size;
+        let side = |name: &str, axis: Axis, of: Option<f64>| {
+            self.len(use_el, name, em, axis).filter(|v| *v > 0.0).or(of)
+        };
+        let size = side("width", Axis::X, outer.map(|s| s.width))
+            .zip(side("height", Axis::Y, outer.map(|s| s.height)))
+            .map(|(w, h)| Size::new(w, h));
+        let view_box = super::view_box(target);
+        let sized = use_el.has_attribute("width") || use_el.has_attribute("height");
+        let overflows = property(target, "overflow", &self.gradients.css)
+            .is_some_and(|v| matches!(v.trim(), "visible" | "auto"));
+        if let Some(size) = size.filter(|_| (sized || view_box.is_some()) && !overflows) {
+            let clip = self.ids.mint();
+            self.push(Operation::CreateNode {
+                id: clip,
+                parent: group,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size,
+                    corner_radii: kurbo::RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: Some("Clip".to_string()),
+            });
+            self.push(Operation::SetMask {
+                id: clip,
+                mask: true,
+            });
+        }
+        let inner = resolve(target, style, &self.gradients);
+        let css = &self.gradients.css;
+        let own_chrome = [
+            "opacity",
+            "filter",
+            "mix-blend-mode",
+            "isolation",
+            "display",
+        ]
+        .iter()
+        .any(|p| property(target, p, css).is_some());
+        let parent = if view_box.is_some() || own_chrome {
+            let id = self.ids.mint();
+            let index = self.index_in(group);
+            self.push(Operation::CreateNode {
+                id,
+                parent: group,
+                index,
+                kind: NodeKind::Group,
+                transform: Some(super::fit_view(target, size)),
+                name: element_name(target),
+            });
+            self.chrome(target, id, inner.current, false, None);
+            id
+        } else {
+            group
+        };
+        self.gradients
+            .viewport
+            .set(view_box.map(|r| r.size()).or(size));
+        self.children(target, parent, &inner);
+        self.gradients.viewport.set(outer);
+    }
+
+    /// A nested `<svg>`'s transform, which makes its viewport [`Gradients::viewport`] for
     /// its children (the caller restores the enclosing one).
     ///
     /// The viewport sits at `x`/`y`, 100% of the enclosing one unless sized, and its
     /// `viewBox` is fitted into it as the root's is; its clip is not held. Kept out
     /// of [`Self::node_ignoring`], whose frame each nesting level stacks.
     #[inline(never)]
-    fn nested_viewport(&mut self, el: roxmltree::Node<'_, '_>) -> Affine {
-        let x = el.attribute("x").and_then(parse_len).unwrap_or(0.0);
-        let y = el.attribute("y").and_then(parse_len).unwrap_or(0.0);
-        let outer = self.viewport;
+    fn nested_viewport(&mut self, el: roxmltree::Node<'_, '_>, font_size: f64) -> Affine {
+        let outer = self.gradients.viewport.get();
+        let x = self.len(el, "x", font_size, Axis::X).unwrap_or(0.0);
+        let y = self.len(el, "y", font_size, Axis::Y).unwrap_or(0.0);
         let side = |name: &str, of: Option<f64>| match el.attribute(name).map(str::trim) {
             Some(v) => match v.strip_suffix('%') {
                 Some(p) => Some(parse_len(p)? / 100.0 * of?),
@@ -606,9 +795,11 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         if el.has_attribute("width") || el.has_attribute("height") {
             self.approximate("nested svg (not clipped)");
         }
-        self.viewport = view_box.map(|r| r.size()).or(size);
+        self.gradients
+            .viewport
+            .set(view_box.map(|r| r.size()).or(size));
         let local = Affine::translate((x, y)) * super::fit_view(el, size);
-        self.compose(element_transform(el), local)
+        self.compose(self.transform_of(el), local)
     }
 
     /// A `<rect>` with its two corner radii already clamped, as whichever of the
@@ -698,8 +889,23 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         style: &Style,
     ) -> NodeId {
         let id = self.ids.mint();
+        // A shape mask clips with its members' outlines read non-zero, whatever
+        // their fill rule, so an even-odd clip child becomes the outline of the
+        // faces even-odd fills.
+        let kind = match self.in_clip && style.fill_rule == FillRule::EvenOdd {
+            true => even_odd_outline(&kind).unwrap_or(kind),
+            false => kind,
+        };
+        if self.in_clip
+            && !style.hidden
+            && property(el, "display", &self.gradients.css).map(str::trim) != Some("none")
+            && crate::geometry::local_path(&kind)
+                .is_some_and(|p| kurbo::Shape::area(&p).abs() > 1e-9)
+        {
+            self.clip_ink += 1;
+        }
         // `rotate(45)` on a `<rect x="10">` turns about the user origin, not the corner.
-        let transform = self.compose(element_transform(el), local);
+        let transform = self.compose(self.transform_of(el), local);
         let bounds = crate::geometry::local_path(&kind)
             .map(|p| kurbo::Shape::bounding_box(&p))
             .unwrap_or_default();
@@ -882,10 +1088,12 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 .and_then(|o| property(o, name, css))
         };
         let hides = |v: Option<&str>| v.map(str::trim) == Some("none");
+        // CSS 2's `clip: rect(…)` on a viewport is not read.
+        let clip_rect = prop("clip").is_some_and(|v| !matches!(v.trim(), "auto" | "inherit"));
         // A product (50% inside 50% is 25%), with `None` when stated on neither.
         let opacity = match (
-            prop("opacity").and_then(parse_len),
-            outer("opacity").and_then(parse_len),
+            prop("opacity").and_then(parse_opacity),
+            outer("opacity").and_then(parse_opacity),
         ) {
             (None, None) => None,
             (a, b) => Some(a.unwrap_or(1.0) * b.unwrap_or(1.0)),
@@ -907,6 +1115,18 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         let isolate = [prop("isolation"), outer("isolation")]
             .iter()
             .any(|v| v.is_some_and(|v| v.trim() == "isolate"));
+        if clip_rect {
+            self.skip("clip");
+        }
+        // Drawn whatever language it names, as a `<switch>` draws its first branch
+        // (reported there); outside one, it is reported here.
+        if el.has_attribute("systemLanguage")
+            && !el
+                .parent_element()
+                .is_some_and(|p| p.has_tag_name("switch"))
+        {
+            self.approximate("systemLanguage (drawn for every language)");
+        }
         if let Some(o) = opacity
             && o < 1.0
         {
@@ -953,14 +1173,112 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
     }
 }
 
-/// A length, in the one unit the model has.
-///
-/// Only `px` (or none) is read; reading `10mm` as `10` would be wrong by nearly 4x,
-/// so any other unit is refused and the attribute falls back to its default.
+/// A bare number or `px`, the model's one unit; any other unit is refused, since
+/// reading `10mm` as `10` would be wrong by nearly 4x. A length that may carry a
+/// unit goes through [`length`].
 pub(super) fn parse_len(v: &str) -> Option<f64> {
     let v = v.trim();
     let n = v.strip_suffix("px").unwrap_or(v);
     n.trim().parse::<f64>().ok().filter(|f| f.is_finite())
+}
+
+/// Whether `el` is one of SVG's basic shapes or a `<path>`.
+fn is_shape(el: roxmltree::Node<'_, '_>) -> bool {
+    matches!(
+        el.tag_name().name(),
+        "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon"
+    )
+}
+
+/// `kind`'s outline as a path that fills under non-zero what the outline fills
+/// under even-odd, or `None` when the two rules already agree on it.
+fn even_odd_outline(kind: &NodeKind) -> Option<NodeKind> {
+    use crate::boolean;
+    let outline = crate::geometry::local_path(kind)?;
+    // A subpath crossing itself (a star) is split at its crossings first: the
+    // faces between subpaths are all `regions` can tell apart.
+    let subs = crate::geometry::subpaths(&boolean::untangled(&outline));
+    let (mut kept, mut dropped) = (Vec::new(), false);
+    for face in boolean::regions(&subs)? {
+        let Some(p) = boolean::point_inside(&face.path) else {
+            continue;
+        };
+        match FillRule::EvenOdd.contains(&outline, p) {
+            true => kept.push(face.path),
+            false => dropped |= FillRule::NonZero.contains(&outline, p),
+        }
+    }
+    if !dropped {
+        return None;
+    }
+    let path = boolean::evaluate(crate::node::BoolOp::Union, &kept)?;
+    Some(NodeKind::Path {
+        path,
+        corner_radii: Vec::new(),
+        corner_smoothing: 0.0,
+        mirror: crate::symmetry::PathMirror::NONE,
+    })
+}
+
+/// An opacity: a number, or a percentage (CSS Color 4).
+pub(super) fn parse_opacity(v: &str) -> Option<f64> {
+    match v.trim().strip_suffix('%') {
+        Some(p) => parse_len(p).map(|p| p / 100.0),
+        None => parse_len(v),
+    }
+}
+
+/// Which side of the viewport a percentage length is a share of.
+#[derive(Clone, Copy)]
+pub(super) enum Axis {
+    X,
+    Y,
+    /// Neither, as a radius or a stroke width: the viewport's diagonal over √2.
+    Other,
+}
+
+/// A length in user units: a number, `px`, CSS's absolute units at 96 px to the
+/// inch, `em` and `ex` of `font_size` (an `ex` taken as half an `em`, as resvg
+/// and Chrome without the font's x-height do), or a percentage of `viewport` along
+/// `axis`. Any other unit is refused, so the attribute falls back to its default;
+/// that includes `Q`, which resvg does not read either.
+pub(super) fn length(v: &str, font_size: f64, viewport: Option<Size>, axis: Axis) -> Option<f64> {
+    let v = v.trim();
+    if let Some(p) = v.strip_suffix('%') {
+        let vp = viewport?;
+        let of = match axis {
+            Axis::X => vp.width,
+            Axis::Y => vp.height,
+            Axis::Other => (vp.width.hypot(vp.height)) / std::f64::consts::SQRT_2,
+        };
+        return parse_len(p).map(|p| p / 100.0 * of);
+    }
+    let relative = [("em", font_size), ("ex", font_size / 2.0)];
+    for (unit, px) in relative.into_iter().chain(super::ABSOLUTE_UNITS) {
+        if let Some(n) = v.strip_suffix(unit) {
+            // `1rem` ends in `em`; its number part does not parse.
+            return parse_len(n).map(|n| n * px);
+        }
+    }
+    parse_len(v)
+}
+
+impl Builder<'_, '_, '_> {
+    /// `el`'s `name` attribute as a [`length`], read against the nearest viewport.
+    pub(super) fn len(
+        &self,
+        el: roxmltree::Node<'_, '_>,
+        name: &str,
+        font_size: f64,
+        axis: Axis,
+    ) -> Option<f64> {
+        length(
+            el.attribute(name)?,
+            font_size,
+            self.gradients.viewport.get(),
+            axis,
+        )
+    }
 }
 
 /// The numbers in a whitespace- or comma-separated list.
@@ -1087,10 +1405,67 @@ fn head_of(def: roxmltree::Node<'_, '_>) -> Option<(crate::marker::Marker, f64)>
     Some((marker, bounds.width().max(bounds.height()) * scale))
 }
 
-pub(super) fn element_transform(el: roxmltree::Node<'_, '_>) -> Affine {
-    el.attribute("transform")
-        .map(parse_transform)
-        .unwrap_or(Affine::IDENTITY)
+impl Builder<'_, '_, '_> {
+    /// `el`'s `transform` (attribute, `style` or sheet, CSS's units allowed) about
+    /// its `transform-origin`, whose keywords and percentages are of the nearest
+    /// viewport (SVG 2's initial `transform-box: view-box`).
+    /// Kept out of [`Self::node_ignoring`]'s frame, which each nesting level stacks.
+    #[inline(never)]
+    pub(super) fn transform_of(&self, el: roxmltree::Node<'_, '_>) -> Affine {
+        let css = &self.gradients.css;
+        let Some(t) = property(el, "transform", css).map(parse_transform) else {
+            return Affine::IDENTITY;
+        };
+        let origin = property(el, "transform-origin", css)
+            .and_then(|v| origin(v, self.gradients.viewport.get()))
+            .unwrap_or_default();
+        let about = Affine::translate(origin) * t * Affine::translate(-origin);
+        match crate::limits::affine_is_invertible(about) {
+            true => about,
+            false => t,
+        }
+    }
+
+    /// Whether `el`'s `transform` collapses it to nothing (a factor scales by
+    /// zero), so SVG draws nothing of it.
+    #[inline(never)]
+    pub(super) fn collapsed(&self, el: roxmltree::Node<'_, '_>) -> bool {
+        property(el, "transform", &self.gradients.css).is_some_and(|v| transform_list(v).1)
+    }
+}
+
+/// A `transform-origin`: one or two of the keywords, lengths and percentages,
+/// `x` first unless the keywords say otherwise; `None` when it does not read.
+fn origin(v: &str, viewport: Option<Size>) -> Option<kurbo::Vec2> {
+    let (w, h) = viewport.map_or((0.0, 0.0), |s| (s.width, s.height));
+    let mut x = None;
+    let mut y = None;
+    let mut loose = Vec::new();
+    for word in v.split_whitespace().take(2) {
+        match word {
+            "left" => x = Some(0.0),
+            "right" => x = Some(w),
+            "top" => y = Some(0.0),
+            "bottom" => y = Some(h),
+            "center" => loose.push(None),
+            other => loose.push(Some(other)),
+        }
+    }
+    // The unclaimed words fill x, then y, in order; `center` is the middle.
+    for word in loose {
+        let (slot, axis, mid) = match x {
+            None => (&mut x, Axis::X, w / 2.0),
+            Some(_) => (&mut y, Axis::Y, h / 2.0),
+        };
+        if slot.is_some() {
+            return None;
+        }
+        *slot = Some(match word {
+            None => mid,
+            Some(len) => length(len, f64::NAN, viewport, axis).filter(|v| v.is_finite())?,
+        });
+    }
+    Some(kurbo::Vec2::new(x.unwrap_or(w / 2.0), y.unwrap_or(h / 2.0)))
 }
 
 /// An SVG `transform` list, as one affine.
@@ -1098,7 +1473,37 @@ pub(super) fn element_transform(el: roxmltree::Node<'_, '_>) -> Affine {
 /// Composes left to right on the right (`translate(10) rotate(45)` rotates first, in
 /// the translated space); angles are degrees, unlike kurbo's radians.
 pub(super) fn parse_transform(v: &str) -> Affine {
+    transform_list(v).0
+}
+
+/// The numbers of a transform function's arguments, CSS's units read: lengths in
+/// `px`, angles in degrees whatever unit they were given in.
+fn transform_args(v: &str) -> Vec<f64> {
+    v.split(|c: char| c.is_whitespace() || c == ',')
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| {
+            let units = [
+                ("px", 1.0),
+                ("deg", 1.0),
+                ("grad", 0.9),
+                ("rad", 180.0 / std::f64::consts::PI),
+                ("turn", 360.0),
+            ];
+            let (n, k) = units
+                .iter()
+                .find_map(|(u, k)| s.strip_suffix(u).map(|n| (n, *k)))
+                .unwrap_or((s, 1.0));
+            n.parse::<f64>().ok().map(|n| n * k)
+        })
+        .filter(|f| f.is_finite())
+        .collect()
+}
+
+/// [`parse_transform`], and whether a factor was singular: dropped from the
+/// product, but SVG draws nothing under it.
+fn transform_list(v: &str) -> (Affine, bool) {
     let mut out = Affine::IDENTITY;
+    let mut singular = false;
     let mut rest = v;
     while let Some(open) = rest.find('(') {
         let name = rest[..open]
@@ -1107,14 +1512,27 @@ pub(super) fn parse_transform(v: &str) -> Affine {
         let Some(close) = rest[open..].find(')') else {
             break;
         };
-        let args = numbers(&rest[open + 1..open + close]);
+        let args = transform_args(&rest[open + 1..open + close]);
         rest = &rest[open + close + 1..];
+        let skew = |x: f64, y: f64| {
+            Affine::new([
+                1.0,
+                y.to_radians().tan(),
+                x.to_radians().tan(),
+                1.0,
+                0.0,
+                0.0,
+            ])
+        };
         let t = match (name, args.as_slice()) {
             ("matrix", [a, b, c, d, e, f]) => Affine::new([*a, *b, *c, *d, *e, *f]),
-            ("translate", [x]) => Affine::translate((*x, 0.0)),
+            ("translate", [x]) | ("translateX", [x]) => Affine::translate((*x, 0.0)),
+            ("translateY", [y]) => Affine::translate((0.0, *y)),
             ("translate", [x, y]) => Affine::translate((*x, *y)),
             ("scale", [s]) => Affine::scale(*s),
             ("scale", [x, y]) => Affine::scale_non_uniform(*x, *y),
+            ("scaleX", [x]) => Affine::scale_non_uniform(*x, 1.0),
+            ("scaleY", [y]) => Affine::scale_non_uniform(1.0, *y),
             ("rotate", [a]) => Affine::rotate(a.to_radians()),
             // Rotation about a point.
             ("rotate", [a, cx, cy]) => {
@@ -1122,13 +1540,16 @@ pub(super) fn parse_transform(v: &str) -> Affine {
                     * Affine::rotate(a.to_radians())
                     * Affine::translate((-*cx, -*cy))
             }
-            ("skewX", [a]) => Affine::new([1.0, 0.0, a.to_radians().tan(), 1.0, 0.0, 0.0]),
-            ("skewY", [a]) => Affine::new([1.0, a.to_radians().tan(), 0.0, 1.0, 0.0, 0.0]),
+            ("skewX", [a]) => skew(*a, 0.0),
+            ("skewY", [a]) => skew(0.0, *a),
+            ("skew", [a]) => skew(*a, 0.0),
+            ("skew", [a, b]) => skew(*a, *b),
             _ => continue,
         };
         // A singular transform is dropped: `build::local_for_world` inverts the
         // parent's world, and the `NaN` it yields makes an unopenable file.
         if !crate::limits::affine_is_invertible(t) {
+            singular = true;
             continue;
         }
         // Each factor is finite, their product need not be (`scale(1e200)
@@ -1138,5 +1559,5 @@ pub(super) fn parse_transform(v: &str) -> Affine {
             out = next;
         }
     }
-    out
+    (out, singular)
 }

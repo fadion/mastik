@@ -310,7 +310,7 @@ fn flood_color<'a>(p: roxmltree::Node<'a, '_>, css: &Css<'a>, current: Color) ->
         None => Color::BLACK,
     };
     let alpha = property(p, "flood-opacity", css)
-        .and_then(parse_len)
+        .and_then(parse_opacity)
         .unwrap_or(1.0);
     Some(base.with_alpha(alpha.clamp(0.0, 1.0) as f32))
 }

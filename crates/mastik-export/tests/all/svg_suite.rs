@@ -10,13 +10,57 @@
 use crate::corpus::{Grade, Pictures, hold_to_list, visible_share};
 use mastik_core::kurbo::Rect;
 use mastik_core::{Document, IdSource, Resolved};
-use mastik_export::png::{RasterOpts, raster_region};
+use mastik_export::png::{Raster, viewport_at};
+use mastik_render::{RenderOverrides, VelloCpuRenderer};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// Every case's `viewBox` is 200 units square, drawn by resvg at 300 pixels.
+/// Most cases' `viewBox` is 200 units square; resvg draws every case at 300 pixels.
 const VIEW: f64 = 200.0;
 const PIXELS: u32 = 300;
+
+/// The world box a case's root viewport covers: its `width` × `height` from the
+/// origin when it states both (the import fits the `viewBox` into them), else its
+/// `viewBox`. Read off the root tag's text, since the import keeps neither. A
+/// viewport that is not square, which resvg letterboxes into the square
+/// picture, falls back to the usual 200 square.
+fn view_of(markup: &str) -> Rect {
+    let fallback = Rect::new(0.0, 0.0, VIEW, VIEW);
+    let Some(tag) = markup
+        .find("<svg")
+        .and_then(|i| markup[i..].find('>').map(|j| &markup[i..i + j]))
+    else {
+        return fallback;
+    };
+    let attr = |name: &str| {
+        let at = tag
+            .match_indices(&format!("{name}=\""))
+            .find(|(i, _)| tag[..*i].ends_with(char::is_whitespace))?
+            .0
+            + name.len()
+            + 2;
+        Some(&tag[at..at + tag[at..].find('"')?])
+    };
+    let number = |name: &str| attr(name)?.trim().parse::<f64>().ok().filter(|v| *v > 0.0);
+    let view = match (number("width"), number("height")) {
+        (Some(w), Some(h)) => Rect::new(0.0, 0.0, w, h),
+        _ => {
+            let vb: Vec<f64> = attr("viewBox")
+                .unwrap_or_default()
+                .split([' ', ','])
+                .filter_map(|s| s.parse().ok())
+                .collect();
+            match vb[..] {
+                [x, y, w, h] if w > 0.0 && h > 0.0 => Rect::new(x, y, x + w, y + h),
+                _ => fallback,
+            }
+        }
+    };
+    match (view.width() - view.height()).abs() < 1e-9 {
+        true => view,
+        false => fallback,
+    }
+}
 
 fn suite_dir() -> PathBuf {
     let dir = std::env::var_os("MASTIK_SVG_SUITE").map_or_else(
@@ -71,14 +115,30 @@ fn grade(dir: &Path, case: &str) -> Option<(Grade, f64)> {
         doc.apply(&out.tx).ok()?;
         let noted = !out.skipped.is_empty() || !out.approximated.is_empty();
         let res = Resolved::rebuild(&doc);
-        let opts = RasterOpts {
-            scale: f64::from(PIXELS) / VIEW,
-            background: None,
-            trim: false,
-            pad_square: false,
-        };
-        let view = Rect::new(0.0, 0.0, VIEW, VIEW);
-        Some((raster_region(&doc, &res, &[out.root], view, &opts), noted))
+        // Drawn unsnapped: resvg places edges exactly, and the half-pixel moves
+        // of the app's snapping would fail every case on its one-unit frame alone.
+        let mut exact = RenderOverrides::default();
+        exact.set_exact(true);
+        let view = view_of(&markup);
+        let vp = viewport_at(view, f64::from(PIXELS) / view.width());
+        let mut images = mastik_export::media::feed::store();
+        images.prepare(&doc);
+        let (rgba, width, height) = VelloCpuRenderer::new().render_subtrees_with(
+            &doc,
+            &res,
+            &vp,
+            &images,
+            &[out.root],
+            &exact,
+        );
+        Some((
+            Raster {
+                rgba,
+                width,
+                height,
+            },
+            noted,
+        ))
     });
     Some(match drawn {
         Err(_) => (Grade::Crashed, 1.0),

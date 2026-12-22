@@ -190,6 +190,10 @@ pub(super) struct Gradients<'a, 'input> {
     pub(super) unreadable_paint: std::cell::Cell<bool>,
     /// Whether any gradient's stop list was resampled down to [`MAX_GRADIENT_STOPS`].
     pub(super) resampled: bool,
+    /// The nearest viewport's size in user units, which a percentage length and a
+    /// nested `<svg>`'s missing `width`/`height` are read against; `None` when the
+    /// root declares none. A `Cell` because the walk moves it as `resolve` reads it.
+    pub(super) viewport: std::cell::Cell<Option<Size>>,
 }
 
 /// The most stops this reader keeps from one `<linearGradient>`/`<radialGradient>`.
@@ -213,7 +217,11 @@ impl<'a, 'input> Gradients<'a, 'input> {
         for el in doc.descendants().filter(roxmltree::Node::is_element) {
             let name = el.tag_name().name();
             patterns |= name == "pattern";
-            if name == "style" {
+            // A sheet of another `type` is not CSS, and a browser ignores it.
+            let css_type = el
+                .attribute("type")
+                .is_none_or(|t| matches!(t.trim(), "" | "text/css"));
+            if name == "style" && css_type {
                 // Every text child, not `text()`: the legacy `<style><!-- … --></style>`
                 // idiom would otherwise end the sheet and blacken every classed shape.
                 if let Some(sheet) = sheets.get(&el.id()) {
@@ -311,6 +319,7 @@ impl<'a, 'input> Gradients<'a, 'input> {
             resampled,
             patterns,
             unreadable_paint: std::cell::Cell::new(false),
+            viewport: std::cell::Cell::new(None),
         }
     }
 
@@ -352,11 +361,18 @@ fn stop_of(el: roxmltree::Node<'_, '_>, css: &Css<'_>) -> Option<peniko::ColorSt
         })
         .filter(|f| !f.is_nan())
         .unwrap_or(0.0);
-    let color = prop("stop-color")
-        .and_then(parse_paint_color)
-        .unwrap_or(Color::BLACK);
+    // `currentColor` is the stop's own `color`, inherited through its ancestors.
+    let current = || {
+        std::iter::successors(Some(el), |n| n.parent_element())
+            .find_map(|n| property(n, "color", css).and_then(parse_paint_color))
+            .unwrap_or(Color::BLACK)
+    };
+    let color = match prop("stop-color").map(str::trim) {
+        Some("currentColor") => current(),
+        v => v.and_then(parse_paint_color).unwrap_or(Color::BLACK),
+    };
     let alpha = prop("stop-opacity")
-        .and_then(parse_len)
+        .and_then(parse_opacity)
         .unwrap_or(1.0)
         .clamp(0.0, 1.0) as f32;
     Some(peniko::ColorStop {
@@ -383,14 +399,79 @@ pub(super) fn parse_paint(v: &str, current: Color, gradients: &Gradients<'_, '_>
         let fallback = v
             .strip_prefix("url(")
             .and_then(|rest| rest.find(')').map(|i| rest[i + 1..].trim()))?;
-        return parse_paint_color(fallback).map(Paint::Solid);
+        return match fallback {
+            "currentColor" => Some(Paint::Solid(current)),
+            other => parse_paint_color(other).map(Paint::Solid),
+        };
     }
     parse_paint_color(v).map(Paint::Solid)
 }
 
-/// The whole CSS colour grammar, via `peniko::color`.
+/// The whole CSS colour grammar, via `peniko::color`, but for the legacy comma
+/// forms of `rgb()` and `hsl()`, read here by CSS Color 4's rules.
 pub(super) fn parse_paint_color(v: &str) -> Option<Color> {
-    peniko::color::parse_color(v.trim())
+    let v = v.trim();
+    if let Some(legacy) = legacy_color(v) {
+        return legacy;
+    }
+    peniko::color::parse_color(v)
         .ok()
         .map(|c| c.to_alpha_color::<peniko::color::Srgb>())
+}
+
+/// A comma-separated `rgb()`, `rgba()`, `hsl()` or `hsla()`, or `None` for any
+/// other form. Its three channels are all numbers or all percentages (a mix
+/// does not read), its alpha either; every value clamps to its range.
+fn legacy_color(v: &str) -> Option<Option<Color>> {
+    let open = v.find('(')?;
+    let name = v[..open].trim().to_ascii_lowercase();
+    let args = v[open + 1..].strip_suffix(')')?;
+    if !args.contains(',') || !matches!(name.as_str(), "rgb" | "rgba" | "hsl" | "hsla") {
+        return None;
+    }
+    let parts: Vec<&str> = args.split(',').map(str::trim).collect();
+    let num = |s: &str| s.parse::<f64>().ok().filter(|n| n.is_finite());
+    let pct = |s: &str| s.strip_suffix('%').and_then(num).map(|p| p / 100.0);
+    let alpha = match parts.get(3) {
+        None => Some(1.0),
+        Some(a) => pct(a).or_else(|| num(a)),
+    };
+    let read = || -> Option<Color> {
+        let alpha = alpha?.clamp(0.0, 1.0) as f32;
+        if parts.len() > 4 || parts.len() < 3 {
+            return None;
+        }
+        let [a, b, c] = [parts[0], parts[1], parts[2]];
+        let rgb = if name.starts_with("rgb") {
+            match [a, b, c].map(pct) {
+                [Some(r), Some(g), Some(b)] => [r, g, b],
+                _ => {
+                    let [r, g, b] = [a, b, c].map(num);
+                    [r? / 255.0, g? / 255.0, b? / 255.0]
+                }
+            }
+        } else {
+            let h = num(a.trim_end_matches("deg"))?.rem_euclid(360.0) / 360.0;
+            let (s, l) = (pct(b)?.clamp(0.0, 1.0), pct(c)?.clamp(0.0, 1.0));
+            let q = if l < 0.5 {
+                l * (1.0 + s)
+            } else {
+                l + s - l * s
+            };
+            let p = 2.0 * l - q;
+            let channel = |t: f64| {
+                let t = t.rem_euclid(1.0);
+                match t {
+                    t if t < 1.0 / 6.0 => p + (q - p) * 6.0 * t,
+                    t if t < 0.5 => q,
+                    t if t < 2.0 / 3.0 => p + (q - p) * (2.0 / 3.0 - t) * 6.0,
+                    _ => p,
+                }
+            };
+            [channel(h + 1.0 / 3.0), channel(h), channel(h - 1.0 / 3.0)]
+        };
+        let [r, g, b] = rgb.map(|c| c.clamp(0.0, 1.0) as f32);
+        Some(Color::new([r, g, b, alpha]))
+    };
+    Some(read())
 }

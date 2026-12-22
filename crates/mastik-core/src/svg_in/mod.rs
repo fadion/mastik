@@ -101,7 +101,7 @@ const MAX_SVG_CARRIED: usize = 128 << 20;
 /// How many CSS rules one stylesheet may declare before the rest is skipped and
 /// reported.
 ///
-/// `Css::declaration` walks every rule for every element and property, so a huge
+/// `Css::ranked_declaration` walks every rule for every element and property, so a huge
 /// sheet is cubic in the file. Past the limit the sheet is reported through
 /// [`Css::complex`] and shapes take their presentation attributes instead.
 const MAX_CSS_RULES: usize = 2_048;
@@ -652,9 +652,6 @@ pub fn import<'s>(
         ids,
         ops: Vec::new(),
         created: 0,
-        viewport: view_box(root)
-            .map(|r| r.size())
-            .or_else(|| declared_pair(root)),
         carried: 0,
         heads: rustc_hash::FxHashMap::default(),
         child_counts: rustc_hash::FxHashMap::default(),
@@ -663,11 +660,17 @@ pub fn import<'s>(
         approximated: Vec::new(),
         gradients: Gradients::collect(&doc, &sheets),
         in_clip: false,
+        clip_ink: 0,
         use_depth: 0,
         depth: 0,
         images,
         added: Vec::new(),
     };
+    out.gradients.viewport.set(
+        view_box(root)
+            .map(|r| r.size())
+            .or_else(|| declared_pair(root)),
+    );
 
     let group = out.ids.mint();
     out.push(Operation::CreateNode {
@@ -692,6 +695,34 @@ pub fn import<'s>(
     }
     if out.gradients.patterns {
         out.skip("pattern (image fill)");
+    }
+    // The root's own opacity, display, effects, clip and mask, as a `<g>`'s.
+    out.chrome(root, group, inherited.current, false, None);
+    let mut clipped_away = false;
+    let mut masked = false;
+    for (attr, mode) in [
+        ("clip-path", MaskMode::Shape),
+        ("mask", MaskMode::Luminance),
+    ] {
+        let Some(value) = property(root, attr, &out.gradients.css).filter(|v| v.trim() != "none")
+        else {
+            continue;
+        };
+        match out.gradients.clip(value) {
+            // Two mask nodes in one group would be two runs, the second unmasked.
+            Some(_) if masked => out.skip(&format!("{attr} (with a clip on the root)")),
+            Some(def) => {
+                masked = true;
+                clipped_away |= out.mask_under(def, mode, attr, group, None);
+            }
+            None => out.skip(attr),
+        }
+    }
+    if clipped_away {
+        out.push(Operation::SetVisible {
+            id: group,
+            visible: false,
+        });
     }
     out.children(root, group, &inherited);
     // After the walk: an unreadable `fill` is a fact about an element, hence the `Cell`.
@@ -942,20 +973,24 @@ fn declared_pair(root: roxmltree::Node<'_, '_>) -> Option<Size> {
     (w > 0.0 && h > 0.0).then(|| Size::new(w, h))
 }
 
+/// SVG's XML namespace.
+const SVG_NS: &str = "http://www.w3.org/2000/svg";
+
+/// CSS's absolute units in px, at 96 px to the inch.
+const ABSOLUTE_UNITS: [(&str, f64); 5] = [
+    ("in", 96.0),
+    ("cm", 96.0 / 2.54),
+    ("mm", 96.0 / 25.4),
+    ("pt", 4.0 / 3.0),
+    ("pc", 16.0),
+];
+
 /// A root length in px, CSS's absolute units converted at 96 px to the inch
 /// (Inkscape writes `mm`, matplotlib and dvisvgm `pt`); a relative unit
-/// (`%`, `em`) has no box to resolve against and is refused, as in
-/// [`parse_len`].
+/// (`%`, `em`) has no box to resolve against and is refused.
 fn parse_abs_len(v: &str) -> Option<f64> {
     let v = v.trim();
-    const UNITS: [(&str, f64); 5] = [
-        ("in", 96.0),
-        ("cm", 96.0 / 2.54),
-        ("mm", 96.0 / 25.4),
-        ("pt", 4.0 / 3.0),
-        ("pc", 16.0),
-    ];
-    for (unit, px) in UNITS {
+    for (unit, px) in ABSOLUTE_UNITS {
         if let Some(n) = v.strip_suffix(unit) {
             return parse_len(n).map(|n| n * px);
         }
@@ -1020,6 +1055,10 @@ struct Style {
     stroke_opacity: f32,
     /// `currentColor`'s value, which is what the `color` property is for.
     current: Color,
+    /// Whether `fill` and `stroke` are `currentColor`, which inherits as the
+    /// keyword: a descendant's `color` repaints them.
+    fill_current: bool,
+    stroke_current: bool,
     /// The font properties inherit like paint. The family is the raw list, unresolved:
     /// picking from it needs the machine's fonts and reporting a miss is not pure.
     font_family: Option<String>,
@@ -1095,6 +1134,8 @@ impl Style {
             fill_opacity: 1.0,
             stroke_opacity: 1.0,
             current: Color::BLACK,
+            fill_current: false,
+            stroke_current: false,
             // SVG's `medium` is 16, which is also the model's default.
             font_family: None,
             font_size: 16.0,
@@ -1117,9 +1158,6 @@ struct Builder<'a, 'd, 'input> {
     ops: Vec<Operation>,
     /// Nodes emitted, against [`MAX_SVG_NODES`]; unlike [`Self::shapes`] it counts all.
     created: usize,
-    /// The nearest viewport's size in user units, which a nested `<svg>`'s missing or
-    /// percentage `width`/`height` is read against; `None` when the root declares none.
-    viewport: Option<Size>,
     /// Bytes of path and text the nodes carry, against [`MAX_SVG_CARRIED`].
     carried: usize,
     /// Each `<marker>`'s head and drawing span, read once however many strokes name it.
@@ -1133,6 +1171,9 @@ struct Builder<'a, 'd, 'input> {
     /// Whether the walk is inside a `<clipPath>`, where the fill rule comes from
     /// `clip-rule`.
     in_clip: bool,
+    /// Clip members built so far that enclose any area, shown; a `<clipPath>`
+    /// whose walk adds none clips its element away entirely.
+    clip_ink: usize,
     /// How deep the walk is inside `<use>` instances, so a reference cycle stops.
     use_depth: usize,
     /// How deep the walk is inside nested elements; see [`MAX_SVG_NESTING`].
@@ -4959,15 +5000,16 @@ mod tests {
         *out.first().expect("a gradient fill was imported")
     }
 
-    /// A `clip-path` referencing its own `<clipPath>` (directly or mutually) terminates through `MAX_SVG_NESTING` and is reported.
+    /// A `mask` referencing its own `<mask>` (directly or mutually) terminates through
+    /// `MAX_SVG_NESTING` and is reported. A clip member's `clip-path` is never followed.
     ///
     /// flip: raising `MAX_SVG_NESTING` far above the fixture → the test binary dies with `STATUS_STACK_OVERFLOW`, with no assertion message.
     #[test]
-    fn a_clip_path_cycle_stops_rather_than_recursing_forever() {
+    fn a_mask_cycle_stops_rather_than_recursing_forever() {
         let (_, out) = imported(
             "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'>\
-             <defs><clipPath id='a'><rect clip-path='url(#a)' width='9' height='9'/></clipPath></defs>\
-             <rect clip-path='url(#a)' width='9' height='9' fill='#000'/></svg>",
+             <defs><mask id='a'><rect mask='url(#a)' width='9' height='9'/></mask></defs>\
+             <rect mask='url(#a)' width='9' height='9' fill='#000'/></svg>",
         );
         assert!(
             out.skipped.iter().any(|s| s == "deeply nested elements"),
@@ -4978,10 +5020,10 @@ mod tests {
         let (_, out) = imported(
             "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'>\
              <defs>\
-             <clipPath id='a'><rect clip-path='url(#b)' width='9' height='9'/></clipPath>\
-             <clipPath id='b'><rect clip-path='url(#a)' width='9' height='9'/></clipPath>\
+             <mask id='a'><rect mask='url(#b)' width='9' height='9'/></mask>\
+             <mask id='b'><rect mask='url(#a)' width='9' height='9'/></mask>\
              </defs>\
-             <rect clip-path='url(#a)' width='9' height='9' fill='#000'/></svg>",
+             <rect mask='url(#a)' width='9' height='9' fill='#000'/></svg>",
         );
         assert!(
             out.skipped.iter().any(|s| s == "deeply nested elements"),

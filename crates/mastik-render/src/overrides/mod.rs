@@ -257,6 +257,10 @@ pub struct RenderOverrides {
     /// Re-installed every frame as [`Self::outline`] is; off, the default, for
     /// every export, which must draw what the document holds.
     detail: bool,
+    /// Every node drawn where it is, none snapped to device pixels
+    /// ([`Self::unsnapped`]). Off for the canvas and every export; on for a picture
+    /// held to another renderer's, which places its edges exactly.
+    exact: bool,
     /// A text layout the caller has **already shaped** for one node, live only
     /// while [`Self::from_transaction_shaped`] builds.
     ///
@@ -446,7 +450,7 @@ impl RenderOverrides {
     /// the moved, the leaving, the reshaped booleans, the reordered parents and
     /// their children, every ghost's parent (the view's too), and the chrome's
     /// layer. The walk reads nothing else off a preview but the view fields
-    /// (outline, level of detail), so every other node draws as committed.
+    /// (outline, level of detail, exact), so every other node draws as committed.
     pub fn touched(&self) -> impl Iterator<Item = NodeId> + '_ {
         let ghosts = self.ghosts.iter().chain(self.view_ghosts());
         self.nodes
@@ -745,19 +749,27 @@ impl RenderOverrides {
         self.detail
     }
 
+    /// Turn pixel snapping off for every node, or back on — see [`Self::exact`].
+    pub fn set_exact(&mut self, on: bool) {
+        self.exact = on;
+    }
+
     /// Whether `id` is exempt from device-pixel snapping, of its box
     /// (`scene::snapped_box_world`) and of its strokes (`scene::strokes_snap`).
     ///
-    /// Exactly two things are, and together (§15 D272): the chrome ghost and the
-    /// layer it is glued to. Snapping rounds two rectangles of different sizes
-    /// differently, which slid the crop offcut against its picture by a device
-    /// pixel; the layer's rounding is computed deep in the walk, so the two agree
-    /// only by both opting out (at the cost of the seam mitigation on that layer).
-    /// Derived from [`Self::chrome`] so the pair cannot come apart.
+    /// Everything is under [`Self::exact`]. Otherwise exactly two things are, and
+    /// together (§15 D272): the chrome ghost and the layer it is glued to.
+    /// Snapping rounds two rectangles of different sizes differently, which slid
+    /// the crop offcut against its picture by a device pixel; the layer's rounding
+    /// is computed deep in the walk, so the two agree only by both opting out (at
+    /// the cost of the seam mitigation on that layer). Derived from
+    /// [`Self::chrome`] so the pair cannot come apart.
     pub fn unsnapped(&self, id: NodeId) -> bool {
-        self.chrome
-            .as_ref()
-            .is_some_and(|(node, g)| *node == id || g.node.id == id)
+        self.exact
+            || self
+                .chrome
+                .as_ref()
+                .is_some_and(|(node, g)| *node == id || g.node.id == id)
     }
 
     /// The local transform to draw `id` with: a ghost's first (`absorb` writes a

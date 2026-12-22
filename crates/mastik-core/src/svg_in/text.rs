@@ -64,7 +64,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         }
         let inherited = &resolved;
         let mut run_style = inherited.clone();
-        let outer = element_transform(el);
+        let outer = self.transform_of(el);
         // A positioned `<tspan>` supplies its run's id, opacity and font.
         let mut run_el = el;
         // The spans the finished node owes, as `(start, end)` into `pending`.

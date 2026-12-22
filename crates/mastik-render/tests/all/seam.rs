@@ -776,3 +776,65 @@ fn a_sub_pixel_stroke_starting_where_a_box_ends_keeps_its_ink() {
         );
     }
 }
+
+/// `RenderOverrides::set_exact` draws a box where it is: a rect half a pixel off
+/// the grid covers half of its first column, where snapping rounds that column
+/// out whole.
+///
+/// flip: `RenderOverrides::unsnapped` ignoring `exact` → fails at the exact
+/// column's coverage.
+#[test]
+fn an_exact_render_leaves_a_box_off_the_grid() {
+    let mut ids = IdSource::new(31);
+    let root = ids.mint();
+    let mut d = Document::new(root);
+    let page = d.first_page();
+    let rect = ids.mint();
+    d.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: rect,
+            parent: page,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: Size::new(10.0, 10.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((0.5, 0.0))),
+            name: None,
+        },
+        Operation::SetFills {
+            id: rect,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Solid(GREY).into(),
+                visible: true,
+            }]),
+        },
+    ]))
+    .unwrap();
+    let res = Resolved::rebuild(&d);
+    let vp = Viewport {
+        view: Rect::new(0.0, 0.0, 20.0, 20.0),
+        pixel_size: (20, 20),
+    };
+    // Column 0's alpha, five rows down.
+    let first = |ov: &mastik_render::RenderOverrides| {
+        let (rgba, _, _) = VelloCpuRenderer::new().render_subtrees_with(
+            &d,
+            &res,
+            &vp,
+            &ImageStore::new(),
+            &[rect],
+            ov,
+        );
+        rgba[(5 * 20) * 4 + 3]
+    };
+    let mut exact = mastik_render::RenderOverrides::default();
+    assert_eq!(first(&exact), 0, "snapped, the edge rounds to column 1");
+    exact.set_exact(true);
+    let half = first(&exact);
+    assert!(
+        (100..=155).contains(&half),
+        "exact, column 0 is half covered: {half}"
+    );
+}
