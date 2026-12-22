@@ -16,6 +16,7 @@
 //! `MASTIK_UPDATE_GOLDENS=1 cargo test -p mastik-export --test all goldens::`, then
 //! read what moved before committing it.
 
+use crate::report::{Pair, Report};
 use crate::rich;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -1373,10 +1374,11 @@ fn raster_diff(golden: &[u8], actual: &[u8], width: usize) -> RasterDiff {
 ///
 /// `MASTIK_UPDATE_GOLDENS=1` rewrites the file only when the render is outside
 /// the tolerance, so regenerating the text goldens on another machine leaves it
-/// alone. On failure the render is written under `CARGO_TARGET_TMPDIR`.
+/// alone. A failure writes a page of the pictures (`report`).
 #[test]
 fn png_is_within_tolerance_of_its_golden() {
     let name = "every-kind.png";
+    let mut report = Report::new("png-golden");
     let (doc, res) = golden_document();
     let raster = mastik_export::png::raster_of(
         &doc,
@@ -1436,14 +1438,21 @@ fn png_is_within_tolerance_of_its_golden() {
             eprintln!("wrote {}", path.display());
         }
         Some(Err(why)) => {
-            let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-            std::fs::write(&out, &encoded).expect("write the render");
+            let pair = Pair {
+                expected: golden.expect("a verdict has a golden"),
+                actual: image::RgbaImage::from_raw(raster.width, raster.height, raster.rgba)
+                    .expect("whole rows"),
+            };
+            report.add(name, &why, &pair, |g, a, _| {
+                let (g, a) = (premultiplied(g), premultiplied(a));
+                let pixels = g.as_chunks::<4>().0.iter().zip(a.as_chunks::<4>().0);
+                pixels.map(|(g, a)| g != a).collect()
+            });
             panic!(
-                "{name} is no longer within tolerance of its golden: {why}.\n\
-                 The render is at {}.\n\
+                "{name} is no longer within tolerance of its golden: {why}.{}\n\
                  If the change is intended, regenerate with\n  {}\n\
                  and compare the two images before committing it.\n",
-                out.display(),
+                report.finish(),
                 regenerate_hint()
             );
         }

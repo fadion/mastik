@@ -8,7 +8,8 @@
 //! Text goes out as outlines here: live text is shaped again by whoever reads
 //! the file, so its placement along a line is the reader's by design.
 
-use crate::corpus::{PASS_SHARE, visible_share};
+use crate::corpus::{PASS_SHARE, visible, visible_share};
+use crate::report::{Pair, Report};
 use mastik_core::kurbo::Rect;
 use mastik_core::{Document, ExportText, NodeId, Resolved};
 use mastik_export::png::{RasterOpts, raster_region};
@@ -104,6 +105,7 @@ fn layers(doc: &Document) -> Vec<(NodeId, String)> {
 #[test]
 fn every_layer_draws_alike_or_says_it_does_not() {
     let (doc, res) = crate::goldens::golden_document();
+    let mut report = Report::new("independent-render");
     let mut silent = Vec::new();
     let mut checked = 0;
     for (id, name) in layers(&doc) {
@@ -118,19 +120,19 @@ fn every_layer_draws_alike_or_says_it_does_not() {
         );
         let svg = visible_share(&r.ours, &r.svg, r.width);
         if svg > PASS_SHARE && r.svg_notes.is_empty() {
-            silent.push(format!(
-                "{name}: SVG differs on {:.1}% of pixels",
-                svg * 100.0
-            ));
+            let why = format!("SVG differs on {:.1}% of pixels", svg * 100.0);
+            let pair = Pair::of(&r.ours, &r.svg, r.width);
+            report.add(&name, &why, &pair, visible);
+            silent.push(format!("{name}: {why}"));
         }
         match &r.pdf {
             Some(pdf) => {
                 let share = visible_share(&r.ours, pdf, r.width);
                 if share > PASS_SHARE && r.pdf_notes.is_empty() {
-                    silent.push(format!(
-                        "{name}: PDF differs on {:.1}% of pixels",
-                        share * 100.0
-                    ));
+                    let why = format!("PDF differs on {:.1}% of pixels", share * 100.0);
+                    let pair = Pair::of(&r.ours, pdf, r.width);
+                    report.add(&name, &why, &pair, visible);
+                    silent.push(format!("{name}: {why}"));
                 }
             }
             None => silent.push(format!("{name}: hayro cannot read the PDF")),
@@ -138,9 +140,10 @@ fn every_layer_draws_alike_or_says_it_does_not() {
         checked += 1;
     }
     assert!(checked > 20, "the fixture's layers were reached: {checked}");
+    let pictures = report.finish();
     assert!(
         silent.is_empty(),
-        "drawn differently without a note:\n{}",
+        "drawn differently without a note:\n{}{pictures}",
         silent.join("\n")
     );
 }

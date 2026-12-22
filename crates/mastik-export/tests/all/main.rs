@@ -8,6 +8,7 @@
 
 mod common;
 mod corpus;
+mod report;
 mod rich;
 
 mod boolean;

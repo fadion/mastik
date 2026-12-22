@@ -8,6 +8,7 @@
 //! `cargo test -p mastik-export --release --test all svg_suite -- --ignored`.
 
 use crate::corpus::{Grade, Pictures, hold_to_list, visible_share};
+use crate::report::Pair;
 use mastik_core::kurbo::Rect;
 use mastik_core::{Document, IdSource, Resolved};
 use mastik_export::png::{Raster, viewport_at};
@@ -95,9 +96,10 @@ fn cases(dir: &Path) -> Vec<String> {
     out
 }
 
-/// One case imported and drawn: its grade and the share of pixels that differ.
-/// `None` for a case resvg draws no picture of, which has nothing to compare.
-fn grade(dir: &Path, case: &str) -> Option<(Grade, f64)> {
+/// One case imported and drawn: its grade, the share of pixels that differ, and
+/// the two pictures if ours was drawn. `None` for a case resvg draws no picture
+/// of, which has nothing to compare.
+fn grade(dir: &Path, case: &str) -> Option<(Grade, f64, Option<Pair>)> {
     let reference = image::open(dir.join(case).with_extension("png"))
         .ok()?
         .to_rgba8();
@@ -141,12 +143,13 @@ fn grade(dir: &Path, case: &str) -> Option<(Grade, f64)> {
         ))
     });
     Some(match drawn {
-        Err(_) => (Grade::Crashed, 1.0),
-        Ok(None) => (Grade::Refused, 1.0),
+        Err(_) => (Grade::Crashed, 1.0, None),
+        Ok(None) => (Grade::Refused, 1.0, None),
         Ok(Some((raster, noted))) => {
             assert_eq!((raster.width, raster.height), (PIXELS, PIXELS), "{case}");
             let share = visible_share(&raster.rgba, reference.as_raw(), PIXELS as usize);
-            (Grade::of(share, noted), share)
+            let pair = Pair::of(reference.as_raw(), &raster.rgba, PIXELS as usize);
+            (Grade::of(share, noted), share, Some(pair))
         }
     })
 }
@@ -171,7 +174,9 @@ fn svg_suite_grades_as_listed() {
                 let dir = &dir;
                 s.spawn(move || {
                     part.iter()
-                        .filter_map(|c| grade(dir, c).map(|g| (c.clone(), g)))
+                        // The pictures are let go: the whole suite's would be
+                        // over a gigabyte, and a moved case is drawn again.
+                        .filter_map(|c| grade(dir, c).map(|(g, share, _)| (c.clone(), (g, share))))
                         .collect::<Vec<_>>()
                 })
             })
@@ -186,5 +191,7 @@ fn svg_suite_grades_as_listed() {
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/svg-suite.txt"),
         "# resvg's SVG test suite (v0.47.0) as Mastik imports it: every case that\n\
          # does not pass, with its grade (`tests/all/corpus.rs`).\n",
+        "svg-suite",
+        |case| grade(&dir, case)?.2,
     );
 }

@@ -8,6 +8,7 @@
 //! font other than the bundled Inter, which is the only one the core shapes with.
 
 use crate::corpus::{Grade, Pictures, hold_to_list, visible_share};
+use crate::report::Pair;
 use mastik_core::foreign::Archive;
 use mastik_core::kurbo::Rect;
 use mastik_core::{Document, IdSource, NodeId, Resolved};
@@ -54,8 +55,13 @@ fn shared(a: &[u8], aw: usize, b: &[u8], bw: usize) -> (Vec<u8>, Vec<u8>, usize)
     (cut(a, aw), cut(b, bw), w)
 }
 
-/// Every frame of `dir`'s case, by `<case>/<frame name>#<nth>`, with its grade.
-fn grade_case(dir: &Path, grades: &mut BTreeMap<String, (Grade, f64)>) {
+/// Every frame of `dir`'s case, by `<case>/<frame name>#<nth>`, with its grade
+/// and, for a frame that was drawn, its two pictures.
+fn grade_case(
+    dir: &Path,
+    grades: &mut BTreeMap<String, (Grade, f64)>,
+    pairs: &mut BTreeMap<String, Pair>,
+) {
     let case = dir.file_name().unwrap().to_string_lossy().into_owned();
     let list: Vec<Value> =
         serde_json::from_slice(&std::fs::read(dir.join("renders.json")).expect("renders.json"))
@@ -74,12 +80,13 @@ fn grade_case(dir: &Path, grades: &mut BTreeMap<String, (Grade, f64)>) {
         let Some(render) = frame["render"].as_str() else {
             continue;
         };
-        let grade = match &read {
-            Err(_) => (Grade::Crashed, 1.0),
-            Ok(None) => (Grade::Refused, 1.0),
+        let (grade, share, pair) = match &read {
+            Err(_) => (Grade::Crashed, 1.0, None),
+            Ok(None) => (Grade::Refused, 1.0, None),
             Ok(Some(read)) => grade_frame(dir, read, frame, render),
         };
-        grades.insert(key, grade);
+        pairs.extend(pair.map(|p| (key.clone(), p)));
+        grades.insert(key, (grade, share));
     }
 }
 
@@ -89,12 +96,12 @@ fn grade_frame(
     read: &mastik_core::figma_in::Read,
     frame: &Value,
     render: &str,
-) -> (Grade, f64) {
+) -> (Grade, f64, Option<Pair>) {
     let reference = image::open(dir.join(render))
         .expect("Figma's picture")
         .to_rgba8();
     let Some(id) = frame_of(&read.doc, frame) else {
-        return (Grade::Silent, 1.0);
+        return (Grade::Silent, 1.0, None);
     };
     let b = &frame["box"];
     let view = Rect::from_origin_size(
@@ -124,7 +131,8 @@ fn grade_frame(
     let share = visible_share(&a, &b, w);
     let other_fonts = read.families.keys().any(|f| f != "Inter");
     let drawn_rows = read.report.iter().any(|u| !NOT_DRAWN.contains(&u.what));
-    (Grade::of(share, drawn_rows || other_fonts), share)
+    let grade = Grade::of(share, drawn_rows || other_fonts);
+    (grade, share, Some(Pair::of(&b, &a, w)))
 }
 
 /// Report rows about what a frame does not draw: names, exports, prototype
@@ -146,10 +154,11 @@ const NOT_DRAWN: &[&str] = &[
 #[test]
 fn every_figma_frame_grades_as_listed() {
     let mut grades = BTreeMap::new();
+    let mut pairs = BTreeMap::new();
     for e in std::fs::read_dir(folder()).expect("the corpus reads") {
         let dir = e.expect("an entry").path();
         if dir.join("renders.json").is_file() {
-            grade_case(&dir, &mut grades);
+            grade_case(&dir, &mut grades, &mut pairs);
         }
     }
     assert!(!grades.is_empty(), "the corpus was reached");
@@ -158,5 +167,7 @@ fn every_figma_frame_grades_as_listed() {
         &folder().join("grades.txt"),
         "# The Figma corpus as Mastik imports it: every frame that does not pass,\n\
          # with its grade (`tests/all/corpus.rs`).\n",
+        "figma-corpus",
+        |case| pairs.get(case).cloned(),
     );
 }

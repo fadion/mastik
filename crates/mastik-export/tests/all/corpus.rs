@@ -7,6 +7,7 @@
 //! that makes a case pass removes its line. `MASTIK_UPDATE_GOLDENS=1` rewrites
 //! the list; read what moved before committing it.
 
+use crate::report::{Pair, Report};
 use mastik_core::image::{ImageEntry, ImageFormat, ImageId, ImageSink, ImageSource};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -62,13 +63,18 @@ impl Grade {
     }
 }
 
-/// The share of pixels that differ visibly between `a` and `b`, both straight
-/// RGBA8, `width` pixels wide. A pixel differs when no pixel of the other
-/// picture within one step of it (its 3×3 neighbourhood) is within `VISIBLE` on
-/// every premultiplied channel, either way round: two rasterizers place an
-/// antialiased edge up to a pixel apart, and a moved or missing shape moves far
-/// more than a pixel.
+/// The share of pixels that differ visibly between `a` and `b` (`visible`).
 pub fn visible_share(a: &[u8], b: &[u8], width: usize) -> f64 {
+    let differs = visible(a, b, width);
+    differs.iter().filter(|d| **d).count() as f64 / differs.len().max(1) as f64
+}
+
+/// Which pixels differ visibly between `a` and `b`, both straight RGBA8, `width`
+/// pixels wide. A pixel differs when no pixel of the other picture within one
+/// step of it (its 3×3 neighbourhood) is within `VISIBLE` on every premultiplied
+/// channel, either way round: two rasterizers place an antialiased edge up to a
+/// pixel apart, and a moved or missing shape moves far more than a pixel.
+pub fn visible(a: &[u8], b: &[u8], width: usize) -> Vec<bool> {
     let pre = |p: &[u8; 4]| {
         let a = u16::from(p[3]);
         [
@@ -91,10 +97,9 @@ pub fn visible_share(a: &[u8], b: &[u8], width: usize) -> f64 {
                 .any(|xx| near(&from[i], &to[yy * width + xx]))
         })
     };
-    let off = (0..a.len())
-        .filter(|&i| !matched(&a, &b, i) || !matched(&b, &a, i))
-        .count();
-    off as f64 / a.len().max(1) as f64
+    (0..a.len())
+        .map(|i| !matched(&a, &b, i) || !matched(&b, &a, i))
+        .collect()
 }
 
 /// Pictures an import places, embedded at their decoded size.
@@ -120,8 +125,16 @@ impl ImageSink for Pictures {
 
 /// Holds `grades` (each case's grade and differing share) to the list at
 /// `list`, or rewrites the list under `MASTIK_UPDATE_GOLDENS=1`. `header` heads a
-/// rewritten list.
-pub fn hold_to_list(grades: &BTreeMap<String, (Grade, f64)>, list: &Path, header: &str) {
+/// rewritten list. A case that moved is shown on the failure page `report`, by
+/// the pictures `pair_of` answers for it (none for a case that was not drawn).
+pub fn hold_to_list(
+    grades: &BTreeMap<String, (Grade, f64)>,
+    list: &Path,
+    header: &str,
+    report: &str,
+    pair_of: impl Fn(&str) -> Option<Pair>,
+) {
+    let mut report = Report::new(report);
     if std::env::var("MASTIK_UPDATE_GOLDENS").is_ok_and(|v| v == "1") {
         let mut out = String::from(header);
         for (case, (g, _)) in grades {
@@ -155,22 +168,27 @@ pub fn hold_to_list(grades: &BTreeMap<String, (Grade, f64)>, list: &Path, header
             && (share - PASS_SHARE).abs() <= PASS_SHARE * 0.5;
         if *got != was && !borderline {
             let way = if *got < was { "better" } else { "worse" };
-            moved.push(format!(
-                "{case}: {} → {} ({way}; {:.1}% of pixels differ)",
+            let why = format!(
+                "{} → {} ({way}; {:.1}% of pixels differ)",
                 was.word(),
                 got.word(),
                 share * 100.0
-            ));
+            );
+            if let Some(pair) = pair_of(case) {
+                report.add(case, &why, &pair, visible);
+            }
+            moved.push(format!("{case}: {why}"));
         }
     }
     for case in want.keys().filter(|c| !grades.contains_key(**c)) {
         moved.push(format!("{case}: listed, but not a case"));
     }
     let count = |g: Grade| grades.values().filter(|(x, _)| *x == g).count();
+    let pictures = report.finish();
     assert!(
         moved.is_empty(),
         "{} cases moved against {} (pass {}, noted {}, silent {}, refused {}, crashed {}):\n{}\n\
-         If intended, regenerate with MASTIK_UPDATE_GOLDENS=1 and read the diff.",
+         If intended, regenerate with MASTIK_UPDATE_GOLDENS=1 and read the diff.{pictures}",
         moved.len(),
         list.display(),
         count(Grade::Pass),

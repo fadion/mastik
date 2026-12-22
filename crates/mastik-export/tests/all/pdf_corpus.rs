@@ -4,6 +4,7 @@
 //! against `tests/pdf-corpus/grades.txt`.
 
 use crate::corpus::{Grade, Pictures, hold_to_list, visible_share};
+use crate::report::Pair;
 use mastik_core::kurbo::Rect;
 use mastik_core::{Document, IdSource, Resolved};
 use mastik_export::png::{RasterOpts, raster_region};
@@ -15,8 +16,8 @@ fn folder() -> std::path::PathBuf {
 }
 
 /// `pdf`'s first page imported and drawn at a pixel per point, against
-/// `reference`, straight RGBA8.
-fn grade(pdf: Vec<u8>, reference: &image::RgbaImage) -> (Grade, f64) {
+/// `reference`, straight RGBA8, with the two pictures if ours was drawn.
+fn grade(pdf: Vec<u8>, reference: &image::RgbaImage) -> (Grade, f64, Option<Pair>) {
     let drawn = std::panic::catch_unwind(|| {
         let import = mastik_export::pdf_in::import(pdf).ok()?;
         let page = import.pages.into_iter().next()?;
@@ -41,8 +42,8 @@ fn grade(pdf: Vec<u8>, reference: &image::RgbaImage) -> (Grade, f64) {
         Some((raster_region(&doc, &res, &[out.root], view, &opts), noted))
     });
     match drawn {
-        Err(_) => (Grade::Crashed, 1.0),
-        Ok(None) => (Grade::Refused, 1.0),
+        Err(_) => (Grade::Crashed, 1.0, None),
+        Ok(None) => (Grade::Refused, 1.0, None),
         Ok(Some((raster, noted))) => {
             assert_eq!(
                 (raster.width, raster.height),
@@ -50,7 +51,8 @@ fn grade(pdf: Vec<u8>, reference: &image::RgbaImage) -> (Grade, f64) {
                 "one frame for both"
             );
             let share = visible_share(&raster.rgba, reference.as_raw(), raster.width as usize);
-            (Grade::of(share, noted), share)
+            let pair = Pair::of(reference.as_raw(), &raster.rgba, raster.width as usize);
+            (Grade::of(share, noted), share, Some(pair))
         }
     }
 }
@@ -61,6 +63,7 @@ fn grade(pdf: Vec<u8>, reference: &image::RgbaImage) -> (Grade, f64) {
 #[test]
 fn every_pdf_grades_as_listed() {
     let mut grades = BTreeMap::new();
+    let mut pairs = BTreeMap::new();
     for e in std::fs::read_dir(folder()).expect("the corpus reads") {
         let p = e.expect("an entry").path();
         if p.extension().is_none_or(|x| x != "pdf") {
@@ -71,7 +74,9 @@ fn every_pdf_grades_as_listed() {
             .unwrap_or_else(|e| panic!("{name} has a reference picture: {e}"))
             .to_rgba8();
         let pdf = std::fs::read(&p).expect("the PDF reads");
-        grades.insert(name, grade(pdf, &reference));
+        let (g, share, pair) = grade(pdf, &reference);
+        pairs.extend(pair.map(|p| (name.clone(), p)));
+        grades.insert(name, (g, share));
     }
     assert!(
         grades.len() >= 10,
@@ -83,5 +88,7 @@ fn every_pdf_grades_as_listed() {
         &folder().join("grades.txt"),
         "# The PDF corpus as Mastik imports it: every file that does not pass,\n\
          # with its grade (`tests/all/corpus.rs`).\n",
+        "pdf-corpus",
+        |case| pairs.get(case).cloned(),
     );
 }

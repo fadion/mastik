@@ -185,3 +185,13 @@ jobs:
       # cfg on our behalf — one test went red under it with nobody looking.
       - name: Test (release)
         run: cargo test --workspace --release
+      # The expected, actual and difference pictures of a failed picture test
+      # (`crates/mastik-export/tests/all/report.rs`).
+      - name: Keep the pictures of a failure
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: picture-failures-${{ matrix.os }}
+          path: target/tmp/failures/
+          if-no-files-found: ignore
+          retention-days: 14
