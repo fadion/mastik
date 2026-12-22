@@ -2011,3 +2011,162 @@ fn a_staggered_list_under_a_scroll_drive_plays_in_step() {
         "every row at the scroll's share: {fades:?}"
     );
 }
+
+/// `badge_in_a_feed` over time, its main starting on entering the view.
+fn badge_entering_a_feed(at: (f64, f64)) -> (Fx, [NodeId; 3]) {
+    let (mut fx, ids) = badge_in_a_feed(mastik_core::motion::Drive::Time, at);
+    let main = mastik_core::component::main_of(&fx.doc, ids[2]).unwrap();
+    timeline(&mut fx, main, 1000, Begin::InView);
+    (fx, ids)
+}
+
+/// A use that starts on entering the view stands at its first key while its box
+/// only touches the feed's foot, asking for no frames, then plays over time, late
+/// by its own delay, once: scrolled away and back it plays on.
+///
+/// flip: `motion::shows` taking a flush box → fails at "only a scroll brings it
+/// in".
+#[test]
+fn a_use_starts_once_when_it_enters_the_view() {
+    let (mut fx, [a, feed, badge]) = badge_entering_a_feed((10.0, 100.0));
+    fx.apply(vec![Operation::SetClock {
+        id: badge,
+        clock: mastik_core::motion::InstanceClock {
+            delay_ms: Some(200),
+            ..Default::default()
+        },
+    }]);
+    let mut p = fx.play(a);
+    p.tick(100.0);
+    assert!(close(drawn(&p, badge).0, 0.0), "flush with the fold");
+    assert!(!p.is_moving(), "only a scroll brings it in");
+    wheel(&mut p, (150.0, 50.0), Vec2::new(0.0, 20.0), feed);
+    assert!(p.is_moving(), "entered");
+    p.tick(684.0);
+    let o = drawn(&p, badge).0;
+    assert!(close(o, 0.5), "half in, its delay taken: {o:?}");
+    let scroll = |p: &mut Player, by: f64| {
+        p.input(Input::Wheel {
+            at: Point::new(150.0, 50.0),
+            delta: Vec2::new(0.0, by),
+        });
+    };
+    scroll(&mut p, -20.0);
+    p.tick(250.0);
+    let o = drawn(&p, badge).0;
+    assert!(close(o, 0.75), "out of view, it plays on: {o:?}");
+    p.tick(300.0);
+    scroll(&mut p, 20.0);
+    p.tick(100.0);
+    assert!(close(drawn(&p, badge).0, 1.0), "back in view, it is done");
+    assert!(!p.is_moving(), "and plays no more");
+}
+
+/// A use already in view when its screen is shown starts with it, not at the
+/// first look.
+///
+/// flip: `start_shown` starting an unmissed clock at `now` → fails at the
+/// assertion.
+#[test]
+fn a_use_in_view_from_the_first_starts_with_its_screen() {
+    let (fx, [a, _, badge]) = badge_entering_a_feed((10.0, 10.0));
+    let mut p = fx.play(a);
+    p.tick(500.0);
+    let o = drawn(&p, badge).0;
+    assert!(close(o, 0.5), "from when the screen was shown: {o:?}");
+}
+
+/// Against the screen's own scroll a use waits for the window to say what
+/// shows, asking for frames until it has, and starts as the stage scrolls it in;
+/// a take replays it at the same moment.
+///
+/// flip: `shows` reading the stage before it is told → fails at "not told yet",
+/// since an untold stage shows the whole screen.
+#[test]
+fn a_use_enters_the_stages_view() {
+    let (mut fx, a, instance, [rest, ..]) = super::button_set();
+    keyed(
+        &mut fx,
+        rest,
+        vec![(Property::Opacity, vec![key(0, 0.0), key(1000, 1.0)])],
+    );
+    timeline(&mut fx, rest, 1000, Begin::InView);
+    fx.apply(vec![Operation::SetTransform {
+        id: instance,
+        transform: Affine::translate((10.0, 60.0)),
+    }]);
+    let mut p = fx.play(a);
+    p.record();
+    p.tick(300.0);
+    assert!(close(drawn(&p, instance).0, 0.0), "not told yet");
+    assert!(p.is_moving(), "so the shell draws another frame");
+    p.set_stage_scroll(0.0, 50.0);
+    p.tick(300.0);
+    assert!(close(drawn(&p, instance).0, 0.0), "below the view");
+    p.set_stage_scroll(20.0, 50.0);
+    p.tick(500.0);
+    let run = drawn(&p, instance).0;
+    assert!(close(run, 0.5), "from when it scrolled in: {run:?}");
+    let take = p.stop_recording().expect("a take");
+    let mut replay = crate::Replay::new(&fx.doc, take, PLAYER).unwrap();
+    replay.finish();
+    let got = drawn(replay.player(), instance).0;
+    assert!(close(got, 0.5), "the replay: {got:?}");
+}
+
+/// A screen just shown is not measured against the stage the last one left: its
+/// uses wait until the window tells it, the same numbers said again included.
+///
+/// flip: `show` leaving `stage_told` set → fails at "not by the old stage".
+#[test]
+fn a_screen_just_shown_waits_for_its_own_stage() {
+    let (mut fx, a, instance, [rest, ..]) = super::button_set();
+    keyed(
+        &mut fx,
+        rest,
+        vec![(Property::Opacity, vec![key(0, 0.0), key(1000, 1.0)])],
+    );
+    timeline(&mut fx, rest, 1000, Begin::InView);
+    let b = fx.frame("B", 300.0, 200.0, 100.0);
+    fx.on(
+        b,
+        Trigger::Click,
+        vec![Action::Navigate {
+            to: a,
+            transition: Transition::INSTANT,
+            keep_scroll: false,
+        }],
+    );
+    let mut p = fx.play(b);
+    p.set_stage_scroll(0.0, 100.0);
+    p.input(Input::PointerDown(Point::new(190.0, 90.0)));
+    p.input(Input::PointerUp(Point::new(190.0, 90.0)));
+    assert_eq!(p.screen(), a, "fixture: shown");
+    p.tick(500.0);
+    assert!(close(drawn(&p, instance).0, 0.0), "not by the old stage");
+    p.set_stage_scroll(0.0, 100.0);
+    let o = drawn(&p, instance).0;
+    assert!(close(o, 0.5), "then from when it was shown: {o:?}");
+}
+
+/// Rows of a list made again in play that already show are not replayed: they
+/// run from when the screen was shown, each late by its stagger.
+///
+/// flip: `take_up_timelines` handing a new row a clock that `missed` → fails at
+/// "in step".
+#[test]
+fn a_row_made_again_on_screen_does_not_enter_again() {
+    let (mut fx, a, rows) = staggered_rows();
+    let main = mastik_core::component::main_of(&fx.doc, rows[0]).unwrap();
+    timeline(&mut fx, main, 500, Begin::InView);
+    let l = fx.doc.get(rows[0]).unwrap().parent().unwrap();
+    let mut p = fx.play(a);
+    p.set_stage_scroll(0.0, 200.0);
+    p.tick(250.0);
+    p.regenerate_list(l);
+    p.tick(50.0);
+    let last = *p.doc.get(l).unwrap().list().unwrap().copies.last().unwrap();
+    assert_ne!(last, rows[2], "fixture: a new copy");
+    let dot = p.doc.get(last).unwrap().children()[0];
+    assert_eq!(drawn(&p, dot).1.map(|v| v.x), Some(10.0), "in step");
+}

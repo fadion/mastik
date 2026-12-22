@@ -132,6 +132,8 @@ pub(crate) fn plan(
             wait_ms: 0,
             switch: None,
             beside: None,
+            // A picture has no scroll: it plays as it is drawn.
+            enters: None,
             follows: Default::default(),
             layout: false,
         };
@@ -158,6 +160,7 @@ pub(crate) fn plan(
                     wait_ms: 0,
                     switch: None,
                     beside: (!around.anims.is_empty()).then(|| Box::new(around)),
+                    enters: None,
                     follows: Default::default(),
                     layout: false,
                 }

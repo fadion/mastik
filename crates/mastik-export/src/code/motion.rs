@@ -13,13 +13,14 @@ use super::dom::{Alt, Child, Classes, Element, When};
 use crate::css_motion::{self, Rule, spring, timing};
 pub(crate) use crate::css_motion::{
     Anim, BLUR_PROPS, Follows, Motion, Reads, TRIM_END, TRIM_START, all_shown, css_path,
-    custom_property, instance_clock, keyframes, parent_clock, parent_property, passed_set, percent,
-    property_word, scope, stagger_ms, suffix, trim_blocker, value_props, visibility_fold,
+    custom_property, enters_value, instance_clock, keyframes, parent_clock, parent_property,
+    passed_set, percent, property_word, scope, stagger_ms, suffix, trigger_on, trim_blocker,
+    value_props, visibility_fold,
 };
 use crate::svg::fmt;
 use mastik_core::kurbo::{Affine, Point, Vec2};
 use mastik_core::motion::eval::settle_ms;
-use mastik_core::motion::{Drive, Ease, Property};
+use mastik_core::motion::{Drive, Ease, Property, Start};
 use mastik_core::prototype::{Action, Timing, Transition, TransitionKind};
 use mastik_core::{Document, Keyed, Node, NodeId, component};
 
@@ -84,6 +85,44 @@ pub(crate) fn view_timeline_name(doc: &Document, main: NodeId) -> String {
         .map_or_else(String::new, |n| super::dom::slug(n.name()));
     let serial = main.to_wire().replace(':', "-");
     format!("--m-view-{slug}-{serial}")
+}
+
+/// Whether any timeline or use in `doc` starts on entering the view.
+pub(crate) fn any_enters(doc: &Document) -> bool {
+    doc.node_ids().filter_map(|id| doc.get(id)).any(|n| {
+        n.clock().start == Some(Start::InView)
+            || n.timeline().is_some_and(|t| t.start == Start::InView)
+    })
+}
+
+/// The trigger the root of `main` names for its uses to start on entering the
+/// view, one name for a whole set since a use may show any variant: `None` when
+/// none of its timelines, nor any use of it, starts so. Named as
+/// [`view_timeline_name`] is, for the same nesting.
+pub(crate) fn trigger_name(doc: &Document, main: NodeId) -> Option<String> {
+    let set = mastik_core::variant::set_of(doc, main);
+    let mains = set.map_or_else(|| vec![main], |s| mastik_core::variant::variants(doc, s));
+    let starts = |m: &NodeId| {
+        doc.get(*m)
+            .and_then(Node::timeline)
+            .is_some_and(|t| t.drive.is_time() && t.start == Start::InView)
+    };
+    let used = || {
+        doc.node_ids().any(|id| {
+            doc.get(id)
+                .is_some_and(|n| n.clock().start == Some(Start::InView))
+                && component::main_of(doc, id).is_some_and(|m| mains.contains(&m))
+        })
+    };
+    if !mains.iter().any(starts) && !used() {
+        return None;
+    }
+    let of = doc.get(set.unwrap_or(main))?;
+    let serial = of.id().to_wire().replace(':', "-");
+    Some(format!(
+        "--m-enter-{}-{serial}",
+        super::dom::slug(of.name())
+    ))
 }
 
 /// The scroller an instance root's main timeline follows when that timeline
@@ -719,6 +758,7 @@ mod tests {
             wait_ms: 0,
             switch: None,
             beside: None,
+            enters: None,
             follows: Follows::Time,
             layout: false,
         };

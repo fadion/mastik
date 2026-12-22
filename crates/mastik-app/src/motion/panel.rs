@@ -1176,41 +1176,45 @@ impl MastikApp {
         let overflow = screen_overflow(doc, owner);
         let can_scroll = main || !frames.is_empty() || overflow > 0.0;
         let face = match t.drive {
-            Drive::Time => match t.start {
-                Start::AfterTransition => "After the transition",
-                Start::WithTransition => "With the transition",
-            },
+            Drive::Time => t.start.label(),
             Drive::Scroll { .. } => "With the scroll",
             Drive::View(_) => "In view",
         };
         let mut out = None;
-        let labels = [
-            "After the transition",
-            "With the transition",
-            "With the scroll",
-            "In view",
-        ];
+        // What only a main's timeline may do is noted so.
+        let mains = "a main's";
+        let starts = Start::ALL.map(|s| (s, if s == Start::InView { mains } else { "" }));
         header_menu(
             ui,
             "motion-plays",
             self::face(face),
-            "What the timeline follows: time from the move that shows the screen, the scroll, \
-             or each use's way through the view",
+            "What the timeline follows: time from the move that shows the screen or from when \
+             each use enters the view, the scroll, or each use's way through the view",
             editable,
             why,
             |ui| {
-                let rows = labels
+                let rows = starts
                     .iter()
-                    .map(|l| (*l, if *l == "In view" { "a main's" } else { "" }));
+                    .map(|(s, note)| (s.label(), *note))
+                    .chain([("With the scroll", ""), ("In view", mains)]);
                 ui.set_width(ui::menu_noted_width(ui.ctx(), rows, false));
                 ui::menu_eyebrow(ui, "Over time");
-                for (s, l) in [
-                    (Start::AfterTransition, "After the transition"),
-                    (Start::WithTransition, "With the transition"),
-                ] {
+                for (s, note) in starts {
                     let on = t.drive.is_time() && s == t.start;
-                    let row = ui::MenuRow::new("", l).selected(on);
-                    if ui::menu_row(ui, row, ui::MENU_ROW_H).clicked() && !on {
+                    let can = main || s != Start::InView;
+                    let row = ui::MenuRow::new("", s.label())
+                        .selected(on)
+                        .note(note)
+                        .enabled(can);
+                    let resp = ui::menu_row(ui, row, ui::MENU_ROW_H);
+                    let resp = match can {
+                        true => resp,
+                        false => resp.on_hover_text(
+                            "Each use of a component starts as it scrolls into view. Make this \
+                             a component to use it",
+                        ),
+                    };
+                    if resp.clicked() && can && !on {
                         let step = match t.drive.is_time() {
                             true => "Change timeline",
                             false => "Timeline plays over time",

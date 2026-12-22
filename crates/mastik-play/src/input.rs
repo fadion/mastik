@@ -307,6 +307,7 @@ impl Player {
             }
         };
         self.check_scrolls();
+        self.start_shown();
         used
     }
 

@@ -872,7 +872,7 @@ impl Walk<'_> {
             // The default shows on load and an interaction state at once, as
             // the player switches them, with no transition to wait for.
             let after = mastik_core::keying::timeline_of(doc, *t).start
-                == mastik_core::motion::Start::AfterTransition;
+                != mastik_core::motion::Start::WithTransition;
             let state = marked.as_ref().is_some_and(|(at, _, ties, ..)| {
                 node.variant()
                     .get(*at)

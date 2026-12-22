@@ -30,11 +30,6 @@ const DIRECTIONS: [(Direction, &str); 4] = [
     (Direction::AlternateReverse, "Back and forth, reversed"),
 ];
 
-const STARTS: [(Start, &str); 2] = [
-    (Start::AfterTransition, "After the transition"),
-    (Start::WithTransition, "With the transition"),
-];
-
 /// *Before and after*, in [`Ends`]'s order on the segmented row.
 const ENDS: [Ends; 4] = [Ends::Design, Ends::First, Ends::Last, Ends::Both];
 const ENDS_WORDS: [&str; 4] = ["Design", "First key", "Last key", "Both"];
@@ -152,15 +147,12 @@ impl MastikApp {
         let half = (w - ui::CARD_COL_GAP) / 2.0;
         let mut next = None;
         let start = clock.start_over(timeline);
-        let word = |list: &[(Start, &'static str)], s| {
-            list.iter().find(|(x, _)| *x == s).map_or("", |(_, l)| *l)
-        };
         ui::labelled(ui, "Start", |ui| {
-            let shown = word(&STARTS, start);
+            let shown = start.label();
             ui::fitted_combo(ui, "clock-start", w, ui::combo_text(shown), shown, |ui| {
                 ui::menu_rows(ui);
-                for (s, l) in STARTS {
-                    if ui.selectable_label(s == start, l).clicked() && s != start {
+                for s in Start::ALL {
+                    if ui.selectable_label(s == start, s.label()).clicked() && s != start {
                         next = Some((
                             InstanceClock {
                                 start: Some(s),
@@ -172,7 +164,10 @@ impl MastikApp {
                 }
             })
             .response
-            .on_hover_text("When the timeline starts against the move that shows this variant");
+            .on_hover_text(
+                "When the timeline starts: against the move that shows this variant, or once \
+                 the instance scrolls into view",
+            );
         });
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;

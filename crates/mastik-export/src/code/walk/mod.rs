@@ -279,6 +279,7 @@ pub(crate) fn page(doc: &Document, res: &Resolved, origins: &[NodeId], component
             .into(),
             ..Default::default()
         }),
+        any_enters: motion::any_enters(doc),
         ..Walk::bare(doc, res)
     };
     // A frame that picks its mode by width is the window: written alone, it
@@ -352,6 +353,12 @@ pub(crate) fn page(doc: &Document, res: &Resolved, origins: &[NodeId], component
             let what = format!("{tracks}{clocks}, written as {n} @keyframes");
             let drive = s.timeline().map(|t| t.drive).unwrap_or_default();
             let played = match (drive, s.component()) {
+                (Drive::Time, true)
+                    if s.timeline()
+                        .is_some_and(|t| t.start == mastik_core::motion::Start::InView) =>
+                {
+                    "played on each use's clock from when it enters view".to_string()
+                }
                 (Drive::Time, true) => "played on each use's clock".to_string(),
                 (Drive::Time, false) => "played on load".to_string(),
                 (Drive::Scroll { frame, from, to }, main) => {
@@ -377,6 +384,13 @@ pub(crate) fn page(doc: &Document, res: &Resolved, origins: &[NodeId], component
         })
         .collect();
     walk.report.lead_motion(played);
+    if walk.enters {
+        walk.report.motion(
+            "Browsers without scroll-triggered animations play what starts on entering the view \
+             as the page loads"
+                .to_string(),
+        );
+    }
     // Reduced motion holds a timeline, never a scroll effect.
     match (walk.scroll_driven, walk.scroll_timeline) {
         (_, true) => walk.report.motion(SCROLL_HELD_WRAPPED.to_string()),
@@ -440,11 +454,19 @@ struct Walk<'a> {
     /// Whether a timeline was, which reduced motion holds where it keeps a
     /// scroll effect.
     scroll_timeline: bool,
+    /// Whether any timeline or use in the document starts on entering the view,
+    /// so one that has none is never searched for them.
+    any_enters: bool,
+    /// Whether a rule was written that waits for the view.
+    enters: bool,
+    /// Each main's trigger ([`Self::trigger`]), by main: it reads the whole
+    /// document and is asked again at every keyed layer.
+    trigger_memo: RefCell<HashMap<NodeId, Option<String>>>,
     /// Set by a child instance root that sets its own clock and is animated
     /// by an instance's timeline around it: the clock of that timeline, which
-    /// the element being built passes down, and the set of properties the root
-    /// reads it in (`motion::passed_set`).
-    parent_clock: Option<(mastik_core::motion::Clock, usize)>,
+    /// the element being built passes down, the set of properties the root
+    /// reads it in (`motion::passed_set`), and its own `motion::trigger_on`.
+    parent_clock: Option<(mastik_core::motion::Clock, usize, Option<String>)>,
     /// The strokes whose keyed trim a picture wrote as a dash pattern its
     /// element's `--m-trim-*` reach, by layer and stroke.
     trims_written: Vec<(NodeId, mastik_core::ItemId)>,
@@ -552,6 +574,9 @@ impl<'a> Walk<'a> {
             timelines: Vec::new(),
             scroll_driven: false,
             scroll_timeline: false,
+            any_enters: false,
+            enters: false,
+            trigger_memo: RefCell::default(),
             parent_clock: None,
             trims_written: Vec::new(),
         }

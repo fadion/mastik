@@ -19,13 +19,18 @@ impl Walk<'_> {
         }
         // An instance root sets the clock its inside plays its main's timeline on.
         let root = component::instance_root(doc, node.id()) == Some(node.id());
-        let sets_clock = root
-            && motion::instance_clock(doc, node.id(), self.file.shown, used).is_some_and(|decls| {
-                for (p, v) in decls {
-                    el.set(p, v);
-                }
-                true
-            });
+        let trigger = component::main_of(doc, node.id())
+            .filter(|_| root)
+            .and_then(|m| self.trigger(m));
+        let trigger = trigger.as_deref();
+        let sets_clock =
+            root && motion::instance_clock(doc, node.id(), self.file.shown, used, trigger)
+                .is_some_and(|decls| {
+                    for (p, v) in decls {
+                        el.set(p, v);
+                    }
+                    true
+                });
         if sets_clock {
             let screen = self.counted(node.id());
             self.count(screen, 0, 1);
@@ -57,6 +62,16 @@ impl Walk<'_> {
             let name = motion::view_timeline_name(doc, main);
             el.set("view-timeline", format!("{name} block"));
         }
+        // And the trigger its layers start on, in scope for them alone, so two
+        // uses each start on their own.
+        if let Some(name) = names_view.and_then(|m| self.trigger(m)) {
+            let from = px(mastik_core::motion::SHOWS_PX);
+            el.set(
+                "timeline-trigger",
+                format!("{name} view(block) entry {from} exit 100%"),
+            );
+            el.set("trigger-scope", name);
+        }
         let Some(screen) = scope.screen else { return };
         if used && (scope.screen == Some(node.id()) || el.instance.is_none()) {
             // The use's placement wins over its root's own rule, so it carries
@@ -81,6 +96,14 @@ impl Walk<'_> {
                 .unwrap_or_default()
         };
         let timeline = timeline_of(scope.main.unwrap_or(screen));
+        // What a main's timeline starts on where its use sets no start.
+        let own_start = |this: &Self, main: NodeId| {
+            let t = timeline_of(main);
+            let name = this.trigger(main).filter(|_| t.drive.is_time())?;
+            let waits = t.start == mastik_core::motion::Start::InView;
+            Some(motion::trigger_on(&name, waits))
+        };
+        let start = scope.main.and_then(|m| own_start(self, m));
         // A root setting its own clock reads the one around it otherwise: a
         // screen's as written, an instance's through what its parent passes down.
         let reads = match (scope.main, sets_clock) {
@@ -88,7 +111,7 @@ impl Walk<'_> {
             (Some(_), _) if scope.screen == Some(node.id()) => motion::Reads::Instance,
             (Some(_), true) => {
                 let set = motion::passed_set(doc, node.id());
-                self.parent_clock = Some((timeline.clock(), set));
+                self.parent_clock = Some((timeline.clock(), set, start.clone()));
                 motion::Reads::Parent(set)
             }
             (Some(_), false) => motion::Reads::Instance,
@@ -190,6 +213,13 @@ impl Walk<'_> {
             _ => self.counted(screen),
         };
         self.count(counted, anims.len() + own_anims.len(), 0);
+        let enters = start.and_then(|s| motion::enters_value(reads, &s));
+        let own_enters = scope
+            .own_main
+            .filter(|_| both)
+            .and_then(|m| own_start(self, m))
+            .and_then(|s| motion::enters_value(motion::Reads::Instance, &s));
+        self.enters |= enters.is_some() || own_enters.is_some();
         let parent = motion::Motion {
             length_ms: timeline.length_ms,
             clock: timeline.clock(),
@@ -206,6 +236,7 @@ impl Walk<'_> {
                 false => None,
             },
             beside: None,
+            enters,
             follows,
             layout: false,
         };
@@ -222,12 +253,26 @@ impl Walk<'_> {
                     wait_ms: 0,
                     switch: None,
                     beside: (!parent.anims.is_empty()).then(|| Box::new(parent)),
+                    enters: own_enters,
                     follows: own_follows,
                     layout: false,
                 }
             }
             None => parent,
         }));
+    }
+
+    /// The trigger `main`'s root names (`motion::trigger_name`), worked out once.
+    fn trigger(&self, main: NodeId) -> Option<String> {
+        if !self.any_enters {
+            return None;
+        }
+        let known = self.trigger_memo.borrow().get(&main).cloned();
+        known.unwrap_or_else(|| {
+            let name = motion::trigger_name(self.doc, main);
+            self.trigger_memo.borrow_mut().insert(main, name.clone());
+            name
+        })
     }
 
     /// Writes a scrolling frame as a scroll container on its axis, with no
@@ -383,6 +428,7 @@ impl Walk<'_> {
             wait_ms: 0,
             switch: None,
             beside: None,
+            enters: None,
             follows: motion::Follows::Scroll {
                 timeline: format!(
                     "scroll(nearest {})",
@@ -506,6 +552,7 @@ impl Walk<'_> {
             wait_ms: 0,
             switch: None,
             beside: None,
+            enters: None,
             follows: motion::Follows::Scroll {
                 timeline,
                 range: format!("{}px {}px", fmt(from), fmt(to)),

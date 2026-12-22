@@ -1204,6 +1204,7 @@ fn start_word(s: crate::motion::Start) -> &'static str {
     match s {
         Start::AfterTransition => "after the transition",
         Start::WithTransition => "with the transition",
+        Start::InView => "on entering the view",
     }
 }
 

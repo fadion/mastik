@@ -46,6 +46,7 @@ Decided non-goals are in `docs/non-goals.md`.
 - **A motion path is travelled from where the layer stands, not on the path**: the layer moves by the route between the distance its design shows and the distance played, so the stored design stays the timeline at its design time with no field for the distance. Its reference dangles as a prototype target does but no copy within a document remaps it, since the shape is what is travelled, not its place; vendoring a kit main does, as the published id names nothing in the consumer (`design/motion.md`, *Motion along a path*).
 - **A scroll-driven timeline's keys keep their milliseconds**: the scroll range is laid over the length as CSS lays keyframe percentages over `animation-range`, so the evaluator, the doors and the tracks' format are those of time, and a range change stretches the keys (`design/motion.md`, *Scroll-driven timelines*).
 - **In view is a main's timeline only**, each use its own subject: a plain layer's reveal is a component. Revisit if dogfooding finds the component step is the friction.
+- **Entering the view may start a timeline that then plays over time, as a `Start` rather than a `Drive`**, so a use's delay, speed and repeat and a list's stagger apply. Code export writes it as CSS's `animation-trigger` with no script, and a browser without triggers plays it as the page loads rather than leaving anything hidden (`design/motion.md`, *Starting on entering the view*).
 
 ## Operations and the commit
 

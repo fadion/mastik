@@ -13,7 +13,7 @@ use crate::svg::fmt;
 use mastik_core::kurbo::Point;
 use mastik_core::motion::eval::{sample, segment_progress, settle_ms};
 use mastik_core::motion::{
-    Clock, Direction, Drive, Ease, Ends, Jump, Key, Property, Repeat, Timeline, Track, Value,
+    Clock, Direction, Drive, Ease, Ends, Jump, Key, Property, Repeat, Start, Timeline, Track, Value,
 };
 use mastik_core::peniko::Color;
 use mastik_core::prototype::Easing;
@@ -94,6 +94,10 @@ pub(crate) struct Motion {
     /// both owners the timeline around it, its main's being this one; for a
     /// layer with a scroll effect, the effect.
     pub beside: Option<Box<Motion>>,
+    /// Its `animation-trigger` when its timeline, or a use of it, starts on
+    /// entering the view ([`enters_value`]); `None` where none does, and the
+    /// rule is written without one.
+    pub enters: Option<String>,
     /// What its progress follows: the clock, or a scroll or view timeline.
     pub follows: Follows,
     /// Kept under reduced motion, so the sheet writes it outside the wrap: a
@@ -179,18 +183,50 @@ pub(crate) fn passed_set(doc: &Document, root: NodeId) -> usize {
 
 /// The properties of set `set` ([`PASSED`]) an element sets for the instance
 /// roots directly in it that set their own clock: the instance clock around
-/// them, as it reads there, with the timeline's own, `clock`, as fallbacks.
-pub(crate) fn parent_clock(clock: &Clock, set: usize) -> Vec<(&'static str, String)> {
+/// them, as it reads there, with the timeline's own, `clock` and `enters` (its
+/// [`trigger_on`], when any use of it starts on entering the view), as fallbacks.
+pub(crate) fn parent_clock(
+    clock: &Clock,
+    set: usize,
+    enters: Option<&str>,
+) -> Vec<(&'static str, String)> {
     let w = words(clock);
     let [delay, iter, dir, speed, fill, play] = PASSED[set];
-    vec![
+    let start = enters.map(|own| (PASSED_START[set], format!("var(--m-start, {own})")));
+    let mut out = vec![
         (delay, format!("var(--m-delay, {}ms)", clock.delay_ms)),
         (iter, format!("var(--m-iter, {})", w.iter)),
         (dir, format!("var(--m-dir, {})", w.dir)),
         (speed, format!("var(--m-speed, {})", fmt(w.speed))),
         (fill, format!("var(--m-fill, {})", w.fill)),
         (play, "var(--m-play, running)".into()),
-    ]
+    ];
+    out.extend(start);
+    out
+}
+
+/// The property each set of [`PASSED`] passes the start in.
+const PASSED_START: [&str; 2] = ["--p-start", "--q-start"];
+
+/// The `animation-trigger` a use of the trigger `name` plays on: once, from
+/// when it enters the view, or with none, from when it is drawn.
+pub(crate) fn trigger_on(name: &str, waits: bool) -> String {
+    match waits {
+        true => format!("{name} play-once"),
+        false => "none".into(),
+    }
+}
+
+/// [`Motion::enters`] for a timeline read by `reads`, whose own [`trigger_on`]
+/// is `own`: what the use sets, else the timeline's. `None` for a screen's,
+/// which never waits.
+pub(crate) fn enters_value(reads: Reads, own: &str) -> Option<String> {
+    let set = match reads {
+        Reads::Instance => "--m-start",
+        Reads::Parent(set) => PASSED_START[set],
+        Reads::Screen | Reads::Fixed => return None,
+    };
+    Some(format!("var({set}, {own})"))
 }
 
 /// One track as one `@keyframes`, named by the element's class and `suffix`.
@@ -331,11 +367,15 @@ fn under_main(doc: &Document, id: NodeId, shown: Option<NodeId>) -> bool {
 /// the clock when any variant plays, and a setting that follows the timeline
 /// is `initial`, which sends each variant's `var()` to its own timeline's
 /// fallback while still shutting out an outer use's value.
+///
+/// `trigger` names the main's trigger when any use of it starts on entering the
+/// view, and the use says in `--m-start` whether it is one that waits.
 pub(crate) fn instance_clock(
     doc: &Document,
     root: NodeId,
     shown: Option<NodeId>,
     uses: bool,
+    trigger: Option<&str>,
 ) -> Option<Vec<(&'static str, String)>> {
     let main = component::main_of(doc, root)?;
     if under_main(doc, root, shown) {
@@ -365,7 +405,13 @@ pub(crate) fn instance_clock(
         let w = words(&own.over(&Timeline::default()));
         let or_initial = |set: bool, v: String| if set { v } else { "initial".into() };
         let late = stagger_ms(doc, root, own.repeat == Some(Repeat::Hold));
-        return Some(vec![
+        let held = own.repeat == Some(Repeat::Hold);
+        let start = trigger.map(|name| {
+            let waits = own.start == Some(Start::InView) && !held;
+            let v = trigger_on(name, waits);
+            ("--m-start", or_initial(own.start.is_some() || held, v))
+        });
+        let mut out = vec![
             (
                 "--m-delay",
                 or_initial(
@@ -377,11 +423,10 @@ pub(crate) fn instance_clock(
             ("--m-dir", or_initial(own.direction.is_some(), w.dir.into())),
             ("--m-speed", or_initial(own.speed.is_some(), fmt(w.speed))),
             ("--m-fill", or_initial(own.ends.is_some(), w.fill.into())),
-            (
-                "--m-play",
-                or_initial(own.repeat == Some(Repeat::Hold), "paused".into()),
-            ),
-        ]);
+            ("--m-play", or_initial(held, "paused".into())),
+        ];
+        out.extend(start);
+        return Some(out);
     }
     if !over_time(main) {
         return None;
@@ -413,7 +458,8 @@ pub(crate) fn instance_clock(
         .copied()
         .filter(|t| t.check().is_ok())
         .unwrap_or_default();
-    let c = doc.get(root)?.clock().over(&timeline);
+    let own = doc.get(root)?.clock();
+    let c = own.over(&timeline);
     let words = words(&c);
     let late = stagger_ms(doc, root, c.repeat == Repeat::Hold);
     let mut out = vec![
@@ -425,6 +471,9 @@ pub(crate) fn instance_clock(
     ];
     if c.repeat == Repeat::Hold {
         out.push(("--m-play", "paused".into()));
+    }
+    if let Some(name) = trigger {
+        out.push(("--m-start", trigger_on(name, own.waits_for_view(&timeline))));
     }
     Some(out)
 }
@@ -1145,6 +1194,8 @@ fn clock_decls(m: &Motion) -> Vec<(&'static str, String)> {
     if matches!(m.reads, Reads::Instance | Reads::Parent(_)) {
         out.push(("animation-play-state", format!("var({p}-play, running)")));
     }
+    // A browser that knows no triggers drops it and plays as the page loads.
+    out.extend(m.enters.clone().map(|t| ("animation-trigger", t)));
     out
 }
 
@@ -1171,6 +1222,7 @@ fn all_decls(m: &Motion) -> Vec<(&'static str, String)> {
                     "animation-delay" => "0s",
                     "animation-iteration-count" => "1",
                     "animation-direction" => "normal",
+                    "animation-trigger" => "none",
                     _ => "running",
                 }
                 .to_string()

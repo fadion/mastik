@@ -167,7 +167,8 @@ impl Player {
         // A timeline waiting for a move the re-clone cut starts now.
         let now = self.now;
         for clock in self.timelines.clocks.values_mut() {
-            if let crate::timeline::Clock::Running { start } = clock
+            use crate::timeline::Clock;
+            if let Clock::Running { start } | Clock::Waiting { from: start, .. } = clock
                 && *start > now
             {
                 *start = now;

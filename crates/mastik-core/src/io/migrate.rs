@@ -58,6 +58,7 @@ pub(crate) fn migrate(mut value: Value) -> Result<Value, IoError> {
             27 => migrate_27_to_28(&mut value),
             28 => migrate_28_to_29(&mut value),
             29 => migrate_29_to_30(&mut value),
+            30 => migrate_30_to_31(&mut value),
             other => return Err(IoError::UnsupportedVersion(other)),
         }
     }
@@ -652,6 +653,20 @@ fn migrate_29_to_30(value: &mut Value) {
         .filter(|d| d.is_object())
     {
         inner["schema_version"] = Value::from(30u32);
+    }
+}
+
+/// v30 → v31: a timeline's or a clock's `start` may be `InView`
+/// (`motion::Start`). A number only: a v30 file holds none, and the older build
+/// could not read the word.
+fn migrate_30_to_31(value: &mut Value) {
+    value["schema_version"] = Value::from(31u32);
+    if let Some(inner) = value
+        .get_mut("published")
+        .and_then(|p| p.get_mut("document"))
+        .filter(|d| d.is_object())
+    {
+        inner["schema_version"] = Value::from(31u32);
     }
 }
 

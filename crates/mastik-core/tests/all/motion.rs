@@ -162,6 +162,68 @@ fn a_drive_round_trips_and_the_door_checks_it() {
     ));
 }
 
+/// Starting on entering the view is a main's timeline's and any instance's clock,
+/// never a screen's, and saves and loads as it was. A held use waits for nothing,
+/// nor does one whose timeline follows the scroll.
+///
+/// flip: `Timeline::check_owner` without its start arm → fails at "a screen has no
+/// use to enter".
+#[test]
+fn a_start_on_entering_the_view_is_a_mains() {
+    use mastik_core::motion::{Drive, InstanceClock, Start, ViewRange, shows};
+    let (mut doc, _, screen, card) = screen();
+    let enters = Timeline {
+        start: Start::InView,
+        ..Timeline::default()
+    };
+    let set = |id| {
+        Transaction(vec![Operation::SetTimeline {
+            id,
+            timeline: Some(enters),
+        }])
+    };
+    assert!(
+        matches!(
+            doc.apply(&set(screen)),
+            Err(OpError::BadMotion(MotionError::EntersOnScreen))
+        ),
+        "a screen has no use to enter"
+    );
+    doc.apply(&Transaction(vec![Operation::SetComponent {
+        id: card,
+        component: true,
+    }]))
+    .expect("a main");
+    doc.apply(&set(card)).expect("taken");
+    assert_eq!(
+        round_trip(&doc).get(card).unwrap().timeline(),
+        Some(&enters)
+    );
+
+    let waits = |clock: InstanceClock, t: &Timeline| clock.waits_for_view(t);
+    assert!(waits(InstanceClock::default(), &enters), "the timeline's");
+    let own = |start| InstanceClock {
+        start: Some(start),
+        ..InstanceClock::default()
+    };
+    assert!(waits(own(Start::InView), &Timeline::default()), "its own");
+    assert!(!waits(own(Start::WithTransition), &enters), "set apart");
+    let held = InstanceClock {
+        repeat: Some(Repeat::Hold),
+        ..InstanceClock::default()
+    };
+    assert!(!waits(held, &enters), "one frame waits for nothing");
+    let scrolled = Timeline {
+        drive: Drive::View(ViewRange::Enter),
+        ..enters
+    };
+    assert!(!waits(InstanceClock::default(), &scrolled), "no clock");
+
+    assert!(!shows(100.0, 30.0, 100.0), "flush below shows nothing");
+    assert!(shows(99.0, 30.0, 100.0) && shows(-30.0, 30.0, 100.0));
+    assert!(!shows(-31.0, 30.0, 100.0), "gone past the top");
+}
+
 /// A frame left holding an in-view timeline (a main made a plain frame, as an
 /// import with *Components* off does) can be changed to play over time and the
 /// change undone: the undo puts the view drive back.

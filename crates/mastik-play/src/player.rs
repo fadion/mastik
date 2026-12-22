@@ -627,6 +627,7 @@ impl Player {
         self.advance_anims();
         self.fire_drops();
         self.check_scrolls();
+        self.start_shown();
         if self
             .flash
             .is_some_and(|f| self.now - f >= crate::anim::FLASH_MS)

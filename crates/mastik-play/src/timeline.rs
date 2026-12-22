@@ -7,7 +7,8 @@
 //! it where it stands, and showing the screen again replays it from the start.
 //! Clocks are kept by owner id, so a re-clone of the copy keeps them running.
 //! Each instance is an owner too: it plays the timeline of the main it shows on
-//! its own clock, from when its frame is shown or it switches variant.
+//! its own clock, from when its frame is shown or it switches variant, or, when it
+//! starts on entering the view, from when it next shows in its scroller's view.
 
 use crate::anim::{Look, Patches};
 use crate::motion::{At, played, pose, timeline_at};
@@ -25,6 +26,10 @@ pub(crate) enum Clock {
     /// Playing since `start` on play's clock, which lies ahead while the move
     /// that showed the owner still runs.
     Running { start: f64 },
+    /// Standing at its start until its owner shows in the view, looked for from
+    /// `from` on. `missed` once a look found it out of view, so it starts when it
+    /// enters rather than at `from`.
+    Waiting { from: f64, missed: bool },
     /// Stopped when its owner was left, `elapsed` ms in: the pose it holds
     /// while the owner is still drawn leaving.
     Left { elapsed: f64 },
@@ -45,6 +50,10 @@ pub(crate) struct Timelines {
     /// it shows is, both in the screen's units: a screen's own scroll, which a
     /// timeline following it reads. The window sets them each frame.
     pub(crate) stage: (f64, f64),
+    /// Whether the window has told the stage since the screen was shown. Until
+    /// then `stage` is the last screen's, or none, and says nothing of what
+    /// shows.
+    pub(crate) stage_told: bool,
 }
 
 /// What a scroll-driven timeline reads its offset from.
@@ -72,11 +81,11 @@ impl Player {
     /// The stage's scroll of the shown screen, `offset` down from its top, and
     /// the height of the room it shows, in the screen's units: what a timeline
     /// following the screen's own scroll reads. Under *Fit* the offset is 0. A
-    /// take being recorded records a change as
-    /// [`Input::StageScroll`](crate::Input::StageScroll).
+    /// take being recorded records a change, and the first of each screen shown,
+    /// as [`Input::StageScroll`](crate::Input::StageScroll).
     pub fn set_stage_scroll(&mut self, offset: f64, view: f64) {
         let stage = (offset.max(0.0), view.max(0.0));
-        if stage == self.timelines.stage {
+        if stage == self.timelines.stage && self.timelines.stage_told {
             return;
         }
         if let Some(r) = &mut self.recording {
@@ -85,6 +94,77 @@ impl Player {
                 .push((self.now, crate::Input::StageScroll { offset, view }));
         }
         self.timelines.stage = stage;
+        // No height is no window yet: a take opens with what it had.
+        self.timelines.stage_told = stage.1 > 0.0;
+        self.start_shown();
+    }
+
+    /// Start each clock whose owner has come into view. Asked whenever time, an
+    /// input or the stage moves, so an entrance starts where a take replays it.
+    pub(crate) fn start_shown(&mut self) {
+        let waiting: Vec<(NodeId, f64, bool)> = self
+            .timelines
+            .clocks
+            .iter()
+            .filter_map(|(owner, clock)| match clock {
+                Clock::Waiting { from, missed } if self.now >= *from => {
+                    Some((*owner, *from, *missed))
+                }
+                _ => None,
+            })
+            .collect();
+        for (owner, from, missed) in waiting {
+            let clock = match (self.shows(owner), missed) {
+                (None, _) => continue,
+                (Some(false), _) => Clock::Waiting { from, missed: true },
+                (Some(true), true) => Clock::Running { start: self.now },
+                (Some(true), false) => Clock::Running { start: from },
+            };
+            self.timelines.clocks.insert(owner, clock);
+        }
+    }
+
+    /// Whether the use `owner` shows in its scroller's view, `None` until the
+    /// window has told the stage it is measured against. An overlay lies over
+    /// the stage, which never scrolls it, so what it holds outside a scrolling
+    /// frame shows at once.
+    fn shows(&self, owner: NodeId) -> Option<bool> {
+        if self.scroller_above(owner) == Scroller::Stage {
+            if self.top_frame(owner) != Some(self.screen) {
+                return Some(true);
+            }
+            if !self.timelines.stage_told {
+                return None;
+            }
+        }
+        Some(
+            self.in_view(owner)
+                .is_none_or(|(top, height, view)| mastik_core::motion::shows(top, height, view)),
+        )
+    }
+
+    /// The clock `owner` starts on, the move that shows it ending at `moved`.
+    fn first_clock(&self, owner: NodeId, moved: Option<f64>) -> Clock {
+        let from = match (self.played_by(owner).2, moved) {
+            (Start::WithTransition, _) | (_, None) => self.now,
+            (_, Some(end)) => end,
+        };
+        match self.waits_for_view(owner) {
+            true => Clock::Waiting {
+                from,
+                missed: false,
+            },
+            false => Clock::Running { start: from },
+        }
+    }
+
+    /// Whether `owner` is a use whose timeline starts on entering the view.
+    fn waits_for_view(&self, owner: NodeId) -> bool {
+        self.is_instance_root(owner)
+            && self
+                .doc
+                .get(owner)
+                .is_some_and(|n| n.clock().waits_for_view(&self.played_by(owner).0))
     }
 
     /// Find the layers whose tracks play, each with its owners: a top-level
@@ -156,13 +236,8 @@ impl Player {
         };
         let moved = timing.map(|(from, t)| from + crate::motion::duration(&t));
         for owner in self.owners_in(frame) {
-            let start = match (self.played_by(owner).2, moved) {
-                (Start::AfterTransition, Some(end)) => end,
-                _ => self.now,
-            };
-            self.timelines
-                .clocks
-                .insert(owner, Clock::Running { start });
+            let clock = self.first_clock(owner, moved);
+            self.timelines.clocks.insert(owner, clock);
         }
     }
 
@@ -172,19 +247,17 @@ impl Player {
     pub(crate) fn restart_instance(&mut self, instance: NodeId, morph: Option<f64>) {
         self.find_tracks();
         for owner in self.owners_in(instance) {
-            let start = match (self.played_by(owner).2, morph) {
-                (Start::AfterTransition, Some(ms)) => self.now + ms,
-                _ => self.now,
-            };
-            self.timelines
-                .clocks
-                .insert(owner, Clock::Running { start });
+            let clock = self.first_clock(owner, morph.map(|ms| self.now + ms));
+            self.timelines.clocks.insert(owner, clock);
         }
     }
 
     /// A list in `frame` has been made again in play: its new `copies` are
     /// posed, and while `frame` is shown each instance among them runs on the
-    /// frame's clock, so the rows stay in step with the timeline around them.
+    /// frame's clock, so the rows stay in step with the timeline around them. One
+    /// that starts on entering the view and already shows is taken to have
+    /// entered with the frame, so an edit of the table never replays a row on
+    /// screen; one out of view waits.
     pub(crate) fn take_up_timelines(&mut self, copies: &[NodeId], frame: Option<NodeId>) {
         let doc = &self.doc;
         self.timelines.clocks.retain(|id, _| doc.get(*id).is_some());
@@ -198,6 +271,14 @@ impl Player {
             .unwrap_or(Clock::Running { start: self.now });
         for &copy in copies {
             for owner in self.owners_in(copy) {
+                let clock = match (clock, self.waits_for_view(owner)) {
+                    (Clock::Running { start: from }, true) => Clock::Waiting {
+                        from,
+                        missed: false,
+                    },
+                    (Clock::Waiting { from, .. }, false) => Clock::Running { start: from },
+                    (clock, _) => clock,
+                };
                 self.timelines.clocks.insert(owner, clock);
             }
         }
@@ -215,10 +296,12 @@ impl Player {
     /// the pose they had while a transition still draws it, and go when none does.
     pub(crate) fn stop_timeline(&mut self, frame: NodeId) {
         for owner in self.owners_in(frame) {
-            if let Some(Clock::Running { start }) = self.timelines.clocks.get(&owner).copied() {
-                let elapsed = self.now - start;
-                self.timelines.clocks.insert(owner, Clock::Left { elapsed });
-            }
+            let elapsed = match self.timelines.clocks.get(&owner) {
+                Some(Clock::Running { start }) => self.now - start,
+                Some(Clock::Waiting { from, .. }) => (self.now - from).min(0.0),
+                Some(Clock::Left { .. }) | None => continue,
+            };
+            self.timelines.clocks.insert(owner, Clock::Left { elapsed });
         }
         self.drop_left_timelines();
     }
@@ -235,7 +318,7 @@ impl Player {
             .iter()
             .filter(|(owner, clock)| match clock {
                 _ if self.doc.get(**owner).is_none() => true,
-                Clock::Running { .. } => false,
+                Clock::Running { .. } | Clock::Waiting { .. } => false,
                 Clock::Left { .. } => !self.top_frame(**owner).is_some_and(|f| drawn.contains(&f)),
             })
             .map(|(owner, _)| *owner)
@@ -297,6 +380,9 @@ impl Player {
         }
         let elapsed = match clock_now {
             Clock::Running { start } => self.now - start,
+            // CSS pauses an untriggered animation at time 0: its delay is still
+            // ahead, and a negative one shows its frame part-way in.
+            Clock::Waiting { from, .. } => (self.now - from).min(0.0),
             Clock::Left { elapsed } => *elapsed,
         } - late;
         match timeline_at(&clock, length, elapsed) {
@@ -597,8 +683,14 @@ impl Player {
         let mut playing = false;
         let mut due: Option<f64> = None;
         for (owner, clock) in &self.timelines.clocks {
-            let Clock::Running { start } = *clock else {
-                continue;
+            let (start, waiting) = match *clock {
+                Clock::Running { start } => (start, false),
+                // One look at `from`; after a miss only a scroll brings it in.
+                Clock::Waiting {
+                    from,
+                    missed: false,
+                } => (from, true),
+                Clock::Waiting { missed: true, .. } | Clock::Left { .. } => continue,
             };
             // The latest any layer it poses plays: a list row runs late by its
             // stagger, as `pose_now` applies it.
@@ -616,6 +708,10 @@ impl Player {
             else {
                 continue;
             };
+            if waiting {
+                due = Some(due.map_or(start, |d| d.min(start)));
+                continue;
+            }
             let (timeline, clock, _) = self.played_by(*owner);
             // A scroll redraws what follows it; time asks for nothing.
             if !timeline.drive.is_time() {

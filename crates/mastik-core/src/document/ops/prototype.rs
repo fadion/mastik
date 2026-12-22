@@ -63,8 +63,8 @@ impl Document {
             let main = self.nodes.get(&id).is_some_and(|n| n.component());
             // Not while restoring: an undo puts back the timeline a file or an
             // import left on a frame, or the step could never be undone.
-            if !self.restoring && matches!(t.drive, crate::motion::Drive::View(_)) && !main {
-                return Err(OpError::BadMotion(crate::motion::MotionError::ViewOnScreen));
+            if !self.restoring {
+                t.check_owner(main).map_err(OpError::BadMotion)?;
             }
         }
         let node = self.nodes.get_mut(&id).ok_or(OpError::NoSuchNode(id))?;

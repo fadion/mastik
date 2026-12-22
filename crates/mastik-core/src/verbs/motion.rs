@@ -477,9 +477,7 @@ pub(super) fn set_timeline(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
     if let Some(t) = &next {
         t.check().map_err(|e| a.invalid("timeline", e))?;
         let main = ctx.doc.get(id).is_some_and(|n| n.component());
-        if matches!(t.drive, Drive::View(_)) && !main {
-            return Err(a.invalid("timeline", crate::motion::MotionError::ViewOnScreen));
-        }
+        t.check_owner(main).map_err(|e| a.invalid("timeline", e))?;
         // A named scroller is one of the owner's, as the editor's menu offers;
         // a drive already written stands, though its frame stopped scrolling.
         if let Drive::Scroll { frame: Some(f), .. } = t.drive

@@ -706,6 +706,7 @@ impl Player {
             let room = (self.size(to).height - view).max(0.0);
             self.timelines.stage.0 = offset.min(room);
         }
+        self.timelines.stage_told = false;
         if let Some(page) = self.doc.page_of(to) {
             self.page = page;
         }

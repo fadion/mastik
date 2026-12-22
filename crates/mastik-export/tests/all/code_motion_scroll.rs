@@ -4,7 +4,9 @@
 //! each timeline follows.
 
 use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
-use mastik_core::motion::{Drive, Ease, Key, Property, Timeline, Track, Value, ViewRange};
+use mastik_core::motion::{
+    Drive, Ease, InstanceClock, Key, Property, Start, Timeline, Track, Value, ViewRange,
+};
 use mastik_core::peniko::Color;
 use mastik_core::prototype::{
     Easing, EffectEnds, LayerPlay, Pin, ScrollAxis, ScrollEffect, ScrollProp,
@@ -893,6 +895,265 @@ fn the_browser_plays_a_use_entering_view_as_the_evaluator_does() {
             "at {offset} px: browser {got}, evaluator {want}"
         );
     }
+}
+
+/// `reveal`, its main starting on entering the view instead of following it.
+fn entering() -> (Document, Resolved, NodeId, NodeId) {
+    let (mut doc, _, screen, used) = reveal();
+    let main = mastik_core::component::main_of(&doc, used).unwrap();
+    doc.apply(&Transaction(vec![Operation::SetTimeline {
+        id: main,
+        timeline: Some(Timeline {
+            length_ms: 1000,
+            start: Start::InView,
+            ..Timeline::default()
+        }),
+    }]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    (doc, res, screen, used)
+}
+
+/// A use that starts on entering the view plays over time on its clock, on a
+/// trigger its root names in scope for itself, and a use that starts otherwise
+/// says so; the report says what a browser without triggers does.
+///
+/// flip: `clock_decls` without the trigger → fails at "the rule waits on it";
+/// `instance_clock` without its start → fails at "a use set apart".
+#[test]
+fn a_use_starting_in_view_waits_for_its_trigger() {
+    let (mut doc, res, screen, used) = entering();
+    let main = mastik_core::component::main_of(&doc, used).unwrap();
+    let name = format!("--m-enter-reveal-{}", main.to_wire().replace(':', "-"));
+    let out = Target::Html.export(&doc, &res, &[screen]);
+    let css = file(&out, "styles.css");
+    assert!(
+        css.contains(&format!(
+            "timeline-trigger: {name} view(block) entry 1px exit 100%;"
+        )),
+        "{css}"
+    );
+    assert!(css.contains(&format!("trigger-scope: {name};")), "{css}");
+    assert!(
+        css.contains(&format!("--m-start: {name} play-once;")),
+        "{css}"
+    );
+    assert!(
+        css.contains(&format!(
+            "animation-trigger: var(--m-start, {name} play-once);"
+        )),
+        "the rule waits on it: {css}"
+    );
+    assert!(
+        css.contains("animation-duration: calc(1000ms / var(--m-speed, 1));"),
+        "over time: {css}"
+    );
+    assert!(
+        out.motion
+            .iter()
+            .any(|l| l.contains("without scroll-triggered animations")),
+        "{:?}",
+        out.motion
+    );
+    // A component's file names the trigger on its root; its use leaves the start
+    // to the timeline.
+    let react = Target::React.export(&doc, &res, &[screen]);
+    let component = file(&react, "components/Reveal.module.css");
+    assert!(
+        component.contains(&format!("timeline-trigger: {name} view(block)")),
+        "{component}"
+    );
+    let app = file(&react, "App.module.css");
+    assert!(app.contains("--m-start: initial;"), "{app}");
+
+    doc.apply(&Transaction(vec![Operation::SetClock {
+        id: used,
+        clock: InstanceClock {
+            start: Some(Start::WithTransition),
+            ..InstanceClock::default()
+        },
+    }]))
+    .unwrap();
+    let css = file(&Target::Html.export(&doc, &res, &[screen]), "styles.css");
+    assert!(css.contains("--m-start: none;"), "a use set apart: {css}");
+}
+
+/// A use of a main that never starts on entering the view writes none of it,
+/// though another main in the document does.
+///
+/// flip: `trigger_name` naming every main's → fails here.
+#[test]
+fn nothing_waits_where_nothing_enters() {
+    let (mut doc, _, screen, used) = reveal();
+    let main = mastik_core::component::main_of(&doc, used).unwrap();
+    let other = IdSource::new(0x5F).mint();
+    let start = |id, start| Operation::SetTimeline {
+        id,
+        timeline: Some(Timeline {
+            start,
+            ..Timeline::default()
+        }),
+    };
+    doc.apply(&Transaction(vec![
+        Operation::CreateNode {
+            id: other,
+            parent: doc.first_page(),
+            index: 2,
+            kind: frame(40.0, 40.0),
+            transform: Some(Affine::translate((600.0, 200.0))),
+            name: Some("Other".into()),
+        },
+        Operation::SetComponent {
+            id: other,
+            component: true,
+        },
+        start(other, Start::InView),
+        start(main, Start::AfterTransition),
+    ]))
+    .unwrap();
+    let res = Resolved::rebuild(&doc);
+    let css = file(&Target::Html.export(&doc, &res, &[screen]), "styles.css");
+    for word in ["trigger", "--m-start"] {
+        assert!(!css.contains(word), "{word}: {css}");
+    }
+}
+
+/// The face's opacity in the browser 700 ms in, half a second after `scroll` then
+/// runs, and nearly a second after that, on the wall clock: a trigger fires only
+/// at a drawn frame, and virtual time draws two. An open document in an `<iframe>`
+/// holds the page's load, which the dump waits for, until it is done.
+fn face_over_time(
+    doc: &Document,
+    screen: NodeId,
+    browser: &std::path::Path,
+    scroll: &str,
+) -> [f64; 3] {
+    let res = Resolved::rebuild(doc);
+    let out = Target::Html.export_with(
+        doc,
+        &res,
+        &[screen],
+        &mastik_export::code::Options {
+            reduced_motion_wrap: false,
+        },
+    );
+    let dir = std::env::temp_dir().join(format!(
+        "mastik-motion-enter-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    mastik_export::code::fidelity::write_page(&out, &dir).unwrap();
+    let index = dir.join("index.html");
+    let script = format!(
+        "<iframe hidden></iframe><script>\
+         const held = document.querySelector('iframe').contentDocument;\
+         held.open(); held.write('-');\
+         const wait = (ms) => new Promise((r) => setTimeout(r, ms));\
+         const seen = [];\
+         const look = () => seen.push(getComputedStyle(document.querySelector('.face')).opacity);\
+         (function f() {{ requestAnimationFrame(f); }})();\
+         (async () => {{\
+           await wait(700); look(); {scroll};\
+           await wait(500); look();\
+           await wait(900); look();\
+           document.body.dataset.seen = seen.join(' '); held.close();\
+         }})();</script></body>"
+    );
+    let html = std::fs::read_to_string(&index)
+        .unwrap()
+        .replace("</body>", &script);
+    std::fs::write(&index, html).unwrap();
+    let args = [
+        "--disable-gpu".to_string(),
+        "--window-size=600,600".to_string(),
+        "--dump-dom".to_string(),
+        format!("file://{}", index.display()),
+    ];
+    let dom = mastik_export::code::fidelity::headless(browser, &dir, &args).expect("it runs");
+    let _ = std::fs::remove_dir_all(&dir);
+    let dom = String::from_utf8_lossy(&dom);
+    let seen = dom
+        .split_once("data-seen=\"")
+        .and_then(|(_, r)| r.split_once('"'))
+        .unwrap_or_else(|| panic!("the page watched itself: {dom}"))
+        .0;
+    let seen: Vec<f64> = seen.split(' ').map(|v| v.parse().unwrap()).collect();
+    seen.try_into().expect("three looks")
+}
+
+/// In Chrome a use flush below its feed's fold, or past the window's, holds its
+/// first key until it is scrolled in, then plays over time. One in a feed with
+/// nothing to scroll plays as the page loads.
+///
+/// flip: the trigger's range written from `entry 0%` → fails at "waits below the
+/// feed's fold"; no trigger → the same.
+#[test]
+fn the_browser_starts_a_use_as_it_enters_the_view() {
+    let Some(browser) = mastik_export::code::fidelity::browser() else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "no headless browser found"
+        );
+        eprintln!("skipped: no headless browser found (set MASTIK_BROWSER)");
+        return;
+    };
+    let (mut doc, _, screen, used) = entering();
+    doc.apply(&Transaction(vec![Operation::SetTransform {
+        id: used,
+        transform: Affine::translate((0.0, 240.0)),
+    }]))
+    .unwrap();
+    let doc = doc;
+    let feed = doc.get(screen).unwrap().children()[1];
+    let list = doc.get(feed).unwrap().children()[0];
+    let tall = |id, h| Operation::SetGeometry {
+        id,
+        geometry: mastik_core::op::GeometryPatch::Size(Size::new(400.0, h)),
+    };
+    // The feed as tall as its list, so it holds all of it.
+    let mut still = doc.clone();
+    still
+        .apply(&Transaction(vec![tall(screen, 960.0), tall(feed, 900.0)]))
+        .unwrap();
+    // The feed no scroller, the screen taller than the window, the use past it.
+    let mut paged = doc.clone();
+    paged
+        .apply(&Transaction(vec![
+            tall(screen, 1560.0),
+            tall(feed, 1500.0),
+            tall(list, 1500.0),
+            Operation::SetPlay {
+                id: feed,
+                play: LayerPlay::default(),
+            },
+            Operation::SetTransform {
+                id: used,
+                transform: Affine::translate((0.0, 1200.0)),
+            },
+        ]))
+        .unwrap();
+    let watch = |doc: &Document, scroll| face_over_time(doc, screen, &browser, scroll);
+    let feed_scroll = "document.querySelector('.feed').scrollTop = 180";
+    let [in_feed, in_page, held] = std::thread::scope(|s| {
+        [
+            s.spawn(|| watch(&doc, feed_scroll)),
+            s.spawn(|| watch(&paged, "scrollTo(0, 900)")),
+            s.spawn(|| watch(&still, "")),
+        ]
+        .map(|t| t.join().expect("no panic"))
+    });
+    let enters = |[before, after, end]: [f64; 3], whose: &str| {
+        assert_eq!(before, 0.0, "waits below {whose} fold");
+        assert!(
+            after > 0.0 && end > after,
+            "enters {whose} view: {after}, {end}"
+        );
+    };
+    enters(in_feed, "the feed's");
+    enters(in_page, "the page's");
+    assert!(held[0] > 0.0, "nothing to scroll: {held:?}");
 }
 
 /// The landing screen with no timeline: a black 400×40 *Title* 150 px down the

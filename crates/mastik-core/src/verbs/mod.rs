@@ -2445,7 +2445,7 @@ pub static VERBS: &[Verb] = &[
             opt(
                 "timeline",
                 ParamKind::Model("Timeline"),
-                "`length_ms`, `design_ms` (the time the stored design shows), `snap` (`Fps60`, `Fps30`, `Off`), `repeat` (`Once`, a count, `Forever`), `direction` (`Normal`, `Reverse`, `Alternate`, `AlternateReverse`), `start` (`AfterTransition`, `WithTransition`), `drive` (`\"time\"`, `{\"scroll\": {\"frame\", \"from\", \"to\"}}` in px, a main's `{\"view\": \"enter\"}`)",
+                "`length_ms`, `design_ms` (the time the stored design shows), `snap` (`Fps60`, `Fps30`, `Off`), `repeat` (`Once`, a count, `Forever`), `direction` (`Normal`, `Reverse`, `Alternate`, `AlternateReverse`), `start` (`AfterTransition`, `WithTransition`, a main's `InView`: once each use scrolls in, on its own clock), `drive` (`\"time\"`, `{\"scroll\": {\"frame\", \"from\", \"to\"}}` in px, a main's `{\"view\": \"enter\"}`)",
             ),
         ],
         reads_only: false,

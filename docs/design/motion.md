@@ -23,7 +23,8 @@ it back in words through `get_motion` (`mastik_core::motion::read`; `mcp.md`, *M
 - **The owner stores the timeline's settings**, `Node::timeline: Option<Timeline>`, written by
   `SetTimeline`: `length_ms` (1 ms to 10 minutes, `motion::MAX_LENGTH_MS`), `design_ms` (within
   the length), the frame grid `snap` (60 fps, 30 fps or off), `repeat` (once, *n* times, forever),
-  `direction` (CSS's four), `start` (after the transition, the default, or with it) and `drive`
+  `direction` (CSS's four), `start` (after the transition, the default, with it, or on
+  entering the view, *Starting on entering the view*) and `drive`
   (what its time follows, *Scroll-driven timelines*). `Timeline::check` is the door's predicate; *Hold* is an instance's clock only. An owner with
   tracks under it and no timeline plays `Timeline::default()`: one second, designed at 0.
 - **A copy never keeps a timeline** (`Node::make_copy_of`): an instance plays its main's through
@@ -245,6 +246,10 @@ compose both, but for a React or Vue use (*Two owners in code*).
   not staggered.
 - **A held clock is unmoved**: *Hold* shows the frame its negative delay picks, whatever the
   elapsed time, so the stagger never shifts it.
+- **Rows that start on entering the view stagger from their own entrance**: each waits its place
+  times the stagger after it enters, so rows entering together follow one another, and a row far
+  down a long list, entering alone, still waits its whole place. CSS has no count of what entered
+  together, so neither does the player.
 - **The player, the playhead and code export apply it alike** (*Play*, *The playhead*, *The
   clock* under *Export*). Under a scroll-driven timeline there is no stagger: the player ignores
   it, code export leaves it out and reports it, and the List card's *Stagger* is disabled when the
@@ -328,6 +333,27 @@ compose both, but for a React or Vue use (*Two owners in code*).
   scroll *with Feed's scroll* (the frame by name) or *with the scroll*, with *, 0–600 px* when
   what plays changes, in view *in view, as it enters*. A range changed alone reads *motion range:
   0–600 px → 0–400 px*.
+
+### Starting on entering the view
+
+- **`Start::InView` plays over time, once, from when a use enters its scroller's view**, wherever
+  it scrolls after. It is a start, not a drive: the clock runs, so a use's delay, speed, repeat
+  and stagger all apply, which is what a card that comes in as it scrolls into view needs and a
+  `View` drive, scrubbed by the use's place, cannot give. It is named *On entering the view*
+  (`Start::label`), apart from the drive's *In view*.
+- **A main's timeline, or any instance's own `start`**, so one use may wait where its main's
+  others do not. A screen has no use to enter: `Timeline::check_owner` refuses it at both doors
+  (`MotionError::EntersOnScreen`), and a frame a file left holding it plays after its transition.
+- **It enters once 1 px of its box shows** (`motion::shows`, `SHOWS_PX`), measured as `View`
+  measures it: the box laid out, never the pose, against the nearest scrolling frame above, else
+  the screen's scroll. Not at 0, since a box flush with the fold, as each of a page's screen-tall
+  sections is, would play before anyone sees it.
+- **Until then it stands at the start of its clock**, elapsed time 0, as CSS pauses an untriggered
+  animation: its delay is still ahead, so *Before and after* says what shows, and a negative delay
+  shows its frame part-way in. The transition or morph that shows it ends first, as for *After the
+  transition*.
+- **Never under *Hold* or a scroll** (`InstanceClock::waits_for_view`): a held use shows its one
+  frame from the first, and a drive reads no start.
 
 ## Evaluation
 
@@ -507,6 +533,18 @@ needs (transform splits, variant transitions, the rules an element tree gives th
   instances reads `--q-*` instead, alternating deeper (`passed_set`): a root that reads one set
   and holds such a root directly writes the other on its own element, so it never shadows the
   clock it reads.
+- **A start on entering the view is CSS's `animation-trigger`** (`Motion::enters`). A main any use
+  of which starts so (`trigger_name`: one of its set's timelines, or a use's own clock) has its
+  root name a trigger, `timeline-trigger: --m-enter-<slug>-<id> view(block) entry 1px exit 100%`,
+  in scope for its own layers alone (`trigger-scope`), and its rules read
+  `animation-trigger: var(--m-start, <the timeline's own>)`. Each use sets `--m-start` with the rest of its
+  clock, `<name> play-once` or `none`, passed on as `--p-start` or `--q-start` where the clock is.
+  One name serves a whole set, since a use may show any variant. A document with no such start
+  writes none of it. A browser without triggers drops the declarations and plays
+  as the page loads, so nothing stays hidden; the report says so. The delay counts from the
+  trigger, a variant switched to after it fired plays at once, and a scroller with nothing to
+  scroll fires as the page loads. `the_browser_starts_a_use_as_it_enters_the_view` checks a feed,
+  the page and a feed that holds all of its content in Chrome, which has had triggers since 146.
 - **Reduced motion.** The `animation-*` rules sit inside `@media (prefers-reduced-motion:
   no-preference)`, after the `@property` rules and before the `@keyframes`.
   `code::Options::reduced_motion_wrap` (on by default; `Target::export_with`) drops the wrap when
@@ -659,7 +697,8 @@ still. `svg::animates` says whether anything under a spec's subject moves.
   strokes, or on a stroke the file writes as filled ink (two caps, a width profile); a trim
   code export would not write as a dash pattern (`motion::trim_blocker`: heads, several
   subpaths, dashes, per-side strokes); a fill that is not a visible solid; a stroke past the first; a layer whose keys play
-  on no timeline, or on one that follows a scroll or a view, since a picture has no scroll.
+  on no timeline, or on one that follows a scroll or a view, since a picture has no scroll. One
+  that starts on entering the view plays as the picture is drawn.
   Nothing inside a pattern's tiles moves.
 - **Browsers.** Checked in Chrome, Safari and Firefox, as `<img>` and inline: at a frozen moment
   the offsets, an interpolated colour and opacity, a stop's colour and a visibility key match the
@@ -772,10 +811,21 @@ the exported page and a take's video (`play.md`).
   `Player::set_stage_scroll(offset, view)` every frame from `Playing::stage_y`, in the screen's
   units with the room's height, so under *Fit* it holds at 0, at *From*. The exported page does
   the same from its stage's `scrollTop`, passed to `frame` and read against the last frame's
-  placement, and its stage's `scroll` event wakes a frame. A take records the stage's scroll as an
+  placement, once a frame has placed the screen shown (`placed_screen`), and its stage's `scroll`
+  event wakes a frame. A take records the stage's scroll as an
   input, so its replay, GIF and MP4 included, draws the same poses (`play.md`, *Takes*). A screen shown again
   reads the offset it opens at, held to what it can scroll the moment it is shown (`show`), so
   smart animate lands on the poses the shell's next frame draws.
+- **A use that starts on entering the view waits** (`Clock::Waiting`) and is looked for whenever
+  time, an input or the stage moves (`start_shown`), so a take replays the moment. One that shows
+  at the first look starts from when it could have, the end of the move that showed it; one that
+  did not starts when it is seen, and until then asks for no frames, since only a scroll brings it
+  in. Against the stage it is not looked for until the window has told the stage since the screen
+  was shown (`Timelines::stage_told`): both shells tick before they tell it, and the numbers left
+  are the last screen's. Until told it asks for a frame. In an overlay, outside a scrolling frame,
+  it shows at once, since the stage never scrolls an overlay. A list made again in play takes a
+  row that already shows as having entered with the frame, so an edited table never replays what is
+  on screen (`take_up_timelines`).
 - **Showing a frame starts its timeline from 0, and every instance's in it**: a navigation, an
   overlay opening, a flow's or the run's start, a fall-back to the start. There is no trigger
   setting and no *Play timeline* action, and GIF and video fills keep their own clock. Each owner
@@ -1011,7 +1061,9 @@ where it did. A nested copy is not moved, since its place follows its source's.
   above it and on a screen no taller than its device stands at its first key, and the crumb's tail
   is *No frame above it scrolls* (`scrolls_above`).
 - ***Plays*** (`plays_menu`) says what the timeline follows: under an *Over time* eyebrow
-  (`ui::menu_eyebrow`) *After the transition* and *With the transition*, then after a separator
+  (`ui::menu_eyebrow`) *After the transition*, *With the transition* and *On entering the view*
+  (noted *a main's*, and disabled on a screen, *Each use of a component starts as it scrolls into
+  view. Make this a component to use it*), then after a separator
   *With the scroll* and *In view* (noted *a main's*). *With the scroll* is disabled, *Nothing on
   this screen scrolls*, on a screen with no scrolling frame inside that does not overflow its
   page's device; a main may always. *In view* is disabled on a screen, *In view follows each use
@@ -1195,7 +1247,7 @@ delay*, …).
   *none* with nothing keyed. The one the instance shows is lit. A click goes to that main
   (`select_main`), so the panel opens its timeline: the list opens a timeline, it never switches
   clocks, since there is one.
-- **The clock**: *Start* (After the transition, With the transition), *Repeat* (Once, 2, 3 or 5
+- **The clock**: *Start* (After the transition, With the transition, On entering the view), *Repeat* (Once, 2, 3 or 5
   times, Forever, Hold) and *Direction* (Forward, Reverse, Back and forth, Back and forth,
   reversed) combos; *Delay* (ms) and *Speed* (×) fields; *Before and after* segmented (Design,
   First key, Last key, Both).
@@ -1257,10 +1309,15 @@ Motion card (`motion/path.rs`, `motion_path_card`, from `inspector_ui`).
   rounding them to the file's precision leaves the pose off its pivot. The composition is pinned
   by `the_group_transform_is_the_composed_pose`; the places are not, since that test never goes
   through a file's precision.
-- **A browser test of a scroll timeline reads a screenshot, never `--dump-dom`.** A scroll
-  timeline moves only at a rendered frame, which `--dump-dom` never runs, so a DOM probe always
-  reads the timeline's start whatever the offset.
+- **A browser test of a scroll timeline reads a screenshot, never a `--dump-dom` on its own.** A
+  scroll timeline moves only at a rendered frame, which `--dump-dom` never runs, so a DOM probe
+  always reads the timeline's start whatever the offset.
   `the_browser_plays_the_scroll_as_the_evaluator_does` reads the header's ink from a screenshot.
+- **A browser test of a trigger needs real frames over real time.** A trigger fires only at a
+  rendered frame, and `--virtual-time-budget` draws about two however long the budget, so a
+  waiting animation never starts, in a screenshot either. `face_over_time` leaves out the budget
+  and holds the page's load with an open document in an `<iframe>` until its script has read the
+  values. A page in a hidden pane or tab draws no frames and reads the same way.
 - **A key drag starts at `press_origin`, not at the pointer.** By the time egui calls a press a
   drag the pointer can be off a small key, and reading it there turns the key drag into a scrub.
   Pinned by `a_drag_pressed_beside_a_key_moves_it`.
@@ -1274,5 +1331,6 @@ skipped when false), v27 the trim tracks (`{"TrimStart": <item>}`, `{"TrimEnd": 
 v28 the stop colour track (`{"StopColor": {"fill": <item>, "stop": <place>}}`), v29 an
 export spec's `motion` (skipped at `Still`) and v30 `Timeline::drive` (skipped at `Time`, so an
 older build plays those keys over time), each of which an older build would drop on
-load; the loader drops a clock the door would refuse. Each bump is a number only, applied to a
+load, and v31 the `InView` start of a timeline or a clock, a word an older build cannot read; the
+loader drops a clock the door would refuse. Each bump is a number only, applied to a
 kit's published document too: the older file holds none.

@@ -103,6 +103,7 @@ pub async fn start(
         flows,
         flow,
         placed: None,
+        placed_screen: None,
         drawn: None,
         turned: None,
         on_phone: false,
@@ -147,6 +148,8 @@ pub struct Player {
     flow: Option<usize>,
     /// Where the last frame put the screen, which maps the pointer back.
     placed: Option<Placement>,
+    /// The screen `placed` is of.
+    placed_screen: Option<mastik_core::NodeId>,
     /// The last scene drawn, its pixel size and the window of the screen it
     /// shows (`shell::window`, CSS pixels), to skip a frame that changes
     /// nothing. The scene is held without its hints' flash, which the page's
@@ -333,8 +336,14 @@ impl Player {
             self.drawn = None;
         }
         // A timeline following the screen's own scroll reads the stage's, in
-        // the screen's units, against where the last frame placed the screen.
-        if let Some(p) = self.placed.as_ref().filter(|p| p.scale > 0.0) {
+        // the screen's units, against where the last frame placed the screen: not
+        // yet for a screen just shown, which that frame did not place.
+        let shown = self.play.screen();
+        if let Some(p) = self
+            .placed
+            .as_ref()
+            .filter(|p| p.scale > 0.0 && self.placed_screen == Some(shown))
+        {
             let offset = (stage_y - p.at.y).max(0.0) / p.scale;
             let view = room_h.min(p.screen.height) / p.scale;
             self.play.set_stage_scroll(offset, view);
@@ -351,6 +360,7 @@ impl Player {
             .map(|(.., w)| *w)
             .filter(|_| self.placed == Some(p));
         self.placed = Some(p);
+        self.placed_screen = Some(shown);
         // While the scene moves every frame is drawn anyway, so little more
         // than what shows is: a fling moves the stage after this frame read
         // it. A hints' flash or a waiting timer draws nothing, so keeps it.

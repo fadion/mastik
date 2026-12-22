@@ -1774,6 +1774,11 @@ impl crate::app::MastikApp {
             let view = room.y.min(size.y) / scale;
             p.player
                 .set_stage_scroll(f64::from(p.stage_y / scale), f64::from(view));
+            // The scroll may have started a timeline that waited for the view,
+            // after this frame's tick asked for what it needed.
+            if p.player.scene_moves() {
+                ui.ctx().request_repaint();
+            }
         }
         let screen = screen.translate(egui::vec2(0.0, -p.stage_y));
         let ground =

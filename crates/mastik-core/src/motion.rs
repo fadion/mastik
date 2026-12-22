@@ -440,6 +440,11 @@ pub enum MotionError {
          follows its scroll or the clock"
     )]
     ViewOnScreen,
+    #[error(
+        "each use of a component starts on entering the view; a screen's timeline starts after \
+         its transition or with it"
+    )]
+    EntersOnScreen,
 }
 
 /// Checks a layer's tracks as the door takes them: keys present, in strict time
@@ -552,7 +557,7 @@ pub enum Direction {
     AlternateReverse,
 }
 
-/// When a timeline starts against the move that showed its owner.
+/// When a timeline's clock starts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Start {
     /// Once the transition or morph has ended; until then the owner shows the
@@ -561,6 +566,35 @@ pub enum Start {
     AfterTransition,
     /// Together with the transition.
     WithTransition,
+    /// Once the transition has ended and the use shows in its scroller's view
+    /// ([`shows`]), then over time to the end wherever it scrolls: an
+    /// instance's only. Until then it stands at its clock's start.
+    InView,
+}
+
+impl Start {
+    /// Every start, in the order the menus list them.
+    pub const ALL: [Start; 3] = [Start::AfterTransition, Start::WithTransition, Start::InView];
+
+    /// How the menus name it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Start::AfterTransition => "After the transition",
+            Start::WithTransition => "With the transition",
+            Start::InView => "On entering the view",
+        }
+    }
+}
+
+/// How much of a use must show for [`Start::InView`], px. Not 0: a box flush
+/// with the fold, as each screen-tall section is, would play before it is seen.
+pub const SHOWS_PX: f64 = 1.0;
+
+/// Whether a use `top` px from the top of a view `view` tall, `height` tall
+/// itself, shows in it, as [`ViewRange::progress`] measures them.
+pub fn shows(top: f64, height: f64, view: f64) -> bool {
+    let risen = view - top;
+    risen >= SHOWS_PX && risen <= view + height
 }
 
 /// What shows before a timeline starts and after it ends (CSS
@@ -759,6 +793,16 @@ impl Timeline {
         }
     }
 
+    /// Checks a timeline against its owner, a main or a screen: only a main's
+    /// has uses that cross a view.
+    pub fn check_owner(&self, main: bool) -> Result<(), MotionError> {
+        match (main, self.drive, self.start) {
+            (false, Drive::View(_), _) => Err(MotionError::ViewOnScreen),
+            (false, _, Start::InView) => Err(MotionError::EntersOnScreen),
+            _ => Ok(()),
+        }
+    }
+
     /// How this timeline plays with no instance clock over it.
     pub fn clock(&self) -> Clock {
         Clock {
@@ -852,6 +896,15 @@ impl InstanceClock {
     /// When `timeline` starts under this clock.
     pub fn start_over(&self, timeline: &Timeline) -> Start {
         self.start.unwrap_or(timeline.start)
+    }
+
+    /// Whether an instance on this clock waits to enter the view before
+    /// `timeline` starts: never under a scroll, which reads no start, nor
+    /// under *Hold*, whose one frame shows from the first.
+    pub fn waits_for_view(&self, timeline: &Timeline) -> bool {
+        timeline.drive.is_time()
+            && self.start_over(timeline) == Start::InView
+            && self.over(timeline).repeat != Repeat::Hold
     }
 }
 

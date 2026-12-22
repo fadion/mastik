@@ -454,8 +454,8 @@ impl Walk<'_> {
         // A child root that sets its own clock reads the instance clock around
         // it from here, where `--m-*` are still the outer instance's; in the
         // other set from this element's own, if it reads one.
-        if let Some((clock, set)) = std::mem::replace(&mut self.parent_clock, outer_clock) {
-            for (p, v) in motion::parent_clock(&clock, set) {
+        if let Some((clock, set, enters)) = std::mem::replace(&mut self.parent_clock, outer_clock) {
+            for (p, v) in motion::parent_clock(&clock, set, enters.as_deref()) {
                 el.set(p, v);
             }
         }
