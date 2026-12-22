@@ -480,19 +480,17 @@ impl MastikApp {
     ///
     /// Held by its top-left corner. The arithmetic is the inspector's W/H fields': one
     /// layer through [`mastik_core::edit::resize_box_to`], several through
-    /// [`mastik_core::edit::resize_selection`] over the world union.
+    /// [`Self::multi_resize_tx`].
     ///
     /// A 1pt floor per axis stops the ask going negative (which would reflect the layer
     /// across its anchored edge). A proportion-locked selection
     /// ([`mastik_core::edit::proportions_locked`]) scales both axes, the arrow naming the
     /// driver. Guides are inert.
-    pub(super) fn size_step(&mut self, delta: Vec2) {
+    pub(crate) fn size_step(&mut self, delta: Vec2) {
         if self.session.selection.is_empty() {
             return;
         }
-        let Some((roots, union)) = self.selection_union() else {
-            return;
-        };
+        let roots = build::outermost(&self.session.doc, self.session.selection.ids());
         let want = |extent: f64, d: f64| (extent + d).max(1.0);
         // Read across the whole selection, as `canvas::keep_ratio` does.
         let locked =
@@ -526,24 +524,15 @@ impl MastikApp {
                 )
             }
             _ => {
-                let now = mastik_core::kurbo::Size::new(union.width(), union.height());
+                let Some(sel) = self.multi_box() else {
+                    return;
+                };
+                let now = sel.extent.size();
                 let asked = mastik_core::kurbo::Size::new(
-                    want(union.width(), delta.x),
-                    want(union.height(), delta.y),
+                    want(now.width, delta.x),
+                    want(now.height, delta.y),
                 );
-                let size = paired(now, asked);
-                mastik_core::edit::resize_selection(
-                    &self.session.doc,
-                    &self.session.resolved,
-                    &roots,
-                    mastik_core::edit::SelectionBox::upright(union),
-                    mastik_core::edit::Handle::BottomRight,
-                    // Both from `min`: the far edge stops being "unchanged" once paired.
-                    Point::new(union.min_x() + size.width, union.min_y() + size.height),
-                    // Never `keep_ratio`: it takes the larger factor, so a one-axis shrink
-                    // would compare against 1.0 and refuse to shrink.
-                    mastik_core::edit::Resize::geometry(false, false),
-                )
+                self.multi_resize_tx(sel, paired(now, asked))
             }
         };
         if tx.0.is_empty() {

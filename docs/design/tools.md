@@ -911,7 +911,7 @@ sit on each other and the envelope has a height to bend by.
 `Ctrl`+arrows step the selection's box by the nudge step (`input::NudgeStep`): 1, or 10 with
 `Shift`. `→` wider, `←` narrower, `↓` taller, `↑` shorter (`shortcuts.md` §11).
 
-- `MastikApp::size_step` uses `edit::resize_box_to` for one layer (grows along its own axes) and `edit::resize_selection` over the upright world union for several.
+- `MastikApp::size_step` uses `edit::resize_box_to` for one layer (grows along its own axes) and `multi_resize_tx` over the box the W and H fields show for several (`inspector.md`).
 - The top-left corner is held, so the step does not `reveal_selection`. One arrow table serves nudge and resize; `normal_mode` picks the verb from the modifier.
 - 1pt floor per axis. With every member proportion-locked, both axes move and the arrow names the driver (`edit::paired_size`). Guides are inert.
 - Bursts coalesce under the undo verb `resize-layers`, separate from nudges.

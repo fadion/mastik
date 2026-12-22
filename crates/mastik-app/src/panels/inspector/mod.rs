@@ -6585,7 +6585,8 @@ mod multi_valve_tests {
 
     /// The union's width, which is what the W field reads and writes.
     fn union_width(app: &MastikApp) -> f64 {
-        app.multi_union().expect("a union over two rects").width()
+        let sel = app.multi_box().expect("a box over two rects");
+        sel.extent.width()
     }
 
     /// One rect's authored width: 20 in the fixture, a fifth of the union.
@@ -6609,7 +6610,7 @@ mod multi_valve_tests {
                 ..Default::default()
             },
             |ui| {
-                let w = app.multi_union().map(|u| u.width());
+                let w = app.multi_box().map(|b| b.extent.width());
                 out = app
                     .multi_number(
                         ui,
@@ -7560,7 +7561,7 @@ mod rhythm_tests {
         assert_eq!(app.shared_frame_size(&subjects), Some(ipad));
         assert_eq!(preset_named(ipad), Some("iPad Pro 11\""));
 
-        let union = app.multi_union().expect("a union");
+        let union = app.multi_box().expect("a box").extent;
         assert!(
             union.width() > ipad.width,
             "the frames were scaled into one template-sized box between them \

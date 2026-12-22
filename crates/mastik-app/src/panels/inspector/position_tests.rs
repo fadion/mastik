@@ -245,7 +245,7 @@ fn points_and_lines_are_read_in_the_frame() {
 
 /// An empty group has no box, so it does not pull a selection's X and Y to its
 /// own origin.
-/// flip: `multi_position` counting a layer with no box → fails at "the rect's".
+/// flip: `multi_box` counting a layer with no box → fails at "the rect's".
 #[test]
 fn an_empty_group_does_not_move_the_selections_corner() {
     let mut f = fixture(Affine::IDENTITY);
@@ -263,8 +263,46 @@ fn an_empty_group_does_not_move_the_selections_corner() {
             }]))
     );
     f.app.session.selection.set(vec![empty, f.dot]);
-    let at = f.app.multi_position().expect("a place");
+    let at = f.app.multi_box().expect("a box").extent.origin();
     assert!(near(at, (16.0, 24.0)), "the rect's: {at:?}");
+}
+
+/// Several stroked layers' W and H are the box X and Y start, strokes left out
+/// and along the frame's axes: a typed W lands on the number and holds X and Y,
+/// and `Ctrl`+arrow steps the same box.
+/// flip: `multi_box` measuring `world_bounds` → fails at "less the strokes";
+/// `multi_resize_tx` aiming its corner uncarried by the frame → fails at "typed".
+#[test]
+fn several_layers_are_sized_without_their_strokes_along_the_frame() {
+    let mut f = fixture(Affine::rotate(0.5));
+    let pair = [f.dot, f.other];
+    let stroke = mastik_core::Stroke {
+        width: 8.0,
+        ..Default::default()
+    };
+    let strokes = pair.map(|id| Operation::SetStrokes {
+        id,
+        strokes: mastik_core::item::keyed_by_position([stroke.clone()]),
+    });
+    assert!(f.app.session.commit(Transaction(strokes.to_vec())));
+    f.app.session.selection.set(pair.to_vec());
+    let shown = |f: &F| f.app.multi_box().expect("a box").extent;
+    let is = |f: &F, w: f64, h: f64| {
+        let b = shown(f);
+        near(b.origin(), (16.0, 24.0))
+            && (b.width() - w).abs() < 1e-6
+            && (b.height() - h).abs() < 1e-6
+    };
+    assert!(is(&f, 140.0, 80.0), "less the strokes: {:?}", shown(&f));
+
+    let tx = f
+        .app
+        .multi_transform_tx(MultiField::W, MultiEdit::Absolute(280.0));
+    assert!(f.app.session.commit(tx));
+    assert!(is(&f, 280.0, 80.0), "typed: {:?}", shown(&f));
+
+    f.app.size_step(mastik_core::kurbo::Vec2::new(0.0, 10.0));
+    assert!(is(&f, 280.0, 90.0), "stepped: {:?}", shown(&f));
 }
 
 /// Several layers of one frame show the left and top of them all in that frame,
@@ -276,7 +314,7 @@ fn several_layers_are_measured_from_the_frame_they_share() {
     let mut f = fixture(Affine::rotate(0.5));
     let pair = [f.dot, f.other];
     f.app.session.selection.set(pair.to_vec());
-    let at = f.app.multi_position().expect("a place");
+    let at = f.app.multi_box().expect("a box").extent.origin();
     assert!(near(at, (16.0, 24.0)), "in the frame: {at:?}");
     assert!(
         f.app

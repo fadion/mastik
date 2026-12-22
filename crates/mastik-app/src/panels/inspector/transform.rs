@@ -43,8 +43,10 @@ impl MastikApp {
             && matches!(self.doc_now.drag, crate::gesture::Drag::Resize { .. })
     }
 
-    /// The outermost members of the selection and the world box they share — the
-    /// reduction `align_target` makes, and the box `scale_field` and multi W/H resize.
+    /// The outermost members of the selection and the world box they share, strokes
+    /// included — the reduction `align_target` makes, and the box `scale_field`
+    /// scales: a level line has no height without its stroke, and so no ratio to
+    /// scale it by. The size fields read [`Self::multi_box`].
     pub(crate) fn selection_union(&self) -> Option<(Vec<NodeId>, mastik_core::kurbo::Rect)> {
         let roots = build::outermost(&self.session.doc, self.session.selection.ids());
         let union = roots
@@ -66,7 +68,6 @@ impl MastikApp {
             &self.session.doc,
             &self.session.resolved,
             &roots,
-            // The upright union, the box this panel reports.
             edit::SelectionBox::upright(union),
             // Holds the top-left, as the W and H fields do.
             Handle::BottomRight,
@@ -225,7 +226,7 @@ impl MastikApp {
     /// nudges each layer, typing flattens them; both turn each layer about its own
     /// origin.
     pub(super) fn inspector_multi_transform(&mut self, ui: &mut egui::Ui) {
-        let (Some(union), Some(at)) = (self.multi_union(), self.multi_position()) else {
+        let Some(bx) = self.multi_box().map(|b| b.extent) else {
             return;
         };
         // The pivot toggle arms the set's origin, which the session holds.
@@ -245,8 +246,8 @@ impl MastikApp {
             let xy = ui::disable_unless(ui, laid_out.is_none(), |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-                    app.multi_number(ui, row, MultiField::X, Prefix::Text("X"), Some(at.x));
-                    app.multi_number(ui, row, MultiField::Y, Prefix::Text("Y"), Some(at.y));
+                    app.multi_number(ui, row, MultiField::X, Prefix::Text("X"), Some(bx.x0));
+                    app.multi_number(ui, row, MultiField::Y, Prefix::Text("Y"), Some(bx.y0));
                 })
             });
             if let Some(why) = laid_out {
@@ -265,19 +266,13 @@ impl MastikApp {
                     ui.available_width() - fw - ui::CONTROL_H - ui::CARD_COL_GAP * 2.0,
                     ui::CONTROL_H,
                 );
-                app.multi_number(
-                    ui,
-                    row,
-                    MultiField::W,
-                    Prefix::Text("W"),
-                    Some(union.width()),
-                );
+                app.multi_number(ui, row, MultiField::W, Prefix::Text("W"), Some(bx.width()));
                 app.multi_number(
                     ui,
                     rest,
                     MultiField::H,
                     Prefix::Text("H"),
-                    Some(union.height()),
+                    Some(bx.height()),
                 );
                 // A set is locked when every member is.
                 let all_locked =
@@ -461,34 +456,52 @@ impl MastikApp {
             }
         });
     }
-    /// The world box the selection occupies, from the **committed** tree.
-    ///
-    /// Committed, not previewed: it is the base a drag measures its total against
-    /// (`MastikApp::multi_transform_drag`), or the gesture would run away.
-    pub(super) fn multi_union(&self) -> Option<Rect> {
-        self.selection_union().map(|(_, union)| union)
-    }
-    /// The space several layers' X, Y and angles are read in, as its transform into
-    /// the world: the nearest frame round them all, or the page
-    /// (`edit::shared_reference`). Committed, as [`Self::multi_union`] is.
+    /// The space several layers' numbers are read in, as its transform into the
+    /// world: the nearest frame round them all, or the page
+    /// (`edit::shared_reference`). Committed, as [`Self::multi_box`] is.
     fn multi_space(&self) -> Affine {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
         let roots = build::outermost(doc, self.session.selection.ids());
         edit::reference_world(res, edit::shared_reference(doc, res, &roots))
     }
-    /// The left and top of the selection in [`Self::multi_space`], strokes left
-    /// out as for one layer.
-    pub(super) fn multi_position(&self) -> Option<Point> {
+    /// The box X, Y, W and H describe for several layers: the union of their own
+    /// boxes in [`Self::multi_space`], strokes left out as for one layer. A layer
+    /// with no box, an empty group, stretches no union.
+    ///
+    /// Committed, not previewed: it is the base a drag measures its total against
+    /// (`MastikApp::multi_transform_drag`), or the gesture would run away.
+    pub(crate) fn multi_box(&self) -> Option<edit::SelectionBox> {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
-        let into = self.multi_space().inverse();
-        build::outermost(doc, self.session.selection.ids())
+        let frame = self.multi_space();
+        let into = frame.inverse();
+        let extent = build::outermost(doc, self.session.selection.ids())
             .into_iter()
             .filter_map(|id| {
-                // A layer with no box, an empty group, stretches no union.
                 let bx = mastik_core::query::local_box(doc, res, id)?;
-                Some(edit::corner_of(into * res.world_transform(id)?, Some(bx)))
+                Some(mastik_core::geometry::transform_rect(
+                    into * res.world_transform(id)?,
+                    bx,
+                ))
             })
-            .reduce(|a, b| Point::new(a.x.min(b.x), a.y.min(b.y)))
+            .reduce(|a, b| a.union(b))?;
+        Some(edit::SelectionBox { frame, extent })
+    }
+    /// Several layers scaled together so [`Self::multi_box`], `sel`, comes to
+    /// `size`, its left and top held.
+    pub(crate) fn multi_resize_tx(&self, sel: edit::SelectionBox, size: Size) -> Transaction {
+        let (doc, res) = (&self.session.doc, &self.session.resolved);
+        edit::resize_selection(
+            doc,
+            res,
+            &build::outermost(doc, self.session.selection.ids()),
+            sel,
+            Handle::BottomRight,
+            // Both coordinates off `min`, since the lock may pair the axes.
+            sel.frame * (sel.extent.origin() + Vec2::new(size.width, size.height)),
+            // Never `keep_ratio`: it takes the larger factor, so a one-axis shrink
+            // would compare against 1.0 and refuse to shrink.
+            edit::Resize::geometry(false, false),
+        )
     }
     /// The rotation (or skew) every selected layer shares, in radians, or `None`
     /// when they differ — which is what shows as `Mixed`.
@@ -649,9 +662,10 @@ impl MastikApp {
     pub(super) fn multi_transform_tx(&self, field: MultiField, edit: MultiEdit) -> Transaction {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
         let roots = build::outermost(doc, self.session.selection.ids());
-        let (Some(union), Some(at)) = (self.multi_union(), self.multi_position()) else {
+        let Some(sel) = self.multi_box() else {
             return Transaction(Vec::new());
         };
+        let at = sel.extent.origin();
         let to = |now: f64| match edit {
             MultiEdit::Absolute(v) => v,
             MultiEdit::Nudge(d) => now + d,
@@ -666,18 +680,23 @@ impl MastikApp {
                 if by == Vec2::ZERO {
                     return Transaction(Vec::new());
                 }
-                let by = edit::carried(self.multi_space(), by);
+                let by = edit::carried(sel.frame, by);
                 build::move_by_world(doc, res, &roots, by).unwrap_or_default()
             }
             // Scaled from the box's top-left, keeping proportions when every
             // member is locked (`edit::proportions_locked`), as the handles do.
             MultiField::W | MultiField::H => {
-                let now = Size::new(union.width(), union.height());
+                let now = sel.extent.size();
                 let drove_x = matches!(field, MultiField::W);
+                // The 1px floor is an edit's: a set of level lines is 0 high at rest.
+                let side = |now: f64| match to(now) {
+                    v if v == now => now,
+                    v => v.max(1.0),
+                };
                 let asked = if drove_x {
-                    Size::new(to(union.width()).max(1.0), union.height())
+                    Size::new(side(now.width), now.height)
                 } else {
-                    Size::new(union.width(), to(union.height()).max(1.0))
+                    Size::new(now.width, side(now.height))
                 };
                 let size = if edit::proportions_locked(doc, self.session.selection.ids()) {
                     edit::paired_size(now, asked, drove_x)
@@ -688,17 +707,7 @@ impl MastikApp {
                 if size == now {
                     return Transaction(Vec::new());
                 }
-                edit::resize_selection(
-                    doc,
-                    res,
-                    &roots,
-                    // The upright union, the box W and H report for a set.
-                    edit::SelectionBox::upright(union),
-                    Handle::BottomRight,
-                    // Both coordinates off `min`, since the lock may pair the axes.
-                    Point::new(union.min_x() + size.width, union.min_y() + size.height),
-                    edit::Resize::geometry(false, false),
-                )
+                self.multi_resize_tx(sel, size)
             }
             MultiField::Rotation | MultiField::Skew => self.multi_angle_tx(&roots, field, edit),
         }
