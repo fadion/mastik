@@ -369,6 +369,103 @@ mod tests {
         }
     }
 
+    /// The Scale tool takes an icon's strokes with its box, alone, among a
+    /// selection or inside a scaled group, and from a size a resize left it at; a
+    /// resize keeps them.
+    /// flip: `resize_to_handle` without `scale_icon_art` → fails at "alone";
+    /// `resize_selection` without it → fails at "selected".
+    #[test]
+    fn the_scale_tool_scales_an_icons_strokes_with_its_box() {
+        use mastik_core::edit::{self, Handle, Resize, Scaling, SelectionBox};
+        use mastik_core::kurbo::Point;
+        let corner = Handle::BottomRight;
+        let opts = |scaling| Resize {
+            scaling,
+            ..Default::default()
+        };
+        let photo = opts(Scaling::Photographic);
+        for (what, before, factor) in [
+            ("resized", 20.0, 1.0),
+            ("alone", 20.0, 2.0),
+            ("alone, resized first", 40.0, 2.0),
+            ("selected", 20.0, 2.0),
+            ("grouped", 20.0, 2.0),
+        ] {
+            let (mut doc, mut ids, board) = board();
+            let group = ids.mint();
+            doc.apply(&Transaction(vec![Operation::CreateNode {
+                id: group,
+                parent: board,
+                index: 0,
+                kind: NodeKind::Group,
+                transform: None,
+                name: None,
+            }]))
+            .unwrap();
+            let root = lay(
+                &mut doc,
+                &mut ids,
+                group,
+                [0.0, 0.0, 24.0, 24.0],
+                r#"<path fill="none" stroke="currentColor" stroke-width="2" d="M6 3h12v18H6z"/>"#,
+            );
+            let art = doc.get(root).unwrap().children()[0];
+            let stroke = |doc: &Document| {
+                mastik_core::build::subtree_nodes(doc, &[root])
+                    .into_iter()
+                    .find_map(|n| doc.get(n)?.paint().strokes.first().map(|s| s.width))
+                    .expect("the art's stroke")
+            };
+            let (first, side) = (stroke(&doc), before * 2.0);
+            let res = Resolved::rebuild(&doc);
+            doc.apply(&edit::resize_to(
+                &doc,
+                &res,
+                root,
+                Size::new(before, before),
+            ))
+            .unwrap();
+
+            let res = Resolved::rebuild(&doc);
+            let to = Point::new(side, side);
+            let box_now = Rect::new(0.0, 0.0, before, before);
+            let tx = match what {
+                "resized" => {
+                    edit::resize_layer(&doc, &res, root, corner, to, opts(Scaling::Geometry))
+                }
+                "selected" => edit::resize_selection(
+                    &doc,
+                    &res,
+                    &[root],
+                    SelectionBox::upright(box_now),
+                    corner,
+                    to,
+                    photo,
+                ),
+                "grouped" => edit::resize_layer(&doc, &res, group, corner, to, photo),
+                _ => edit::resize_layer(&doc, &res, root, corner, to, photo),
+            };
+            doc.apply(&tx).unwrap();
+
+            let res = Resolved::rebuild(&doc);
+            let used = res.used_kind(&doc, root).and_then(NodeKind::box_size);
+            assert_eq!(used, Some(Size::new(side, side)), "{what}: its box");
+            let b = res.contents_box(&doc, art).unwrap();
+            let drawn =
+                mastik_core::geometry::transform_rect(res.used_local(&doc, art).unwrap(), b);
+            let k = side / 24.0;
+            assert!(
+                near(drawn, Rect::new(6.0 * k, 3.0 * k, 18.0 * k, 21.0 * k)),
+                "{what}: its art at {drawn:?}"
+            );
+            assert!(
+                (stroke(&doc) - first * factor).abs() < 1e-6,
+                "{what}: a stroke of {first} is {}",
+                stroke(&doc)
+            );
+        }
+    }
+
     /// Straight on the page, and under a boolean, which refuses a frame, an icon is
     /// the group alone.
     /// flip: `icon_layers` framing on the page → fails at "page"; dropping its

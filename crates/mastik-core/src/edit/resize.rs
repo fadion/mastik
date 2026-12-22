@@ -267,14 +267,12 @@ pub fn resize_to_handle(
             transform: res.used_local_of(node) * Affine::translate(shift) * flip,
         });
     }
-    scale_scalars(
-        doc,
-        id,
-        opts.scaling,
+    let (csx, csy) = (
         ratio(size.width, new_size.width),
         ratio(size.height, new_size.height),
-        &mut ops,
     );
+    scale_scalars(doc, id, opts.scaling, csx, csy, &mut ops);
+    scale_icon_art(doc, res, id, csx, csy, opts.scaling, &mut ops);
     Transaction(ops)
 }
 
@@ -776,8 +774,26 @@ pub fn resize_selection(
             ops.push(Operation::SetTransform { id: *id, transform });
         }
         scale_geometry(doc, res, *id, csx, csy, opts.scaling, &mut ops);
+        scale_icon_art(doc, res, *id, csx, csy, opts.scaling, &mut ops);
     }
     Transaction(ops)
+}
+
+/// The Scale tool's edits to the art of a selected icon frame `id`, which is a
+/// layer and scales whole as a group does; any other selected frame takes its box
+/// alone. A frame under a scaled layer is `scale_subtree`'s.
+fn scale_icon_art(
+    doc: &Document,
+    res: &Resolved,
+    id: NodeId,
+    csx: f64,
+    csy: f64,
+    scaling: Scaling,
+    ops: &mut Vec<Operation>,
+) {
+    if scaling == Scaling::Photographic && crate::query::is_icon_frame(doc, id) {
+        scale_subtree(doc, res, id, Point::ZERO, csx, csy, scaling, ops);
+    }
 }
 
 /// `t` scaled by `(sx, sy)` about `anchor`, in whatever space `t` is measured
