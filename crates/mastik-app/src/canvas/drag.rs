@@ -754,7 +754,7 @@ impl MastikApp {
     /// the frame covering most of its moved box. Only children of the root or a
     /// frame hop, and a layer in a frame inside a group only between that group's
     /// frames. Shared with [`Self::draw_frame_drop_outline`].
-    pub(super) fn move_destination(&self, id: NodeId, delta: Vec2) -> Option<NodeId> {
+    pub(crate) fn move_destination(&self, id: NodeId, delta: Vec2) -> Option<NodeId> {
         let doc = &self.session.doc;
         let root = self.session.page;
         let node = doc.get(id)?;

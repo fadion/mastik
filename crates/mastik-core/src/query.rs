@@ -568,10 +568,26 @@ fn is_frame(kind: &crate::node::NodeKind) -> bool {
 
 /// Whether `id` is a frame sitting directly on its page: a page container, which
 /// wears a name tag and is picked by it or its edge, where a frame inside another
-/// frame or a group is picked as a group is.
+/// frame or a group is picked as a group is. Never an icon's frame
+/// ([`is_icon_frame`]).
 pub fn is_page_frame(doc: &Document, id: NodeId) -> bool {
     doc.get(id)
         .is_some_and(|n| is_frame(n.kind()) && n.parent().is_some_and(|p| doc.is_page(p)))
+        && !is_icon_frame(doc, id)
+}
+
+/// Whether `id` is the size box an inserted icon came in: a frame carrying the
+/// icon's credit. A layer, not a container: it picks as a group wherever it sits,
+/// and nothing drawn, dropped or pasted lands in it. Made a main or placed as an
+/// instance, it is a component like any other.
+pub fn is_icon_frame(doc: &Document, id: NodeId) -> bool {
+    doc.get(id).is_some_and(|n| {
+        is_frame(n.kind())
+            && n.credit()
+                .is_some_and(|c| c.kind == crate::credit::CreditKind::Icon)
+            && !n.component()
+            && !crate::component::is_instance_root(doc.node_map(), n)
+    })
 }
 
 /// The kinds [`group_chain`] walks through: the containers a click resolves upward

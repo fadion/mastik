@@ -193,6 +193,46 @@ fn copies_and_ungrouped_parts_keep_the_credit() {
     assert_eq!(f.doc.get(b).unwrap().credit(), Some(&icon));
 }
 
+/// An icon's frame hands a paint edit to its art, as a group does, until it has a
+/// paint of its own; made a main, it is a component's frame like any other.
+/// flip: `paint_targets` stopping at every frame → fails at "the art".
+#[test]
+fn a_paint_edit_over_an_icons_frame_reaches_its_art() {
+    let mut f = F::new();
+    let icon = f.add(
+        f.root,
+        NodeKind::Artboard {
+            size: Size::new(24.0, 24.0),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+    );
+    let art = f.add(icon, rect());
+    assert_eq!(build::paint_targets(&f.doc, &[icon]), [icon], "any frame");
+    f.set_credit(icon, credit(CreditKind::Icon));
+    assert_eq!(build::paint_targets(&f.doc, &[icon]), [art], "the art");
+    f.commit(Transaction(vec![Operation::SetFills {
+        id: icon,
+        fills: red_fills(true),
+    }]));
+    assert_eq!(
+        build::paint_targets(&f.doc, &[icon]),
+        [icon],
+        "its own fill"
+    );
+    f.commit(Transaction(vec![
+        Operation::SetFills {
+            id: icon,
+            fills: Vec::new(),
+        },
+        Operation::SetComponent {
+            id: icon,
+            component: true,
+        },
+    ]));
+    assert!(!mastik_core::query::is_icon_frame(&f.doc, icon), "a main");
+}
+
 /// A main `m` holding a rect, and an instance of it made by the copy path; the
 /// rect and its copy.
 fn main_and_instance(f: &mut F) -> (NodeId, NodeId) {

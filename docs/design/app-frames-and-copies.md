@@ -9,7 +9,8 @@ through the system clipboard), and the hand-kept lists of transient state. Part 
 - **Only page frames are page containers.** A frame sitting on its page (`query::is_page_frame`)
   wears a name tag and is picked by it or its edge; a frame inside another frame or a group is part of
   the design and picks as a group does (`app-selection.md`), so a design of nested frames is not a
-  wall of names.
+  wall of names. An inserted icon's frame is never one, on the page or off it
+  (`app-canvas-chrome.md`, *Assets browser*).
 - **Who wears a tag** is `app::wears_tag`, read by `MastikApp::tagged` (`FrameIndex::tagged`) and
   `canvas::frame_label`: a frame, a main or an instance (frame or group), or a component set sitting
   on its page, and the variants of a set that does, whose tags are what tell them apart. An
@@ -68,7 +69,8 @@ through the system clipboard), and the hand-kept lists of transient state. Part 
     may nest in another main or in a set. A main passed over by a set of another kind is told why
     (`canvas::SET_OF_ANOTHER_KIND`); mains of two kinds into an empty set are refused together
     (`variant::takes_together`, `canvas::SET_OF_MIXED_KINDS`).
-- **A layer with a group above it hops only between frames inside that group** (`canvas::group_fence`).
+- **A layer with a group or an icon's frame above it hops only between frames inside that**
+  (`canvas::group_fence`).
   A loose layer may still drop into a card in a group.
 - **An in-flow layout item leaves only once the pointer is out of its container**
   (`canvas::move_destination`), area deciding past that. Before it: a frame inside the item's own

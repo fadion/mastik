@@ -1440,8 +1440,9 @@ impl MastikApp {
             self.inspector_type(ui, subject);
         }
         // A group has no paint of its own, so its Fill and Stroke are its
-        // contents', as for a multi-selection; a frame's paint is its own.
-        if matches!(node_kind, NodeKind::Group) {
+        // contents', as for a multi-selection, and an icon's frame hands them to its
+        // art the same way; any other frame's paint is its own.
+        if mastik_core::build::hands_paint_on(&self.session.doc, id) {
             let fresh = self.paint_subject_changed();
             self.inspector_paint_panels(ui, PaintScope::Selection, fresh);
         } else if paintable {

@@ -873,6 +873,7 @@ impl MastikApp {
             Some(NodeKind::Artboard { .. })
         ) || mastik_core::query::is_effectively_locked(doc, frame)
             || is_chart(doc, frame)
+            || mastik_core::query::is_icon_frame(doc, frame)
         {
             return false;
         }
@@ -2337,6 +2338,42 @@ mod paste_target_tests {
         assert!(
             (c - Point::new(600.0, 100.0)).hypot() < 1e-6,
             "centred on the frame: {c:?}"
+        );
+    }
+
+    /// An icon's frame takes neither a paste nor a layer moved over it.
+    /// flip: `paste_into_selected_frame` without `is_icon_frame` → fails at "a
+    /// paste"; `FrameIndex::boxes` without it → fails at "a move".
+    #[test]
+    fn an_icons_frame_takes_no_paste_and_no_move() {
+        let F {
+            mut app, ctx, b, q, ..
+        } = fixture();
+        // Above the starter document's own frame, which lies under it.
+        let top = app.child_count(app.session.page) - 1;
+        assert!(
+            app.session
+                .commit(Transaction(vec![Operation::Reorder { id: b, index: top }]))
+        );
+        app.session.selection.set_one(q);
+        app.copy_selection(&ctx);
+        let over = centre(&app, b) - centre(&app, q);
+        assert_eq!(
+            app.move_destination(q, over),
+            Some(b),
+            "the fixture: a plain frame takes it"
+        );
+        let spec = crate::assets::sets::SetSpec::by_key("lucide").unwrap();
+        let credit = crate::assets::place::icon_credit(spec, "2026-11-08");
+        assert!(app.session.commit(Transaction(vec![Operation::SetCredit {
+            id: b,
+            credit: Some(Box::new(credit)),
+        }])));
+        assert_ne!(app.move_destination(q, over), Some(b), "a move");
+        app.session.selection.set_one(b);
+        assert!(
+            !app.paste_into_selected_frame(PASTE_OFFSET, true),
+            "a paste"
         );
     }
 

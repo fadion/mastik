@@ -2655,13 +2655,14 @@ fn arrow_moves_caret(modifiers: egui::Modifiers) -> bool {
 
 /// The frame `id` **is**, or the nearest one above it; `None` on the bare canvas.
 ///
-/// Self first, then ancestors: a selected frame answers with itself.
+/// Self first, then ancestors: a selected frame answers with itself. An icon's own
+/// frame is passed over, as nothing is pasted into one.
 fn enclosing_artboard(doc: &Document, id: NodeId) -> Option<NodeId> {
     doc.self_and_ancestors(id).find(|c| {
         matches!(
             doc.get(*c).map(|n| n.kind()),
             Some(NodeKind::Artboard { .. })
-        )
+        ) && !mastik_core::query::is_icon_frame(doc, *c)
     })
 }
 
@@ -3032,12 +3033,13 @@ fn pick_from_chain(ctrl: bool, alt: bool, chain: &[NodeId], leaf: NodeId) -> Nod
     }
 }
 
-/// The nearest group (or boolean) above `id`, if any — the container a move may
-/// not take `id` out of ([`MastikApp::move_destination`]).
+/// The nearest group, boolean or icon frame above `id`, if any — the container a
+/// move may not take `id` out of ([`MastikApp::move_destination`]).
 fn group_fence(doc: &mastik_core::Document, id: NodeId) -> Option<NodeId> {
     doc.ancestors(id).find(|p| {
         doc.get(*p)
             .is_some_and(|n| matches!(n.kind(), NodeKind::Group | NodeKind::Boolean { .. }))
+            || mastik_core::query::is_icon_frame(doc, *p)
     })
 }
 

@@ -1248,11 +1248,14 @@ impl MastikApp {
     /// `artboards()` is depth-first in paint order, so the last match is the
     /// innermost frame.
     pub(crate) fn frame_at_world(&self, world: Point) -> Option<NodeId> {
-        // A chart holds no guides; one dropped over it lands on what holds it.
-        // A hidden frame (an overlay, a state) takes neither guides nor new
-        // layers: what lands there would draw nothing.
+        // A chart or an icon holds no guides; one dropped over it lands on what
+        // holds it. A hidden frame (an overlay, a state) takes neither guides nor
+        // new layers: what lands there would draw nothing.
         self.artboards().into_iter().rev().find(|id| {
-            if crate::app::is_chart(&self.session.doc, *id) || !self.shown_visible(*id) {
+            if crate::app::is_chart(&self.session.doc, *id)
+                || mastik_core::query::is_icon_frame(&self.session.doc, *id)
+                || !self.shown_visible(*id)
+            {
                 return false;
             }
             let Some(t) = self.session.preview_world_transform(*id) else {

@@ -442,12 +442,12 @@ impl MastikApp {
             }
         }
         if let Some(root) = self.session.doc.get(self.session.page) {
-            ids.extend(root.children().iter().copied().filter(|c| {
-                !matches!(
-                    self.session.doc.get(*c).map(|n| n.kind()),
-                    Some(NodeKind::Artboard { .. })
-                )
-            }));
+            ids.extend(
+                root.children()
+                    .iter()
+                    .copied()
+                    .filter(|c| !mastik_core::query::is_page_frame(&self.session.doc, *c)),
+            );
         }
         ids
     }

@@ -557,7 +557,8 @@ pub fn clear_text_colours(doc: &Document, ids: &[NodeId]) -> Vec<Operation> {
 /// A group is organisation, so an edit passes through it; a frame has paint of its
 /// own, so the walk stops there. Hence a walk apart from [`subtree_nodes`](super::subtree_nodes). Every
 /// layer named is walked, not the outermost alone: a frame stops the walk, so a
-/// layer named beside the frame holding it would otherwise be dropped unsaid.
+/// layer named beside the frame holding it would otherwise be dropped unsaid. An
+/// icon's own frame is passed through to its art ([`hands_paint_on`]).
 pub fn paint_targets(doc: &Document, ids: &[NodeId]) -> Vec<NodeId> {
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -568,7 +569,7 @@ pub fn paint_targets(doc: &Document, ids: &[NodeId]) -> Vec<NodeId> {
         }
         let Some(node) = doc.get(id) else { continue };
         match node.kind() {
-            NodeKind::Group | NodeKind::Root => {
+            _ if hands_paint_on(doc, id) => {
                 stack.extend(node.children().iter().rev().copied());
             }
             k if k.takes_paint() => out.push(id),
@@ -576,6 +577,17 @@ pub fn paint_targets(doc: &Document, ids: &[NodeId]) -> Vec<NodeId> {
         }
     }
     out
+}
+
+/// Whether a paint edit over `id` is one over what it holds: a group, the page, and
+/// an icon's frame with no paint of its own, whose colour is its art's.
+pub fn hands_paint_on(doc: &Document, id: NodeId) -> bool {
+    doc.get(id).is_some_and(|n| {
+        matches!(n.kind(), NodeKind::Group | NodeKind::Root)
+            || (crate::query::is_icon_frame(doc, id)
+                && n.paint().fills.is_empty()
+                && n.paint().strokes.is_empty())
+    })
 }
 
 /// What a paint panel has to show over a scope.

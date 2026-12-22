@@ -873,8 +873,9 @@ impl MastikApp {
     /// lands in — a kit tile, an icon, a photo: the topmost unlocked frame or
     /// group with a layout that shows under the point (its ancestors' eyes and
     /// clips included), `None` for the canvas. One inside a boolean or a list's
-    /// copy is passed over, and for an `instance` so is one that is or sits in
-    /// a component, since the component rules may refuse an instance there.
+    /// copy is passed over, as is an icon's own frame, and for an `instance` so is
+    /// one that is or sits in a component, since the component rules may refuse an
+    /// instance there.
     pub(crate) fn drop_container_at(
         &self,
         world: mastik_core::kurbo::Point,
@@ -885,6 +886,7 @@ impl MastikApp {
         // copy is made again at the next regeneration, with what landed in it.
         let refused = |f: NodeId| {
             mastik_core::list::copy_owner(doc, f).is_some()
+                || mastik_core::query::is_icon_frame(doc, f)
                 || doc
                     .self_and_ancestors(f)
                     .filter_map(|a| doc.get(a))

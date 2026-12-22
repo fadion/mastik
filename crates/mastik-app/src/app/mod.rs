@@ -743,7 +743,7 @@ pub(crate) fn wears_tag(doc: &mastik_core::Document, id: NodeId) -> bool {
     };
     doc.get(id).is_some_and(|n| {
         let container = match n.kind() {
-            NodeKind::Artboard { .. } => true,
+            NodeKind::Artboard { .. } => !mastik_core::query::is_icon_frame(doc, id),
             NodeKind::Group => {
                 n.component() || mastik_core::component::instance_root(doc, id) == Some(id)
             }
@@ -3307,11 +3307,12 @@ impl MastikApp {
                     ) && mastik_core::chart::owner(doc, *id).is_none()
                 })
                 .collect();
-            // Move destinations: a chart holds only what its regeneration makes.
+            // Move destinations: a chart holds only what its regeneration makes,
+            // an icon only its own art.
             index.boxes = index
                 .frames
                 .iter()
-                .filter(|id| !is_chart(doc, **id))
+                .filter(|id| !is_chart(doc, **id) && !mastik_core::query::is_icon_frame(doc, **id))
                 .filter_map(|id| Some((*id, self.session.resolved.world_bounds(*id)?)))
                 .collect();
             index.at = Some(at);
@@ -3383,7 +3384,8 @@ impl MastikApp {
     }
 
     /// The frames sitting straight on the current page, in z-order — for the marquee
-    /// and Ctrl+A, which must not offer a frame and its contents together.
+    /// and Ctrl+A, which must not offer a frame and its contents together. An icon's
+    /// frame is a loose layer there, not one of these.
     pub(crate) fn root_artboards(&self) -> Vec<NodeId> {
         self.session
             .doc
@@ -3392,12 +3394,7 @@ impl MastikApp {
                 root.children()
                     .iter()
                     .copied()
-                    .filter(|c| {
-                        matches!(
-                            self.session.doc.get(*c).map(|n| n.kind()),
-                            Some(NodeKind::Artboard { .. })
-                        )
-                    })
+                    .filter(|c| mastik_core::query::is_page_frame(&self.session.doc, *c))
                     .collect()
             })
             .unwrap_or_default()
