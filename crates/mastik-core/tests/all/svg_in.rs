@@ -320,6 +320,22 @@ fn opacities_and_legacy_colours_read_css_color_4() {
     );
 }
 
+/// A legacy comma `hsl()` reads its hue in any of CSS's angle units.
+///
+/// flip: `legacy_color` reading `deg` alone → fails at the `turn` hue.
+#[test]
+fn a_legacy_hsl_hue_reads_every_angle_unit() {
+    let (doc, out) = imported(
+        "<rect id=\"deg\" width=\"9\" height=\"9\" fill=\"hsl(120deg, 100%, 25%)\"/>\
+         <rect id=\"turn\" width=\"9\" height=\"9\" fill=\"hsl(0.3333333turn, 100%, 25%)\"/>\
+         <rect id=\"grad\" width=\"9\" height=\"9\" fill=\"hsl(133.33333grad, 100%, 25%)\"/>\
+         <rect id=\"rad\" width=\"9\" height=\"9\" fill=\"hsl(2.0943951rad, 100%, 25%)\"/>",
+    );
+    for unit in ["deg", "turn", "grad", "rad"] {
+        assert_eq!(fill_rgba(&doc, &out, unit), [0, 128, 0, 255], "{unit}");
+    }
+}
+
 /// A `<symbol>`'s `viewBox` fits into the `<use>`'s size, its own opacity
 /// applies, and a viewport set apart from the enclosing one clips.
 ///

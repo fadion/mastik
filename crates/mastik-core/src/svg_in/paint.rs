@@ -451,7 +451,17 @@ fn legacy_color(v: &str) -> Option<Option<Color>> {
                 }
             }
         } else {
-            let h = num(a.trim_end_matches("deg"))?.rem_euclid(360.0) / 360.0;
+            // `grad` before `rad`, which it ends with.
+            let hue = [
+                ("deg", 1.0),
+                ("grad", 0.9),
+                ("rad", 180.0 / std::f64::consts::PI),
+                ("turn", 360.0),
+            ]
+            .iter()
+            .find_map(|(unit, k)| a.strip_suffix(unit).map(|n| num(n).map(|n| n * k)))
+            .unwrap_or_else(|| num(a));
+            let h = hue?.rem_euclid(360.0) / 360.0;
             let (s, l) = (pct(b)?.clamp(0.0, 1.0), pct(c)?.clamp(0.0, 1.0));
             let q = if l < 0.5 {
                 l * (1.0 + s)
