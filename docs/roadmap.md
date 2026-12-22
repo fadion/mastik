@@ -42,11 +42,12 @@ Ideas worth weighing, not yet decided or scheduled.
   (`color_review::Merged::unbound`). Binding a stop app-wide means a stop that holds a
   `BrushSource`-style binding, saved with a format bump and a migration and resolved wherever a
   paint is (`Document::resolved_paint`); every reader of a bound colour checked, about 130
-  matches of `BrushSource::Bound` across core, render and export; the SVG, CSS, code, Sketch
-  and DTCG writers writing a stop's variable; and a way to bind one stop in the gradient editor.
-  It reverses the rule above. A chart-only fix that draws a fade or flow from the bound colour's
-  value at the chart, redrawing when a variable's value changes as the ground stamp does
-  (`Chart::grounded`), is about a day, but its parts and exports hold plain colours.
+  matches of `BrushSource::Bound` across core, render and export; the CSS, code, Sketch, Penpot
+  and DTCG writers writing a stop's variable (SVG writes resolved colours, a bound solid's
+  included, so it needs nothing); and a way to bind one stop in the gradient editor. It reverses
+  the rule above. A chart-only fix that draws a fade or flow from the bound colour's value at the
+  chart, redrawing when a variable's value changes as the ground stamp does (`Chart::grounded`),
+  is about a day, but its parts and exports hold plain colours.
 
 ## Parked decisions
 
