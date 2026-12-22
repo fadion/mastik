@@ -119,6 +119,8 @@ hayro-svg = "0.8.0"
 egui = { version = "=0.38.0", features = ["experimental"] }
 egui-wgpu = "=0.38.0"
 eframe = "=0.38.0"
+# Tests only: egui's offscreen renderer and picture compare. Moves with the trio.
+egui_kittest = "=0.38.0"
 rfd = "0.17.2"
 # The OS clipboard, for pasting an image (§5.5a). **Already in the lock at this
 # version through `egui-winit`**, whose `clipboard` feature enables it with

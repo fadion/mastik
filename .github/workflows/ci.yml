@@ -185,6 +185,21 @@ jobs:
       # cfg on our behalf — one test went red under it with nobody looking.
       - name: Test (release)
         run: cargo test --workspace --release
+      # On trial: whether a runner's WARP draws the chrome as the machine the
+      # pictures were approved on. It reports and never fails the job
+      # (`crates/mastik-app/src/chrome_pictures.rs`).
+      - name: Chrome pictures (trial)
+        id: chrome
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        run: cargo test --workspace --bin mastik -- chrome_pictures --ignored
+      - name: Keep the chrome pictures that moved
+        if: steps.chrome.outcome == 'failure'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: chrome-pictures
+          path: crates/mastik-app/tests/chrome/
+          retention-days: 14
       # The expected, actual and difference pictures of a failed picture test
       # (`crates/mastik-export/tests/all/report.rs`).
       - name: Keep the pictures of a failure

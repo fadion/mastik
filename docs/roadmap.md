@@ -17,10 +17,11 @@ Ideas worth weighing, not yet decided or scheduled.
   channel (hidden or offscreen) would let an agent check chrome against the real app instead of
   throwaway probe tests. It could grow from the local socket the window already listens on for
   open requests (`one_window`).
-- **A tolerant pixel diff.** A compare with anti-aliasing detection and SSIM that writes an HTML
-  report. The PNG golden's per-channel tolerance (`testing.md`) is enough for one fixture of
-  shapes; a harness like this is what approved screenshots of the chrome would need as
-  regression baselines.
+- **Chrome pictures as a gate.** `chrome_pictures.rs` holds five surfaces to approved pictures, on
+  trial (`design/testing.md` *Chrome pictures*). If CI's Windows runners draw them as approved,
+  drop the `#[ignore]` and the step's `continue-on-error`, and add surfaces where a regression
+  has slipped through; if they differ by more than the threshold, or approving them costs more
+  than they catch, remove the test, its pictures and `egui_kittest`.
 - **Background removal by a model.** The feature designers expect of an image card, but it brings
   a model and a native runtime, so it is a project of its own. The model must be MIT or Apache
   licensed: BiRefNet's lite variant (about 1024 px input, good on hair) cuts out a subject in one

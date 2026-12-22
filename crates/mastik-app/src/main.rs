@@ -105,6 +105,8 @@ mod boxes;
 mod canvas;
 mod cards;
 mod cheatsheet;
+#[cfg(all(test, windows))]
+mod chrome_pictures;
 mod cli;
 mod colour_text;
 mod command;

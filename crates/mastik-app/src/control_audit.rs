@@ -14,7 +14,7 @@ use mastik_core::kurbo::{Affine, Size};
 use mastik_core::{Document, NodeId, NodeKind, Operation, Transaction};
 
 /// Tall enough that the inspector does not scroll its cards out of the pass.
-const SCREEN: egui::Vec2 = egui::vec2(1320.0, 1600.0);
+pub(crate) const SCREEN: egui::Vec2 = egui::vec2(1320.0, 1600.0);
 
 /// How far a painted rect may sit from the widget's rect and still be its ground.
 const SLOP: f32 = 0.5;
@@ -41,7 +41,7 @@ fn pass(ctx: &egui::Context, app: &mut MastikApp, events: Vec<egui::Event>) -> e
 
 /// Several frames, so interaction state and late-resolving rects settle; returns
 /// the last one's output.
-fn settle(ctx: &egui::Context, app: &mut MastikApp) -> egui::FullOutput {
+pub(crate) fn settle(ctx: &egui::Context, app: &mut MastikApp) -> egui::FullOutput {
     for _ in 0..4 {
         pass(ctx, app, Vec::new());
     }
@@ -585,7 +585,7 @@ fn shape_fault(g: &Ground) -> Option<String> {
 
 /// A selected 100 × 100 rect with a stroke and a drop shadow, so the Fill, Stroke
 /// and Effects cards show rows.
-fn with_a_rect(ctx: &egui::Context) -> MastikApp {
+pub(crate) fn with_a_rect(ctx: &egui::Context) -> MastikApp {
     let mut app = MastikApp::headless(ctx);
     let mut ids = mastik_core::IdSource::new(0xA0D);
     let root = ids.mint();
@@ -661,7 +661,7 @@ fn with_a_line(ctx: &egui::Context) -> MastikApp {
 }
 
 /// A column chart on bare canvas, selected.
-fn with_a_chart(ctx: &egui::Context) -> MastikApp {
+pub(crate) fn with_a_chart(ctx: &egui::Context) -> MastikApp {
     let mut app = MastikApp::headless(ctx);
     app.insert_chart_at(
         mastik_core::kurbo::Point::new(-4000.0, 0.0),
@@ -686,7 +686,7 @@ pub(crate) fn text_kind(content: &str) -> NodeKind {
     }
 }
 
-fn with_a_text(ctx: &egui::Context) -> MastikApp {
+pub(crate) fn with_a_text(ctx: &egui::Context) -> MastikApp {
     let mut app = MastikApp::headless(ctx);
     let mut ids = mastik_core::IdSource::new(0xA0E);
     app.session.adopt_document(Document::new(ids.mint()), None);

@@ -25,6 +25,16 @@ How each layer is tested, what the golden files do and do not cover, how foreign
 - **A `vello_cpu` bump moves strokes too.** The `=0.0.9` → `=0.2.0` bump moved 78 pixels of 571,200 by 1, all from one mitered outside stroke, which the tolerance absorbs; a bump that fails the PNG golden moved more than stroke rounding and is the finding. `cpu.rs` `raster_settings` spells out all four rasterizer settings and `export_settings` both render settings (`num_threads: 0`, as `multithreading` is off), because the bump moved `RenderMode` to another struct and `..Default::default()` kept compiling while changing meaning (D414).
 - A byte comparison cannot see a value that did not change (an optimisation like linear-time def collection changes no bytes) or its own fixture's blind spot (a field elided by `skip_serializing_if` that the fixture never sets, such as `effects` and `pivot` once were).
 
+## Chrome pictures
+
+`mastik-app`'s `chrome_pictures.rs` holds five surfaces, in both themes, to approved pictures in `crates/mastik-app/tests/chrome/`: the panes, two inspectors, the stroke popover and *Batch rename*. It covers what `control_audit` cannot measure: a wrong glyph, a crooked row, a clipped label.
+
+- **On trial.** The test is `#[ignore]`d and CI runs it on Windows as a step that never fails the job, until a runner's WARP is known to draw what the approving machine's does. Run it with `cargo test -p mastik-app --bin mastik -- chrome_pictures --ignored`.
+- **Windows only, on WARP.** `egui_kittest` draws the headless app offscreen and prefers a software adapter, which every Windows machine has; the test asserts it got one. Its compare is per pixel with antialiasing recognised, at its default threshold, and no pixel may fail. There is no whole-picture score such as SSIM: one wrong glyph is some two dozen pixels.
+- **Approving a change.** A failure leaves `<name>.new.png` and `<name>.diff.png` beside the approved picture, both untracked. `UPDATE_SNAPSHOTS=1` approves what is drawn; look at the pictures before committing them.
+- **Each picture is cropped close to its surface**, so a change to one surface re-approves one pair. A new surface is a row in `surfaces`.
+- **Pixels nothing painted take `App::clear_color`**, as in the window. The artwork is absent: a headless app has no device to draw it with.
+
 ## Foreign formats
 
 A reader and a writer of one format can share a misreading, and then every round trip passes. So each foreign format is also held to something the other tool published or drew.

@@ -96,6 +96,11 @@ raw-window-handle.workspace = true
 [dev-dependencies]
 mastik-ai = { path = "../mastik-ai", features = ["test-support"] }
 
+# `chrome_pictures`: egui's own offscreen renderer and picture compare. Windows
+# only, where WARP is a software adapter every machine has.
+[target.'cfg(windows)'.dev-dependencies]
+egui_kittest = { workspace = true, features = ["wgpu", "snapshot"] }
+
 # The same question on the two Unix platforms that ship: the library's local
 # dates, through `localtime_r` (`library::clock::local_offset`, §15 D959), and the
 # resource meter's CPU time and memory (`meter.rs`).
