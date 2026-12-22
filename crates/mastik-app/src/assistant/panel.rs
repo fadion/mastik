@@ -1432,6 +1432,7 @@ mod tests {
             held: vec![Held::Icon {
                 name: "star".into(),
                 svg: "<svg/>".into(),
+                side: 24.0,
                 credit,
             }],
             ..bare.clone()

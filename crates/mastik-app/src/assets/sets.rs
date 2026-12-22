@@ -347,6 +347,17 @@ impl Icon {
             self.body
         )
     }
+
+    /// This icon with its view widened to a square, the art centred in it: what an
+    /// insert draws, so a wide icon and a tall one fill the same size box.
+    pub(crate) fn squared(&self) -> Self {
+        let [x, y, w, h] = self.view;
+        let side = w.max(h);
+        Self {
+            view: [x - (side - w) / 2.0, y - (side - h) / 2.0, side, side],
+            ..self.clone()
+        }
+    }
 }
 
 /// How well `icon` answers `words` (every word must match): 0 is best. A name

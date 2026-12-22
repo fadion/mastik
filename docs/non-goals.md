@@ -96,7 +96,7 @@ it as a gap. Open work is in `roadmap.md`.
 - **EPS import** — PostScript is a program, and reading it needs an interpreter (Ghostscript, AGPL); PDF and AI import cover the vector files that matter.
 - **Choosing an icon kit's variant in the Icons tab** — a set can have several properties, and the tab would have to enforce one or grow a picker per property; the tab places the default variant as an instance and its Instance card switches variants.
 - **Recolouring an icon kit's icons on placement** — an icon lands in the kit's own colours; fill overrides on the instance recolour it.
-- **A colour-variable picker on the Icons tab** — a set's icon lands in black ink, and its Fill or Stroke row, over the group's contents, binds that ink to a variable; `place_asset`'s `colour` does both steps at once through the same core rule (`svg_in::bind_ink`), since an agent has no second step to spare.
+- **A colour-variable picker on the Icons tab** — a set's icon lands in black ink, and its Fill or Stroke row, over the icon's art, binds that ink to a variable; `place_asset`'s `colour` does both steps at once through the same core rule (`svg_in::bind_ink`), since an agent has no second step to spare.
 
 ## Components and layout
 

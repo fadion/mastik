@@ -14,7 +14,7 @@
 //! (`MastikApp::ask_icon_place`).
 
 use super::photos::{Orientation, Page, Photo, PhotoError, PhotoSize, SERVICES, ServiceSpec};
-use super::place::{ICON_INK, fill_photos_tx, fillable, icon_credit, today};
+use super::place::{ICON_INK, IconArt, fill_photos_tx, fillable, icon_credit, icon_layers, today};
 use super::search::{Hit, KitPack, find_icons};
 use super::sets::{self, IconSet, SETS, SetSpec};
 use super::{PhotoIntent, SetState};
@@ -652,33 +652,38 @@ impl MastikApp {
         }
     }
 
-    /// Place `icon` of the set `spec` as a group of vectors named after it,
-    /// `size` points across, centred on `at` (world) or mid-view, and select it:
-    /// *Insert icon*.
+    /// Place `icon` of the set `spec` as vectors named after it, `size` points
+    /// across ([`icon_layers`]), centred on `at` (world) or mid-view, and select
+    /// it: *Insert icon*.
     fn insert_icon(&mut self, spec: &SetSpec, icon: &sets::Icon, size: f64, at: Option<Point>) {
-        let svg = icon.svg(size, ICON_INK);
-        let mut ids = mastik_core::IdSource::new(crate::infra::ids::random_actor());
-        let parent = ids.mint();
-        let mut images = crate::import::vector::Decoded::default();
-        let Ok(mut out) =
-            crate::import::vector::read_svg(&svg, &mut ids, parent, Some(&icon.name), &mut images)
-        else {
-            self.session
-                .fail(format!("{} could not be read", icon.name));
-            return;
-        };
-        out.tx.0.push(Operation::SetCredit {
-            id: out.root,
-            credit: Some(Box::new(icon_credit(spec, &today()))),
-        });
-        self.session.name_step("Insert icon", icon::ASSETS);
         // A drop lands by the side panel's one rule, as a kit's icon does.
-        let into = at.map(|w| {
-            self.drop_container_at(w, false)
-                .unwrap_or(self.session.page)
-        });
-        let at = at.unwrap_or_else(|| self.viewport_centre());
-        match self.place_svg(out, Some(at), into) {
+        let (at, parent) = match at {
+            Some(w) => (
+                w,
+                self.drop_container_at(w, false)
+                    .unwrap_or(self.session.page),
+            ),
+            None => {
+                let centre = self.viewport_centre();
+                (centre, self.draw_target(centre).0)
+            }
+        };
+        let mut ids = mastik_core::IdSource::new(crate::infra::ids::random_actor());
+        let art = IconArt {
+            name: &icon.name,
+            svg: &icon.squared().svg(size, ICON_INK),
+            side: size,
+            credit: &icon_credit(spec, &today()),
+        };
+        let out = match icon_layers(&self.session.doc, &mut ids, parent, 0, &art) {
+            Ok(out) => out,
+            Err(why) => {
+                self.session.fail(why);
+                return;
+            }
+        };
+        self.session.name_step("Insert icon", icon::ASSETS);
+        match self.place_svg(out, Some(at), Some(parent)) {
             crate::import::vector::SvgImport::Placed(_) => self
                 .session
                 .info(format!("Placed {} · Ctrl+Z to undo", icon.name)),
@@ -1670,10 +1675,10 @@ mod tests {
         app.land_asset_photos();
     }
 
-    /// An icon inserts as a group named after it, at the size asked, credited, as
-    /// one *Insert icon* step, and is selected.
+    /// An icon inserted over a frame lands in its size box, named after it, at the
+    /// size asked, credited, as one *Insert icon* step, and is selected.
     #[test]
-    fn an_icon_inserts_as_a_credited_group() {
+    fn an_icon_inserts_credited_in_its_size_box() {
         let ctx = crate::theme::test_context();
         let mut app = MastikApp::headless(&ctx);
         let spec = SetSpec::by_key("font-awesome").unwrap();
@@ -1694,7 +1699,7 @@ mod tests {
         };
         let node = app.session.doc.get(id).unwrap();
         assert_eq!(node.name(), "bell");
-        assert!(matches!(node.kind(), NodeKind::Group));
+        assert!(mastik_core::query::is_icon_frame(&app.session.doc, id));
         let c = node.credit().expect("credited");
         assert_eq!(c.text, "Icons by Font Awesome, CC BY 4.0");
         assert!(c.required);
@@ -1921,6 +1926,101 @@ mod tests {
         assert_eq!(parent(&app), Some(main), "the main's frame");
         app.insert_icon(spec, &icon, 24.0, Some(Point::new(-9000.0, -9000.0)));
         assert_eq!(parent(&app), Some(page), "open canvas");
+    }
+
+    /// An icon in a frame is one layer: a second dropped or clicked in over it lands
+    /// beside it, a paste aims past it, its art stays in it when dragged, and moved
+    /// to the page it picks whole and wears no tag.
+    /// flip: `drop_container_at` without `is_icon_frame` → fails at "dropped";
+    /// `frame_at_world` → "clicked"; `group_fence` → "its art stays";
+    /// `is_page_frame` → "picked whole"; `wears_tag` → "no tag".
+    #[test]
+    fn an_icons_frame_is_a_layer_not_a_container() {
+        use mastik_core::kurbo::{Affine, Size, Vec2};
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        app.canvas_px = (800, 600);
+        let icon = sets::Icon {
+            name: "bell".into(),
+            variant: 0,
+            body: r#"<path fill="currentColor" d="M8 8h16v16H8z"/>"#.into(),
+            view: [0.0, 0.0, 32.0, 32.0],
+            aliases: Vec::new(),
+        };
+        let spec = SetSpec::by_key("lucide").unwrap();
+        let page = app.session.doc.first_page();
+        let board = app.session.ids.mint();
+        let centre = app.viewport_centre();
+        // Over the starter document's own frame.
+        let top = app.child_count(page);
+        assert!(app.session.commit(Transaction(vec![Operation::CreateNode {
+            id: board,
+            parent: page,
+            index: top,
+            kind: mastik_core::NodeKind::Artboard {
+                size: Size::new(300.0, 300.0),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate(
+                centre.to_vec2() - Vec2::new(150.0, 150.0)
+            )),
+            name: None,
+        }])));
+        let put = |app: &mut MastikApp, at| {
+            app.insert_icon(spec, &icon, 32.0, at);
+            app.session.selection.ids()[0]
+        };
+        let parent = |app: &MastikApp, id| app.session.doc.get(id).unwrap().parent();
+
+        let first = put(&mut app, Some(centre));
+        assert!(mastik_core::query::is_icon_frame(&app.session.doc, first));
+        let b = app.session.resolved.world_bounds(first).unwrap();
+        assert!((b.center() - centre).hypot() < 1e-6, "centred: {b:?}");
+        assert!((b.width() - 32.0).abs() < 1e-6, "its size box: {b:?}");
+        let dropped = put(&mut app, Some(centre));
+        assert_eq!(parent(&app, dropped), Some(board), "dropped");
+        let clicked = put(&mut app, None);
+        assert_eq!(parent(&app, clicked), Some(board), "clicked");
+        let text = app.paste_text("Label", None);
+        let pasted = app.session.selection.ids()[0];
+        assert!(text && pasted != clicked);
+        assert_eq!(parent(&app, pasted), Some(board), "pasted");
+
+        let art = app.session.doc.get(first).unwrap().children()[0];
+        assert_eq!(
+            app.move_destination(art, Vec2::new(60.0, 0.0)),
+            None,
+            "its art stays"
+        );
+
+        let far = Point::new(5000.0, 5000.0);
+        let tx = mastik_core::build::reparent_preserving_world(
+            &app.session.doc,
+            &app.session.resolved,
+            first,
+            page,
+            1,
+        )
+        .unwrap();
+        assert!(app.session.commit(tx));
+        let tx = mastik_core::build::move_by_world(
+            &app.session.doc,
+            &app.session.resolved,
+            &[first],
+            far - centre,
+        )
+        .unwrap();
+        assert!(app.session.commit(tx));
+        let leaf = app.pick_leaf(far).expect("the art under the pointer");
+        assert_eq!(
+            mastik_core::query::group_chain(&app.session.doc, leaf, None).first(),
+            Some(&first),
+            "picked whole"
+        );
+        assert!(!crate::app::wears_tag(&app.session.doc, first), "no tag");
+        assert!(!app.root_artboards().contains(&first), "no screen");
+        assert!(app.marquee_candidates().contains(&first), "a loose layer");
     }
 
     /// One failed download among three fills the other two targets and says how

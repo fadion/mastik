@@ -571,6 +571,8 @@ pub(crate) enum Held {
     Icon {
         name: String,
         svg: String,
+        /// The side of the square it is drawn in.
+        side: f64,
         credit: mastik_core::Credit,
     },
     Photo {
@@ -776,13 +778,24 @@ pub(crate) fn put_held(
     refuse_vault(s, args)?;
     let t = target(args)?;
     match held {
-        Held::Icon { name, svg, credit } => {
+        Held::Icon {
+            name,
+            svg,
+            side,
+            credit,
+        } => {
             if t.fill.is_some() {
                 return Err(ICON_FILLS_NOTHING.into());
             }
             let parent = t.parent.ok_or(NO_PARENT)?;
             let var = icon_variable(&s.doc, args)?;
-            put_icon(s, client, parent, t.at, (name, svg, var), credit)
+            let art = place::IconArt {
+                name,
+                svg,
+                side: *side,
+                credit,
+            };
+            put_icon(s, client, parent, t.at, &art, var)
         }
         Held::Photo { image, credit, .. } => match t.fill {
             Some(ids) => fill_photo(s, client, &ids, image, credit),
@@ -890,22 +903,22 @@ fn icon_drawing(
     let size = size.unwrap_or_else(|| loaded.grid_of(v));
     Ok(Holding::Ready(Box::new(Held::Icon {
         name: icon.name.clone(),
-        svg: icon.svg(size, ink),
+        svg: icon.squared().svg(size, ink),
+        side: size,
         credit: place::icon_credit(spec, &place::today()),
     })))
 }
 
-/// A held icon as the panel inserts it: the SVG importer's group named after
-/// the icon, its box's corner at `at` in `parent`, with its credit, as
-/// *Insert icon*; with `var`, its ink bound to that colour variable, each
-/// paint keeping its own alpha.
+/// A held icon as the panel inserts it ([`place::icon_layers`]), its size box's
+/// corner at `at` in `parent`, as *Insert icon*; with `var`, its ink bound to
+/// that colour variable, each paint keeping its own alpha.
 fn put_icon(
     s: &mut crate::session::EditorSession,
     client: &str,
     parent: NodeId,
     at: Point,
-    (name, svg, var): (&str, &str, Option<mastik_core::variable::VarId>),
-    credit: &mastik_core::Credit,
+    art: &place::IconArt<'_>,
+    var: Option<mastik_core::variable::VarId>,
 ) -> Result<Value, String> {
     let index = s
         .doc
@@ -913,34 +926,21 @@ fn put_icon(
         .ok_or_else(|| format!("`parent`: no layer `{}`", parent.to_wire()))?
         .children()
         .len();
-    let mut out = mastik_core::svg_in::import(svg, &mut s.ids, parent, index, None)
-        .map_err(|e| format!("{name} could not be read: {e}"))?;
+    let mut out = place::icon_layers(&s.doc, &mut s.ids, parent, index, art)?;
     let root = out.root;
-    if let Some(Operation::CreateNode {
-        transform,
-        name: layer,
-        ..
-    }) = out
-        .tx
-        .0
-        .iter_mut()
-        .find(|op| matches!(op, Operation::CreateNode { id, .. } if *id == root))
+    if let Some(Operation::CreateNode { transform, .. }) =
+        crate::import::vector::root_op(&mut out.tx, root)
     {
         *transform = Some(Affine::translate(at.to_vec2()) * transform.unwrap_or(Affine::IDENTITY));
-        *layer = Some(name.to_owned());
     }
     if let Some(var) = var {
         mastik_core::svg_in::bind_ink(&mut out.tx, var);
     }
-    out.tx.0.push(Operation::SetCredit {
-        id: root,
-        credit: Some(Box::new(credit.clone())),
-    });
     s.name_mcp_step_as(client, "place_asset", "Insert icon", icon::ASSETS);
     commit_named(s, out.tx)?;
     let mut answer = json!({ "created": [root.to_wire()] });
-    if credit.required {
-        answer["credit"] = json!(credit.text);
+    if art.credit.required {
+        answer["credit"] = json!(art.credit.text);
     }
     Ok(answer)
 }
@@ -1319,6 +1319,36 @@ mod tests {
             json!({ "asset": "icon:font-awesome/bell/Solid", "fill": [page] }),
         );
         assert!(why.is_error, "an icon fills nothing");
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
+    }
+
+    /// Placed in a frame, an icon answers with its size box: a credited frame `size`
+    /// square, its corner where asked.
+    /// flip: `put_icon` moving the group instead of the root → fails at "its corner".
+    #[test]
+    fn an_icon_in_a_frame_lands_in_its_size_box() {
+        let (mut app, mut engine, file, page, ..) = fixture("icon-box");
+        bell_set(&mut app);
+        let made = ok(
+            &mut engine,
+            &mut app,
+            "create_node",
+            json!({ "parent": page, "kind": { "Artboard": { "size": { "width": 200, "height": 100 } } } }),
+        );
+        let row = made["created"][0].as_str().unwrap().to_owned();
+        let made = ok(
+            &mut engine,
+            &mut app,
+            "place_asset",
+            json!({ "asset": "icon:font-awesome/bell/Solid", "parent": row, "x": 10, "y": 20, "size": 24 }),
+        );
+        let root = NodeId::from_wire(made["created"][0].as_str().unwrap()).unwrap();
+        let s = Documents::session(&mut app, &file).unwrap();
+        assert!(mastik_core::query::is_icon_frame(&s.doc, root));
+        let at = s.doc.get(root).unwrap().transform().translation();
+        assert_eq!((at.x, at.y), (10.0, 20.0), "its corner");
+        let b = s.resolved.world_bounds(root).unwrap();
+        assert_eq!((b.width(), b.height()), (24.0, 24.0), "its size");
         let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }
 
