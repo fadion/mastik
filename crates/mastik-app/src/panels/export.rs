@@ -3130,19 +3130,14 @@ impl MastikApp {
         self.frames_on(self.session.page)
     }
 
-    /// `page`'s visible top-level frames, in paint order.
+    /// `page`'s visible top-level frames, an icon's aside, in paint order.
     fn frames_on(&self, page: NodeId) -> Vec<NodeId> {
         let doc = &self.session.doc;
         doc.get(page)
             .map(|n| n.children().to_vec())
             .unwrap_or_default()
             .into_iter()
-            .filter(|id| {
-                doc.shown(*id)
-                    && doc
-                        .get(*id)
-                        .is_some_and(|n| matches!(n.kind(), mastik_core::NodeKind::Artboard { .. }))
-            })
+            .filter(|id| doc.shown(*id) && mastik_core::query::is_page_frame(doc, *id))
             .collect()
     }
 
@@ -4966,16 +4961,19 @@ mod export_all_scope_tests {
     }
 
     /// *Export all frames…* plans each visible top-level frame — its own rows, else
-    /// a 1× PNG — and neither a hidden frame nor one nested in another.
+    /// a 1× PNG — and neither a hidden frame, nor one nested in another, nor an icon's.
     ///
-    /// flip: `frames_plan` dropping the `visible` filter → fails at the paths.
+    /// flip: `frames_on` dropping the `shown` filter, or taking every frame →
+    /// fails at the paths.
     #[test]
     fn export_frames_plans_the_visible_top_level_frames() {
         let ctx = crate::theme::test_context();
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let root = app.session.doc.first_page();
-        let ids: Vec<_> = (0..4).map(|_| app.session.ids.mint()).collect();
+        let ids: Vec<_> = (0..5).map(|_| app.session.ids.mint()).collect();
+        let lucide = crate::assets::sets::SetSpec::by_key("lucide").unwrap();
+        let credit = crate::assets::place::icon_credit(lucide, "2026-11-08");
         let frame = |id, parent, index, name: &str| mastik_core::Operation::CreateNode {
             id,
             parent,
@@ -4993,6 +4991,11 @@ mod export_all_scope_tests {
             frame(ids[1], root, 1, "Hidden"),
             frame(ids[2], root, 2, "Icons"),
             frame(ids[3], ids[0], 0, "Nested"),
+            frame(ids[4], root, 3, "bell"),
+            mastik_core::Operation::SetCredit {
+                id: ids[4],
+                credit: Some(Box::new(credit)),
+            },
             mastik_core::Operation::SetVisible {
                 id: ids[1],
                 visible: false,
