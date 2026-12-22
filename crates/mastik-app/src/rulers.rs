@@ -944,23 +944,35 @@ impl MastikApp {
 
     /// The world point the rulers count from.
     ///
-    /// The world origin, unless a single frame is selected: then `0` sits on its
-    /// top-left, flipped or not.
-    ///
-    /// Only a frame, and only on its own: the inspector shows a shape's X/Y in
-    /// world space, so re-origining for a shape inside a frame would make the
-    /// ruler and the panel disagree.
+    /// A single selected frame's top-left, flipped or not; for any other selection
+    /// the top-left of the frame its X and Y are measured from
+    /// (`edit::shared_reference`), so the rulers and the inspector agree but in a
+    /// flipped or turned frame, whose axes a ruler cannot follow; the world origin
+    /// where that is the page.
     fn ruler_origin(&self) -> Point {
-        let Some(id) = self.session.selection.single() else {
+        let (doc, res) = (&self.session.doc, &self.session.resolved);
+        let alone = self.session.selection.single().filter(|id| {
+            doc.get(*id)
+                .is_some_and(|n| matches!(n.kind(), mastik_core::NodeKind::Artboard { .. }))
+        });
+        let reference = alone.or_else(|| {
+            let roots = mastik_core::build::outermost(doc, self.session.selection.ids());
+            mastik_core::edit::shared_reference(doc, res, &roots)
+        });
+        let Some(id) = reference else {
             return Point::ZERO;
         };
         // The frame's own box, not its bounds: those grow by an outside stroke,
-        // and under a preview by the children's union.
+        // and under a preview by the children's union. A group with a layout is
+        // the box its layout made.
         let own = self.session.display_node(id).and_then(|n| match n.kind() {
             mastik_core::NodeKind::Artboard { .. } => {
                 mastik_core::geometry::local_bounds(n.kind(), None)
             }
-            _ => None,
+            _ => self
+                .session
+                .preview_frame(id)
+                .map(|s| mastik_core::kurbo::Rect::from_origin_size(Point::ZERO, s)),
         });
         let Some(own) = own else {
             return Point::ZERO;
@@ -3240,16 +3252,16 @@ mod origin_tests {
         );
     }
 
-    /// Only a lone selected frame moves the origin: no selection, a lone
-    /// non-frame, and a frame selected with something else leave it at the
-    /// document's. Every case sits under the same translate, so each `ZERO` is
-    /// real and the frame's own `(100, 60)` is the control.
+    /// The rulers count from a lone selected frame, or from the frame the selection
+    /// is measured from: no selection, a layer on the page, and a frame selected
+    /// with something else leave the origin at the document's. Every case sits
+    /// under the same translate, so each `ZERO` is real.
     ///
-    /// Flips: the `!is_frame` return replaced with `let _ = is_frame;` fails at
-    /// "a lone rect does not"; `single()` replaced with `ids().first()` fails at
-    /// "nor a frame selected with something else".
+    /// flip: `ruler_origin` without its `shared_reference` arm → fails at "a layer
+    /// in the frame"; `single()` replaced with `ids().first()` → fails at "nor a
+    /// frame selected with something else".
     #[test]
-    fn only_a_lone_selected_frame_moves_the_origin() {
+    fn the_rulers_count_from_the_frame_the_selection_is_measured_from() {
         let ctx = crate::theme::test_context();
         let at = Affine::translate((100.0, 60.0));
         let (mut app, frame) = app_with_a_frame(&ctx, Size::new(480.0, 320.0), Some(at));
@@ -3291,6 +3303,28 @@ mod origin_tests {
             zero,
             "nor a frame selected with something else"
         );
+
+        let pair = [app.session.ids.mint(), app.session.ids.mint()];
+        for id in pair {
+            app.session
+                .try_commit(Transaction(vec![Operation::CreateNode {
+                    id,
+                    parent: frame,
+                    index: 0,
+                    kind: NodeKind::Rect {
+                        size: Size::new(40.0, 40.0),
+                        corner_radii: Default::default(),
+                        corner_smoothing: 0.0,
+                    },
+                    transform: Some(Affine::translate((16.0, 8.0))),
+                    name: None,
+                }]))
+                .expect("create a layer in the frame");
+        }
+        app.session.selection.set(vec![pair[0]]);
+        assert_eq!(app.ruler_origin(), origin, "a layer in the frame");
+        app.session.selection.set(pair.to_vec());
+        assert_eq!(app.ruler_origin(), origin, "two layers in the frame");
     }
 
     /// The rulers' band spans where a flex item is drawn, not where it is stored:

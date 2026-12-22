@@ -14,10 +14,14 @@ scoped, copied, drawn and inspected, and the canvas's press-priority ladder. Sna
   band number is dropped (`EXTENT_LABEL_CLEAR`). Band numbers use the tick fallback — plain, then
   thousands form (`1.1k`), then nothing. Clamped to the bar; gone once none of it is on screen.
   `extent_band` is a free function.
-- **A single selected frame re-origins the rulers** to its own top-left (lattice anchored there, so
-  the band reads `0` to `W`); a flipped or half-turned frame counts from its world box's top-left,
-  and one turned any other way from its own corner. Only a lone frame — not a shape inside one, since the inspector reads
-  X/Y in world space. The origin is not draggable.
+- **The selection sets the rulers' origin** (`ruler_origin`, the lattice anchored there). A lone
+  selected frame counts from its own top-left, so the band reads `0` to `W`. Any other selection counts
+  from the top-left of the frame or laid-out group its X and Y are measured from
+  (`edit::shared_reference`, §5.7a), or the world origin where that is the page.
+  - A flipped or half-turned frame counts from its world box's top-left, and one turned any other way
+    from its own corner. So in a flipped frame the rulers count from the drawn top-left while a layer's
+    X counts in the frame's own space.
+  - The origin is not draggable.
 - **Pointer tracking**: a full-thickness mark on both bars at the hover position; suppressed only
   during a guide drag (whose chip already shows the number).
 
@@ -57,8 +61,8 @@ scoped, copied, drawn and inspected, and the canvas's press-priority ladder. Sna
   true rectangle), never a chart frame, which holds no guides, so a guide released over a chart
   scopes to what holds it; outside, the guide runs the whole canvas, owned by the current page. The commit
   is one `SetGuideScope`.
-- A frame-scoped guide's position field and ruler chip show the **offset from its frame** — the one
-  exception to §9.3's world-space rule. The offset is in the frame's own space, so a flip mirrors
+- A frame-scoped guide's position field and ruler chip show the **offset from its frame**, as a
+  layer's X does (§9.3), except that a group with a layout holds no guides. The offset is in the frame's own space, so a flip mirrors
   the guide with the frame's content and its number stays: under a flip it reads from the far edge,
   while the re-origined ruler counts from the drawn top-left.
 - **Latched at the press** (`GuideDrag::rulers_shown`): whether the bars exist. `update_guide_drag`
