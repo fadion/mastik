@@ -236,10 +236,7 @@ pub(crate) fn start_for(doc: &Document, page: NodeId, frame: Option<NodeId>) -> 
     let frames: Vec<_> = doc.get(page).map_or_else(Vec::new, |p| {
         p.children()
             .iter()
-            .filter(|id| {
-                doc.get(**id)
-                    .is_some_and(|n| matches!(n.kind(), mastik_core::NodeKind::Artboard { .. }))
-            })
+            .filter(|id| mastik_core::query::is_page_frame(doc, **id))
             .filter_map(|id| Some((*id, doc_bounds(doc, *id)?)))
             .collect()
     });
@@ -1380,15 +1377,13 @@ impl crate::app::MastikApp {
         self.play_at(ctx, start, place, from_present);
     }
 
-    /// The top-level frame selected on the canvas's page, if any.
+    /// The top-level frame selected on the canvas's page, if any; never an icon's.
     pub(crate) fn selected_frame(&self) -> Option<NodeId> {
         let doc = &self.session.doc;
         let page = self.session.page;
         self.session.selection.ids().iter().copied().find(|id| {
-            doc.get(*id).is_some_and(|n| {
-                n.parent() == Some(page)
-                    && matches!(n.kind(), mastik_core::NodeKind::Artboard { .. })
-            })
+            doc.get(*id).is_some_and(|n| n.parent() == Some(page))
+                && mastik_core::query::is_page_frame(doc, *id)
         })
     }
 

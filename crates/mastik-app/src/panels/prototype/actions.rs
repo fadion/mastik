@@ -387,7 +387,7 @@ pub(crate) fn is_link(url: &str) -> bool {
 // --- the document, as prototype mode reads it ------------------------------------
 
 /// The top-level frames of every page, page by page: what *Navigate to* and the
-/// overlay actions go to.
+/// overlay actions go to. Never an icon's frame, which is a layer.
 pub(crate) fn screens(doc: &Document) -> Vec<(NodeId, Vec<NodeId>)> {
     doc.pages()
         .iter()
@@ -398,7 +398,7 @@ pub(crate) fn screens(doc: &Document) -> Vec<(NodeId, Vec<NodeId>)> {
                     root.children()
                         .iter()
                         .copied()
-                        .filter(|c| is_frame(doc, *c))
+                        .filter(|c| mastik_core::query::is_page_frame(doc, *c))
                         .collect()
                 })
                 .unwrap_or_default();
@@ -422,7 +422,7 @@ pub(super) fn flow_starts(doc: &Document, page: NodeId) -> Vec<NodeId> {
             r.children()
                 .iter()
                 .copied()
-                .filter(|c| is_frame(doc, *c))
+                .filter(|c| mastik_core::query::is_page_frame(doc, *c))
                 .collect()
         })
         .unwrap_or_default();

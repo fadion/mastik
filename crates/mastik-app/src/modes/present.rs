@@ -157,7 +157,8 @@ pub(crate) fn counter_alpha(since: f64) -> f32 {
 }
 
 impl crate::app::MastikApp {
-    /// The visible frames straight on `page`, with their world boxes, in no order.
+    /// The visible frames straight on `page`, an icon's aside, with their world
+    /// boxes, in no order.
     pub(crate) fn presentable_on(&self, page: NodeId) -> Vec<(NodeId, Rect)> {
         let doc = &self.session.doc;
         doc.get(page)
@@ -165,9 +166,8 @@ impl crate::app::MastikApp {
             .unwrap_or_default()
             .into_iter()
             .filter(|id| {
-                doc.get(*id).is_some_and(|n| {
-                    n.visible() && matches!(n.kind(), mastik_core::NodeKind::Artboard { .. })
-                })
+                doc.get(*id).is_some_and(|n| n.visible())
+                    && mastik_core::query::is_page_frame(doc, *id)
             })
             .filter_map(|id| Some((id, self.session.resolved.world_bounds(id)?)))
             .collect()

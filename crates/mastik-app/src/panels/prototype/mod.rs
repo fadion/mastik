@@ -440,6 +440,10 @@ impl MastikApp {
             ui::selection_note(ui, &words);
             return;
         }
+        // An icon's frame is a layer: it says what already starts on it, no more.
+        if mastik_core::query::is_icon_frame(doc, id) {
+            return;
+        }
         // A main is a component, not a screen, as *Navigate to* picks it last.
         if main {
             crate::ui::label_button_fit(ui, "Start a flow here", FieldButton::Disabled)
@@ -952,6 +956,66 @@ mod tests {
             "a screen first: {starts:?}"
         );
         assert_eq!(starts.last(), Some(&f.main), "the main last");
+    }
+
+    /// An icon's frame straight on the page is a layer, not a screen: nothing
+    /// offers it to link to, start on, present or play, selected or not.
+    /// flip: any of `screens`, `flow_starts`, `presentable_on`, `selected_frame`
+    /// and `start_for` taking every frame → fails at the assertion naming it.
+    #[test]
+    fn an_icons_frame_on_the_page_is_no_screen() {
+        use crate::modes::player::start_for;
+        let ctx = crate::theme::test_context();
+        let mut f = fixture(&ctx);
+        let page = f.app.session.page;
+        let icon = f.app.session.ids.mint();
+        // Above and left of every screen, so first in reading order.
+        assert!(
+            f.app
+                .session
+                .commit(Transaction(vec![Operation::CreateNode {
+                    id: icon,
+                    parent: page,
+                    index: 0,
+                    kind: NodeKind::Artboard {
+                        size: Size::new(24.0, 24.0),
+                        corner_radii: Default::default(),
+                        corner_smoothing: 0.0,
+                    },
+                    transform: Some(Affine::translate((-500.0, -500.0))),
+                    name: Some("bell".into()),
+                },]))
+        );
+        let start = |app: &MastikApp| start_for(&app.session.doc, page, None);
+        assert_eq!(
+            start(&f.app),
+            Some(mastik_play::Start::Frame(icon)),
+            "fixture: a plain frame there is the first screen"
+        );
+        let spec = crate::assets::sets::SetSpec::by_key("lucide").unwrap();
+        let credit = crate::assets::place::icon_credit(spec, "2026-11-08");
+        assert!(f.app.session.commit(Transaction(vec![Operation::SetCredit {
+            id: icon,
+            credit: Some(Box::new(credit)),
+        }])));
+        f.app.session.selection.set(vec![icon]);
+
+        let doc = &f.app.session.doc;
+        assert!(
+            screens(doc).iter().all(|(_, s)| !s.contains(&icon)),
+            "`screens`"
+        );
+        assert!(!flow_starts(doc, page).contains(&icon), "`flow_starts`");
+        assert!(
+            f.app.presentable().iter().all(|(id, _)| *id != icon),
+            "`presentable_on`"
+        );
+        assert_eq!(f.app.selected_frame(), None, "`selected_frame`");
+        assert_eq!(
+            start(&f.app),
+            Some(mastik_play::Start::Frame(f.home)),
+            "`start_for`"
+        );
     }
 
     /// A flow's starting value reads as its variable's kind; a new flow takes
