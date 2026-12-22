@@ -11,13 +11,6 @@ true.
 
 Ideas worth weighing, not yet decided or scheduled.
 
-- **A lighter scripts player.** A file that runs a script carries about 2.6 MB more, gzipped,
-  mostly the verb layer a script reaches the document through (`Host::verb` → `verbs::call`
-  by name), a table of every verb that linking cannot thin. Scripts writing typed operations
-  would let the page's build drop it, at the cost of scripts no longer going through the one
-  verb registry that Command Mode and MCP share — which is worth more than the 2.6 MB
-  (`design/prototyping-export.md` *The browser build*).
-
 - **Number formatting in prototype expressions.** Expressions have no functions
   (`design/play.md` *Expressions*), and `+` joins a number with at most three decimals, so a
   price total cannot show as `$8.20`: agents dogfooding a shop cart built the cents with `%`
@@ -37,13 +30,6 @@ Ideas worth weighing, not yet decided or scheduled.
   channel (hidden or offscreen) would let an agent check chrome against the real app instead of
   throwaway probe tests. It could grow from the local socket the window already listens on for
   open requests (`one_window`).
-- **Multiplayer without a server.** The host's app holds the session and peers join by link, peer
-  to peer over QUIC with NAT traversal and an end-to-end encrypted relay when no direct path exists.
-  Edits merge per property, a delete beats an edit, and each person's undo takes back only their
-  own edits; optional password, approval of each joiner, view-only access. §12 locks in the ids and
-  transactions such a layer needs (components bend its fourth property, §15 D978) and leaves the
-  protocol and conflict rules undesigned; this shape needs no hosting and no accounts. The cost:
-  the session ends when the host closes the file.
 - **A tolerant pixel diff.** A compare with anti-aliasing detection and SSIM that writes an HTML
   report. The PNG golden's per-channel tolerance (`testing.md`) is enough for one fixture of
   shapes; a harness like this is what approved screenshots of the chrome would need as

@@ -1,7 +1,7 @@
 # Mastik — Decided non-goals
 
 What is deliberately not being built. An item here is decided and not open work; do not re-report
-it as a gap. Open work is in `roadmap.md`, and multiplayer is one of its considerations.
+it as a gap. Open work is in `roadmap.md`.
 
 ## Scope
 
