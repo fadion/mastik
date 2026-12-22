@@ -951,6 +951,16 @@ pub(super) fn bounds_box(s: &EditorSession, id: NodeId) -> Value {
     }
 }
 
+/// The left and top of a layer's own box in the frame round it, to 0.1: what
+/// `set`'s `at` takes back.
+pub(super) fn placed_at(s: &EditorSession, id: NodeId) -> Value {
+    use mastik_export::context::tenth;
+    match mastik_core::edit::position_of(&s.doc, &s.resolved, id) {
+        Some(p) => json!([tenth(p.x), tenth(p.y)]),
+        None => Value::Null,
+    }
+}
+
 /// Whether `id` is `root` or lies under it.
 pub(super) fn within(doc: &Document, id: NodeId, root: NodeId) -> bool {
     doc.self_and_ancestors(id).any(|n| n == root)
@@ -1005,7 +1015,7 @@ pub(super) fn outline(s: &EditorSession, root: NodeId, depth: u64, limit: usize)
         .map(|id| id.to_wire())
         .collect();
     json!({
-        "origin": origin(&s.resolved, root),
+        "origin": origin(&s.doc, &s.resolved, root),
         "columns": ["id", "name", "kind", "x", "y", "w", "h", "depth"],
         "rows": rows,
         "more": more,

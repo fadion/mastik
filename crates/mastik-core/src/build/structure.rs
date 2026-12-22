@@ -288,8 +288,8 @@ pub fn centred_on(
 }
 
 /// The `SetTransform` that puts the left and top of `instance`'s box (any layer
-/// `tx` just inserted), at `x`, `y` in its parent's space, measured as
-/// [`centred_on`] measures; an edge not given stays where it is.
+/// `tx` just inserted), at `x`, `y`, as [`crate::edit::position_of`] reads them in
+/// the document `tx` leaves; an edge not given stays where it is.
 pub fn cornered_at(
     doc: &Document,
     tx: &Transaction,
@@ -299,19 +299,27 @@ pub fn cornered_at(
 ) -> Option<Operation> {
     let mut scratch = doc.clone();
     scratch.apply(tx).ok()?;
-    let at = scratch.get(instance)?.transform();
     let res = Resolved::rebuild(&scratch);
-    let local = res.used_local(&scratch, instance)?;
-    let b = crate::query::local_box(&scratch, &res, instance)?;
-    let corner = crate::geometry::transform_rect(local, b).origin();
-    let shift = Vec2::new(
-        x.map_or(0.0, |x| x - corner.x),
-        y.map_or(0.0, |y| y - corner.y),
-    );
     Some(Operation::SetTransform {
         id: instance,
-        transform: Affine::translate(shift) * at,
+        transform: crate::edit::positioned_at(&scratch, &res, instance, x, y)?,
     })
+}
+
+/// Move `id`, which `tx` made in `parent` with its box's corner at `at` of
+/// `parent`'s own coordinates, to `at` in the frame round it. Only under a plain
+/// group do the two differ, and nothing is measured where they do not.
+pub fn placed_past_groups(
+    doc: &Document,
+    res: &Resolved,
+    tx: &mut Transaction,
+    id: NodeId,
+    parent: NodeId,
+    at: Point,
+) {
+    if crate::edit::reference_in(doc, res, parent) != Affine::IDENTITY {
+        tx.0.extend(cornered_at(doc, tx, id, Some(at.x), Some(at.y)));
+    }
 }
 
 /// Why [`make_component`] made nothing.

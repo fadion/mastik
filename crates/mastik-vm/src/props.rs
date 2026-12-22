@@ -109,22 +109,38 @@ const fn prop(
     }
 }
 
-/// Every property, in the order completion lists them. Geometry is world space:
-/// `x`, `y` are the left and top of the layer's bounds on the page.
+/// Every property, in the order completion lists them. `x`, `y` and `rotation`
+/// are the inspector's: measured from the frame round the layer, or the page
+/// (`mastik_core::edit::reference_of`). `page_x`, `page_y` are the same corner on
+/// the page, for lining up layers of different frames.
 pub static PROPERTIES: &[Property] = &[
     prop(
         "x",
         PropType::Number,
         true,
         "x positions",
-        "Left of the layer's bounds on the page",
+        "Left of the layer's box in the frame round it",
     ),
     prop(
         "y",
         PropType::Number,
         true,
         "y positions",
-        "Top of the layer's bounds on the page",
+        "Top of the layer's box in the frame round it",
+    ),
+    prop(
+        "page_x",
+        PropType::Number,
+        true,
+        "page x positions",
+        "Left of the layer's box on the page",
+    ),
+    prop(
+        "page_y",
+        PropType::Number,
+        true,
+        "page y positions",
+        "Top of the layer's box on the page",
     ),
     prop(
         "width",
@@ -145,7 +161,7 @@ pub static PROPERTIES: &[Property] = &[
         PropType::Number,
         true,
         "rotations",
-        "Angle in degrees, clockwise on the page",
+        "Angle in degrees, clockwise in the frame round it",
     ),
     prop(
         "opacity",
@@ -932,14 +948,19 @@ pub(crate) fn read(doc: &Document, res: &Resolved, id: NodeId, prop: &str) -> Re
         .ok_or_else(|| format!("No layer `{}`: it was deleted", id.to_wire()))?;
     let num = |v: Option<f64>| v.map_or(Val::Nil, Val::Num);
     Ok(match prop {
-        "x" => num(mastik_core::query::bounds(res, id).map(|b| b.x0)),
-        "y" => num(mastik_core::query::bounds(res, id).map(|b| b.y0)),
+        "x" => num(mastik_core::edit::position_of(doc, res, id).map(|p| p.x)),
+        "y" => num(mastik_core::edit::position_of(doc, res, id).map(|p| p.y)),
+        "page_x" => num(mastik_core::edit::page_position_of(doc, res, id).map(|p| p.x)),
+        "page_y" => num(mastik_core::edit::page_position_of(doc, res, id).map(|p| p.y)),
         "width" => num(mastik_core::query::local_box(doc, res, id).map(|b| b.width())),
         "height" => num(mastik_core::query::local_box(doc, res, id).map(|b| b.height())),
-        "rotation" => num(res.world_transform(id).map(|w| {
-            let degrees = mastik_core::edit::shown_angle(node.kind(), w).to_degrees();
-            if degrees.abs() < 1e-9 { 0.0 } else { degrees }
-        })),
+        "rotation" => num(
+            mastik_core::edit::placed_in_reference(doc, res, id).map(|p| {
+                let degrees =
+                    mastik_core::edit::shown_angle(res.used_kind_of(node), p).to_degrees();
+                if degrees.abs() < 1e-9 { 0.0 } else { degrees }
+            }),
+        ),
         // The `f32` drawn (a bound one at its variable's value) read back as the
         // decimal it was written as.
         "opacity" => Val::Num((f64::from(doc.drawn_opacity(id)) * 1e6).round() / 1e6),

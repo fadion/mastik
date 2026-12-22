@@ -148,11 +148,19 @@ pub enum OpError {
 
 ### 5.7a Composite builders & the world-space facade (`build.rs`)
 
-Users and agents think in world space and whole intents; the model stores local transforms and primitive ops. `build.rs` is the single translation layer, in core because the UI, MCP write tools and the command line (§13) need identical projections.
+Users and agents think in places on the canvas and whole intents; the model stores local transforms and primitive ops. `build.rs` is the single translation layer, in core because the UI, MCP write tools and the command line (§13) need identical projections.
+
+**Where a layer is said to be** is `edit/place.rs`, the one definition the inspector, the rulers, scripts and agents share, so one layer has one X everywhere.
+
+- **The reference** (`reference_of`) is the nearest ancestor with edges of its own: a frame, or a group with a layout. A plain group or a boolean is passed over, having no origin a person can see, and so is an ancestor drawn flattened, whose space cannot be read back. None is the page. `shared_reference` is the nearest one several layers share.
+- **X and Y** (`position_of`, `corner_of`) are the left and top of the upright box round the layer's own box in that space, its stroke left out, so a turned or flipped layer reads its drawn left. A layer with no box stands at its origin.
+- **Rotation** (`shown_angle`) is the basis's angle there, or a line's or an arc's from its start to its end.
+- **Writes** are `positioned_at` and `turned_to`. `page_position_of` and `page_positioned_at` are the same corner on the page. `reference_in` carries a place into the plain group a layer is being made in.
+- Only the reading is relative to the reference: the stored transform, the file and motion tracks are parent-local.
 
 ```rust
 pub fn local_for_world(doc, res, id, world: Affine) -> Affine;      // the core's world→local conversion
-pub fn place_at_world(doc, res, id, world) -> Result<Transaction>;  // §8.4's adapter
+pub fn place_at_world(doc, res, id, world) -> Result<Transaction>;  // the Transform card's write
 pub fn move_by_world(doc, res, ids, delta) -> Result<Transaction>;
 pub fn reparent_preserving_world(doc, res, id, new_parent, index) -> Result<Transaction>;
 pub fn baked(doc, res, id) -> Vec<Operation>;  // store where it is drawn — before leaving a layout

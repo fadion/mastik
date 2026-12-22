@@ -99,7 +99,7 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "get_outline",
-        doc: "A page's or layer's layers a few levels down as one table: `columns` names each row's fields (id, name, kind, own world box x, y, w, h to 0.1 less its stroke, depth), `rows` are in paint order, parent first, `selected` the selected layers under it. `origin` is the layer's (0, 0) in world space: a child's position in it is its world box less `origin`.",
+        doc: "A page's or layer's layers a few levels down as one table: `columns` names each row's fields (id, name, kind, own world box x, y, w, h to 0.1 less its stroke, depth), `rows` are in paint order, parent first, `selected` the selected layers under it. `origin` is its frame's (0, 0) in the world: unturned, a child's `at` is its box less `origin`.",
         params: &[
             param(
                 "id",
@@ -123,7 +123,7 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "find_nodes",
-        doc: "Layers whose name or text contains `query`, ignoring case: id, name, kind, the names of their ancestors, `box` (the layer's own box, world [x, y, w, h] to 0.1, its stroke left out) and `selected: true` on one that is selected or holds a selected layer.",
+        doc: "Layers whose name or text contains `query`, ignoring case: id, name, kind, the names of their ancestors, `box` (its own box, world [x, y, w, h] to 0.1, less its stroke), `at` (place in its frame) and `selected: true` on one that is selected or holds a selected layer.",
         params: &[
             param("query", ParamKind::Text, true, "What to look for."),
             param("page", ParamKind::Node, false, "Only this page."),
@@ -170,7 +170,7 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "get_bounds",
-        doc: "A layer's world bounds as [x, y, width, height], its stroke taken in.",
+        doc: "A layer's world bounds as [x, y, width, height], its stroke taken in, and `at` in its frame.",
         params: &[param("id", ParamKind::Node, true, "The layer.")],
     },
     Tool {
@@ -421,7 +421,7 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "design_context",
-        doc: "What the shown layers under a frame, group or page use, to match it without reading its trees: text styles, colours, radii, shadows, families, bound variables and styles, sections with boxes, the content column, `gaps` (empty bands between sections) and `controls` (repeated buttons and fields). `root.origin` is its (0, 0) in world space: a child's position is its world box less that. Sample ids (a text style's, a control's `ground` and `label`) are `like` targets for `insert_subtree`. A page of one frame reads as that frame.",
+        doc: "What the shown layers under a frame, group or page use, to match it without reading its trees: text styles, colours, radii, shadows, families, bound variables and styles, sections with boxes, the content column, `gaps` (empty bands between sections) and `controls` (repeated buttons and fields). `root.origin` is `get_outline`'s: a child's `at` is its box less that. Sample ids (a text style's, a control's `ground` and `label`) are `like` targets for `insert_subtree`. A page of one frame reads as that frame.",
         params: &[param(
             "id",
             ParamKind::Node,
@@ -560,7 +560,7 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "set",
-        doc: "Set properties of layers in one undo step, each as its own setter takes it: name, visible, locked, opacity, blend, clip, fills, strokes, effects, exports, display, item, insets, grids, text, text_style, paragraph, block, transform, geometry, element, link, brush, reactions, play, a page's play and flows, size {width, height}, at [x, y] (its box's left and top in its parent), rotation (degrees), corner_radius, fill, stroke; x, y, width or height alone keeps the rest. A picture's `poster` is seconds, or `poster_frame` a frame. Style part of a text with `style_text`.",
+        doc: "Set properties of layers in one undo step, each as its own setter takes it: name, visible, locked, opacity, blend, clip, fills, strokes, effects, exports, display, item, insets, grids, text, text_style, paragraph, block, transform, geometry, element, link, brush, reactions, play, a page's play and flows, size {width, height}, at [x, y] (its box's left and top in its frame), rotation (degrees), corner_radius, fill, stroke; x, y, width or height alone keeps the rest. A picture's `poster` is seconds, or `poster_frame` a frame. Style part of a text with `style_text`.",
         params: &[
             param("nodes", ParamKind::Nodes, true, "The layers."),
             param(
@@ -574,7 +574,7 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "run_script",
-        doc: "Run a Luau script as one undo step, for loops over many layers; a raise or its 1 s budget changes nothing. `sel` is the list `nodes` names; a layer's `x`, `y`, `width`, `height` (world), paints, effects, text style, layout, `name`, `text`, `children` read and write; a write tool is a function (`align(sel, \"left\")`); `tables.Cart` is a table to read and write; `random(seed)` draws. Answers what it printed, made and changed.",
+        doc: "Run a Luau script as one undo step, for loops over many layers; a raise or its 1 s budget changes nothing. `sel` is the list `nodes` names; a layer's `x`, `y` (in its frame), `page_x`, `page_y`, `width`, `height`, paints, effects, text style, layout, `name`, `text`, `children` read and write; a write tool is a function (`align(sel, \"left\")`); `tables.Cart` is a table to read and write; `random(seed)` draws. Answers what it printed, made and changed.",
         params: &[
             param("source", ParamKind::Text, true, "The script."),
             param("nodes", ParamKind::Nodes, false, "The layers `sel` holds."),
@@ -692,13 +692,13 @@ pub static TOOLS: &[Tool] = &[
                 "x",
                 ParamKind::Number,
                 false,
-                "Its box's left edge in the parent; where the component's is unless given.",
+                "Its box's left edge in its frame; where the component's is unless given.",
             ),
             param(
                 "y",
                 ParamKind::Number,
                 false,
-                "Its box's top edge in the parent; where the component's is unless given.",
+                "Its box's top edge in its frame; where the component's is unless given.",
             ),
         ],
     },

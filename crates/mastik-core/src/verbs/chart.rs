@@ -985,7 +985,8 @@ pub(super) fn insert_chart(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Verb
         id,
         chart: Some(Box::new(chart)),
     });
-    let tx = Transaction(ops);
+    let mut tx = Transaction(ops);
+    super::structure::place_past_groups(ctx, a, &mut tx, id, parent);
     Ok(Done::made(tx, vec![id]))
 }
 

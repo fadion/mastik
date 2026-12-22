@@ -13,12 +13,14 @@ mod types;
 mod create;
 mod crop;
 mod pen;
+mod place;
 mod resize;
 mod turn;
 
 pub use create::*;
 pub use crop::*;
 pub use pen::*;
+pub use place::*;
 pub use resize::*;
 pub use turn::*;
 pub use types::{Handle, LineEnd, PenAnchor, PenSubpath, PointRef, Side};
@@ -85,6 +87,9 @@ pub const ARC_DEFAULT_STEPS: u32 = ARC_SIDE_RUNGS + 90 / ARC_STEP_DEG;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod place_tests;
 
 #[cfg(test)]
 mod guide_scale_tests;

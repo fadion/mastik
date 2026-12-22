@@ -139,7 +139,7 @@ pub(super) fn set(
         props,
         "at",
         ["x", "y"],
-        "`at` is [x, y], the left and top of the layer's box in its parent",
+        "`at` is [x, y], the left and top of the layer's box in the frame round it",
     )?;
     // A layer its container lays out has no place of its own to set.
     if at.is_some()
@@ -357,15 +357,23 @@ fn reads_as_expression(doc: &mastik_core::Document, text: &str) -> bool {
 }
 
 /// The `set_transform` step that puts the left and top of `id`'s box at `x`, `y`
-/// in its parent's space ([`mastik_core::edit::placed_at`]).
+/// of the frame round it ([`mastik_core::edit::positioned_at`]).
 fn placed_at(
     s: &EditorSession,
     id: NodeId,
     x: Option<f64>,
     y: Option<f64>,
 ) -> Result<Value, String> {
-    let moved = mastik_core::edit::placed_at(&s.doc, &s.resolved, id, x, y)
-        .ok_or_else(|| format!("no layer `{}`", id.to_wire()))?;
+    if s.doc.get(id).is_none() {
+        return Err(format!("no layer `{}`", id.to_wire()));
+    }
+    let moved =
+        mastik_core::edit::positioned_at(&s.doc, &s.resolved, id, x, y).ok_or_else(|| {
+            format!(
+                "`at`: `{}` sits in a layer scaled to nothing, where no place can be set",
+                id.to_wire()
+            )
+        })?;
     Ok(json!({ "tool": "set_transform",
         "args": { "node": id.to_wire(), "transform": moved.as_coeffs() } }))
 }
@@ -1110,7 +1118,7 @@ mod tests {
     /// `set`'s `at` puts a group's box where it puts a layer's: its left and top in
     /// the parent, wherever its children sat, not the group's transform moved there.
     ///
-    /// flip: `placed_at` writing `x`, `y` as the transform's offset → fails at "the
+    /// flip: `positioned_at` writing `x`, `y` as the transform's offset → fails at "the
     /// box's corner".
     #[test]
     fn set_places_a_groups_box_by_its_corner() {

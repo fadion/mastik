@@ -15,8 +15,8 @@ One sandboxed language serves three consumers: the operator typing at speed, the
 a repetitive build, and an agent writing edits. A loop is in-band, where a JSON tool call would
 unroll it. The language is a front end and adds no mutation path of its own:
 
-- Every write is a registry verb (`mastik_core::verbs`) or core's world-space facade
-  (`build::move_by_world`, `edit::turned_to`), committed through the host's commit door
+- Every write is a registry verb (`mastik_core::verbs`) or one of core's placement writes
+  (`edit::positioned_at`, `edit::page_positioned_at`, `edit::turned_to`), committed through the host's commit door
   (invariant 2).
 - `NodeId`s are never reused, so a handle to a deleted layer raises "no such layer" and can never
   alias another one.
@@ -132,14 +132,16 @@ collection, so a line behaves the same at any selection size.
   once the run ends).
 
 **Properties** are one table, `props::PROPERTIES`, which the runtime, completion, the error
-suggestions and the `.d.luau` file all read. Geometry is world space (`foundations.md` §13
-decision 2):
+suggestions and the `.d.luau` file all read. `x`, `y` and `rotation` are the
+inspector's, measured in the frame or laid-out group round the layer, or on the page where there is
+none (`foundations.md` §13 decision 2, `core-ops.md` §5.7a):
 
 | Property | Reads | Writes through |
 | --- | --- | --- |
-| `x`, `y` | the left and top of the layer's bounds on the page | `build::move_by_world`; refused on a layer its container lays out |
+| `x`, `y` | the left and top of the layer's box in the frame round it, its stroke left out | `edit::positioned_at`; refused on a layer its container lays out |
+| `page_x`, `page_y` | the same corner on the page, for lining up layers of different frames | `edit::page_positioned_at`; refused likewise |
 | `width`, `height` | the layer's own box | the `set_size` verb; `percent(n)` or `50%` sets the size's % mode (`set_layout_item`) only where the size field offers %, a resizable item of a flex or grid container, and is an error saying so elsewhere |
-| `rotation` | degrees, clockwise on the page | `edit::turned_to` |
+| `rotation` | degrees, clockwise in the frame round it | `edit::turned_to` |
 | `opacity`, `corner_radius`, `name`, `visible`, `locked`, `text`, `blend` | the layer's own, a bound opacity at its variable's value | the matching verb |
 | `fill`, `stroke` | the one paint: a shown plain colour (and a stroke with every default but its colour) as `"#rrggbb"` (`"#rrggbbaa"` when not opaque), any other one paint — a gradient, a picture, a hidden or bound one — as its table, nil for none; several are no one value; a text drawn in its style colour reads that colour | `set_fills` / `set_strokes`, a colour or one paint's table; a text written has its style colour cleared so the fill shows |
 | `fills`, `strokes`, `effects` | the whole list, bottom first, each item a table (a plain fill as its colour); a text drawn in its style colour reads that colour alone as its fills | `set_fills` / `set_strokes` / `set_effects`; nil or `{}` clears |
@@ -180,12 +182,12 @@ collection, else the id of what it made, else nil. What the last creating verb m
 
 ## 6. What is bound, and what is not
 
-**Bound:** every registry verb, the properties through the world-space facade, and the selection.
+**Bound:** every registry verb, the properties (§5), and the selection.
 The host lends no image sink and no contrast probe, so the verbs that need one (`add_image`,
 `fix_contrast`) refuse. It refuses a write to a kit's vendored component, which changes only
 when the kit does: the check is on each commit, so it covers a verb, a property write and MCP's
 `run_script`, which takes raw ids, alike. Reading a vendored main, as an instance does, is fine.
-The properties written as raw transactions rather than verbs (`.x`, `.y`, `.rotation`, `.chart`)
+The properties written as raw transactions rather than verbs (`.x`, `.y`, `.page_x`, `.page_y`, `.rotation`, `.chart`)
 make the verbs' other two refusals themselves (`run.rs · raw_write_refusal`), in every host: a
 page is not a layer, and a list's copy is made again at the next regeneration.
 
@@ -332,7 +334,7 @@ language covers.
 - It holds lines typed in the bar (with their result), script runs (`run "Card grid"`), and each
   step made anywhere else, watched once a frame and rendered from the step's stored inverse
   (`history::StepView::inverse`) against the document after it: a pure translation as
-  `.x += 5; .y -= 2`, opacity, name, visible and locked; paints as `.fill` (one plain paint) or
+  `.x += 5; .y -= 2`, in the space the layer's `x` and `y` read in, opacity, name, visible and locked; paints as `.fill` (one plain paint) or
   `.fills`, `.strokes` likewise, `.effects`, `.blend`, `.layout_item`, a layout's `.gap`,
   `.padding` and `.direction` when nothing else in it changed (else the whole `.layout`), the
   character properties that changed (`.font_size`…) and `.text_align`. The translation is the

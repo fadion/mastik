@@ -936,6 +936,7 @@ fn put_icon(
     if let Some(var) = var {
         mastik_core::svg_in::bind_ink(&mut out.tx, var);
     }
+    mastik_core::build::placed_past_groups(&s.doc, &s.resolved, &mut out.tx, root, parent, at);
     s.name_mcp_step_as(client, "place_asset", "Insert icon", icon::ASSETS);
     commit_named(s, out.tx)?;
     let mut answer = json!({ "created": [root.to_wire()] });
@@ -992,6 +993,7 @@ fn put_photo(
         id: node,
         credit: Some(Box::new(credit.clone())),
     });
+    mastik_core::build::placed_past_groups(&s.doc, &s.resolved, &mut tx, node, parent, at);
     s.name_mcp_step_as(client, "place_asset", "Insert photo", icon::IMAGE);
     commit_named(s, tx)?;
     Ok(json!({ "created": [node.to_wire()], "credit": credit.text, "image": image.id }))
@@ -1349,6 +1351,39 @@ mod tests {
         assert_eq!((at.x, at.y), (10.0, 20.0), "its corner");
         let b = s.resolved.world_bounds(root).unwrap();
         assert_eq!((b.width(), b.height()), (24.0, 24.0), "its size");
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
+    }
+
+    /// In a turned plain group an icon's box still lands with its left and top at
+    /// `x`, `y` of what the group's place is measured from, here the page.
+    /// flip: `put_icon` without `placed_past_groups` → fails at "past the group".
+    #[test]
+    fn an_icon_in_a_turned_group_lands_where_asked() {
+        let (mut app, mut engine, file, page, rect, _) = fixture("icon-group");
+        bell_set(&mut app);
+        let nodes = json!([rect.to_wire()]);
+        let made = ok(&mut engine, &mut app, "group", json!({ "nodes": nodes }));
+        let group = made["created"][0].clone();
+        let turn = json!({ "nodes": [group], "props": { "rotation": 30, "at": [70, 90] } });
+        ok(&mut engine, &mut app, "set", turn);
+        let made = ok(
+            &mut engine,
+            &mut app,
+            "place_asset",
+            json!({ "asset": "icon:font-awesome/bell/Solid", "parent": group, "x": 10, "y": 20, "size": 24 }),
+        );
+        let root = NodeId::from_wire(made["created"][0].as_str().unwrap()).unwrap();
+        let s = Documents::session(&mut app, &file).unwrap();
+        assert_eq!(
+            s.doc.get(root).unwrap().parent().map(NodeId::to_wire),
+            group.as_str().map(str::to_owned),
+            "fixture: in the group of {page}"
+        );
+        let at = mastik_core::edit::position_of(&s.doc, &s.resolved, root).unwrap();
+        assert!(
+            (at.x - 10.0).abs() < 1e-6 && (at.y - 20.0).abs() < 1e-6,
+            "past the group: {at:?}"
+        );
         let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }
 

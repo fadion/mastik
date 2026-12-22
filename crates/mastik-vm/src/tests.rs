@@ -451,7 +451,42 @@ fn a_huge_number_reads_whole() {
     );
 }
 
-/// `.x = 10` moves every layer's left to 10 in world space.
+/// `x`, `y` and `rotation` are measured from the frame round the layer, `page_x`
+/// and `page_y` from the page; each writes where it reads, and a step reads back
+/// as the command that made it.
+/// flip: `read` answering the page's corner for `x` → fails at "in the frame";
+/// `moved_by` measuring in the world → fails at "the command".
+#[test]
+fn a_position_is_the_frames_and_page_x_the_pages() {
+    let mut h = TestHost::new();
+    let frame = h.frame("Card", 400.0, 300.0);
+    let turn = "sel.x = 1000; sel.y = 500; sel.rotation = 90";
+    let labels = FxHashMap::default();
+    run_line(&mut h, &env(&[frame], &labels), turn).unwrap();
+    let dot = h.rect(frame, "Dot", 16.0, 24.0, 40.0, 20.0);
+    let ids = [dot];
+    let e = env(&ids, &labels);
+    let read = |h: &mut TestHost, prop: &str| {
+        let v = eval_read(h, &e, prop).unwrap().unwrap();
+        v.parse::<f64>().unwrap()
+    };
+    let near = |a: f64, b: f64| (a - b).abs() < 0.01;
+    assert!(near(read(&mut h, ".x"), 16.0), "in the frame");
+    assert!(near(read(&mut h, ".y"), 24.0), "in the frame");
+    assert!(near(read(&mut h, ".rotation"), 0.0), "square with it");
+
+    run_line(&mut h, &e, ".x += 30").unwrap();
+    assert!(near(read(&mut h, ".x"), 46.0), "x writes where it reads");
+    assert!(near(read(&mut h, ".y"), 24.0), "and leaves y");
+    let line = command_for(&h.doc, &h.res, h.last.as_ref().unwrap());
+    assert_eq!(line.as_deref(), Some(".x += 30"), "the command");
+
+    run_line(&mut h, &e, ".page_x = 200").unwrap();
+    assert!(near(read(&mut h, ".page_x"), 200.0), "on the page");
+    assert!(near(h.x(dot), 200.0), "where it is drawn");
+}
+
+/// `.x = 10` moves every layer's left to 10.
 /// flip: `write` moving only `ids[0]` → fails at the second layer's x.
 #[test]
 fn a_write_broadcasts() {

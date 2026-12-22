@@ -125,11 +125,11 @@ fn write_in(
     }
     // A move keeps where the layer is drawn, so its place in the new parent is
     // new to the caller, and the next write that places it needs it.
-    // Measured in the parent's own space, as `set`'s `at` places it, so a
-    // rotated or scaled parent answers the place `at` takes back.
+    // Measured as `set`'s `at` places it, so a rotated or scaled parent, or a
+    // plain group, answers the place `at` takes back.
     if verb.name == "reparent"
         && let Ok(Some(id)) = node(&args, "node")
-        && let Some(corner) = mastik_core::edit::box_corner(&s.doc, &s.resolved, id)
+        && let Some(corner) = mastik_core::edit::position_of(&s.doc, &s.resolved, id)
     {
         let r = |v: f64| (v * 10.0).round() / 10.0;
         answer = json!({ "at": [r(corner.x), r(corner.y)] });
@@ -515,6 +515,74 @@ mod tests {
     use super::*;
     use crate::mcp::Engine;
     use crate::mcp::tests::{One, call, ok, open, rect};
+
+    /// Under a plain group a layer is placed, and its place read, in the frame
+    /// round the group: by every verb that takes `x` and `y`, by `set`'s `at`, and
+    /// by `get_node`, `find_nodes` and `get_bounds`.
+    ///
+    /// flip: `create_text` or `insert_chart` without `place_past_groups`,
+    /// `import_svg` without `reference_in` → fails at "made by" that verb.
+    #[test]
+    fn a_layer_in_a_plain_group_is_placed_in_its_frame() {
+        let (mut engine, mut docs) = (Engine::default(), One::new());
+        open(&mut engine, &mut docs, 1);
+        let page = docs.session.doc.first_page().to_wire();
+        let mut run = |tool: &str, args: Value| {
+            let out = call(&mut engine, &mut docs, 1, tool, args);
+            ok(&out).clone()
+        };
+        let size = |w: f64, h: f64| json!({ "size": { "width": w, "height": h } });
+        let tree = json!({ "kind": { "Artboard": size(400.0, 400.0) }, "children": [
+            { "kind": "Group", "name": "Holder", "transform": [1, 0, 0, 1, 70, 90],
+              "children": [{ "kind": { "Rect": size(10.0, 10.0) } }] },
+        ] });
+        let args = json!({ "parent": page, "tree": tree, "x": 1000, "y": 500 });
+        let made = run("insert_subtree", args);
+        let group = made["named"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .find(|(path, _)| path.ends_with("Holder"))
+            .map(|(_, id)| id.clone())
+            .expect("the group");
+
+        let rect = json!({ "Rect": size(20.0, 10.0) });
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='10'>\
+                   <rect width='20' height='10'/></svg>";
+        let mut last = Value::Null;
+        for (tool, more) in [
+            ("create_node", json!({ "kind": rect })),
+            ("create_text", json!({ "text": "Hi" })),
+            (
+                "insert_subtree",
+                json!({ "tree": { "kind": { "Rect": size(20.0, 10.0) } } }),
+            ),
+            ("import_svg", json!({ "svg": svg })),
+            ("insert_chart", json!({ "kind": "bar" })),
+        ] {
+            let mut args = more;
+            args["parent"] = group.clone();
+            args["x"] = json!(16);
+            args["y"] = json!(24);
+            let id = run(tool, args)["created"][0].clone();
+            let node = run("get_node", json!({ "id": id }));
+            assert_eq!(node["nodes"][0]["at"], json!([16, 24]), "made by {tool}");
+            last = id;
+        }
+        run(
+            "set",
+            json!({ "nodes": [last], "props": { "at": [30, 40] } }),
+        );
+        run(
+            "set",
+            json!({ "nodes": [last], "props": { "name": "Moved" } }),
+        );
+        let bounds = run("get_bounds", json!({ "id": last }));
+        assert_eq!(bounds["at"], json!([30, 40]), "read by get_bounds");
+        assert_eq!(bounds["bounds"][0], json!(1030.0), "on the page");
+        let found = run("find_nodes", json!({ "query": "Moved" }));
+        assert_eq!(found["nodes"][0]["at"], json!([30, 40]), "read by find");
+    }
 
     /// `reparent` answers where the moved layer now sits in its new parent,
     /// its box's left and top there, since the move kept it where it was drawn.

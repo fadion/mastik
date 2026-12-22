@@ -997,7 +997,7 @@ fn duration(d: Duration) -> String {
 /// A layer in a percentage of its container, `percent(50)`.
 struct Percent(f64);
 
-/// Why a property written as a raw transaction (`.x`, `.y`, `.rotation`,
+/// Why a property written as a raw transaction (a position, `.rotation`,
 /// `.chart`) may not land on `id`, in the verbs' words: those arms never meet
 /// the refusals `verbs::call` makes. A page's transform would move everything
 /// on it, and a list copy's edit is lost at the next regeneration.
@@ -1911,7 +1911,7 @@ fn write(
                 return Err(raise(lua, format!("`.{prop}` must be a finite number")));
             }
             match prop {
-                "x" | "y" => {
+                "x" | "y" | "page_x" | "page_y" => {
                     for id in ids {
                         st.host_step()?;
                         if let Some(why) = raw_write_refusal(st.host.doc(), *id, prop) {
@@ -1923,16 +1923,27 @@ fn write(
                         }
                         let tx = {
                             let (doc, res) = (st.host.doc(), st.host.resolved());
-                            let Some(b) = mastik_core::query::bounds(res, *id) else {
-                                continue;
+                            use mastik_core::edit::{page_positioned_at, positioned_at};
+                            let moved = match prop {
+                                "x" => positioned_at(doc, res, *id, Some(n), None),
+                                "y" => positioned_at(doc, res, *id, None, Some(n)),
+                                "page_x" => page_positioned_at(doc, res, *id, Some(n), None),
+                                _ => page_positioned_at(doc, res, *id, None, Some(n)),
                             };
-                            let delta = if prop == "x" {
-                                mastik_core::kurbo::Vec2::new(n - b.x0, 0.0)
-                            } else {
-                                mastik_core::kurbo::Vec2::new(0.0, n - b.y0)
+                            let Some(transform) = moved else {
+                                // A kit's component is never laid out: no place to move.
+                                if res.world_transform(*id).is_none() {
+                                    continue;
+                                }
+                                return Err(fail(format!(
+                                    "“{}” sits in a layer scaled to nothing, where no place can be set",
+                                    describe(doc, &[*id])
+                                )));
                             };
-                            mastik_core::build::move_by_world(doc, res, &[*id], delta)
-                                .map_err(|e| fail(e.to_string()))?
+                            mastik_core::Transaction(vec![mastik_core::Operation::SetTransform {
+                                id: *id,
+                                transform,
+                            }])
                         };
                         st.commit(tx).map_err(fail)?;
                     }

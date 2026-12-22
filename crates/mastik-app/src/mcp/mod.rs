@@ -2151,6 +2151,11 @@ mod tests {
         assert_eq!(by(&top)["box"], json!([0, 0, 120, 80]));
         assert!(by(&top).get("selected").is_none());
         assert_eq!(by(&inner)["box"], json!([200, 50, 120, 80]));
+        assert_eq!(
+            by(&inner)["at"],
+            json!([200, 50]),
+            "past the group, the page"
+        );
         assert_eq!(by(&inner)["selected"], true);
         assert_eq!(
             by(&group)["selected"],

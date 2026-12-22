@@ -1,5 +1,5 @@
 //! Composite transaction builders and the world-space projection facade
-//! (§5.7 `TransactionBuilder`, §8.4 `place_at_world`).
+//! (§5.7 `TransactionBuilder`, §5.7a `place_at_world`).
 //!
 //! Each function turns a user-level intent into one `Transaction`, one undo step,
 //! as a pure `(&Document, &Resolved, …) -> Transaction`, so the UI, MCP write
@@ -67,7 +67,7 @@ fn parent_world(doc: &Document, res: &Resolved, id: NodeId) -> Affine {
         .unwrap_or(Affine::IDENTITY)
 }
 
-/// Place `id` so its world transform becomes `world` (§8.4).
+/// Place `id` so its world transform becomes `world` (§5.7a).
 pub fn place_at_world(
     doc: &Document,
     res: &Resolved,

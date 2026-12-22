@@ -556,8 +556,8 @@ pub static VERBS: &[Verb] = &[
                 ParamKind::Model("Affine"),
                 "its placement in the parent",
             ),
-            opt("x", ParamKind::Number, "its box's left in the parent"),
-            opt("y", ParamKind::Number, "its box's top in the parent"),
+            opt("x", ParamKind::Number, "its box's left in its frame"),
+            opt("y", ParamKind::Number, "its box's top in its frame"),
             opt("name", TEXT, "its name"),
         ],
         reads_only: false,
@@ -576,12 +576,12 @@ pub static VERBS: &[Verb] = &[
             opt(
                 "x",
                 ParamKind::Number,
-                "its box's left edge in the parent; 0 unless given",
+                "its box's left edge in its frame; 0 unless given",
             ),
             opt(
                 "y",
                 ParamKind::Number,
-                "its box's top edge in the parent; 0 unless given",
+                "its box's top edge in its frame; 0 unless given",
             ),
             opt(
                 "width",
@@ -639,12 +639,8 @@ pub static VERBS: &[Verb] = &[
                 INDEX,
                 "the root's place among the parent's children, 0 the bottom",
             ),
-            opt(
-                "x",
-                ParamKind::Number,
-                "the root's box's left in the parent",
-            ),
-            opt("y", ParamKind::Number, "the root's box's top in the parent"),
+            opt("x", ParamKind::Number, "the root's box's left in its frame"),
+            opt("y", ParamKind::Number, "the root's box's top in its frame"),
         ],
         reads_only: false,
         run: structure::insert_subtree,
@@ -658,12 +654,12 @@ pub static VERBS: &[Verb] = &[
             opt(
                 "x",
                 ParamKind::Number,
-                "how far right of the parent's origin it goes, 0 unless given",
+                "how far right of its frame's left it goes, 0 unless given",
             ),
             opt(
                 "y",
                 ParamKind::Number,
-                "how far down from the parent's origin it goes, 0 unless given",
+                "how far down from its frame's top it goes, 0 unless given",
             ),
             opt("name", TEXT, "the group's name"),
             opt(
@@ -1095,12 +1091,12 @@ pub static VERBS: &[Verb] = &[
             opt(
                 "x",
                 ParamKind::Number,
-                "its box's left edge in the parent; where the main's is unless given",
+                "its box's left edge in its frame; where the main's is unless given",
             ),
             opt(
                 "y",
                 ParamKind::Number,
-                "its box's top edge in the parent; where the main's is unless given",
+                "its box's top edge in its frame; where the main's is unless given",
             ),
             opt("index", INDEX, "its place, 0 the bottom"),
         ],
@@ -2754,12 +2750,12 @@ pub static VERBS: &[Verb] = &[
             opt(
                 "x",
                 ParamKind::Number,
-                "its frame's left edge in the parent; 0 unless given",
+                "its left edge in the frame round it; 0 unless given",
             ),
             opt(
                 "y",
                 ParamKind::Number,
-                "its frame's top edge in the parent; 0 unless given",
+                "its top edge in the frame round it; 0 unless given",
             ),
             opt("width", ParamKind::Number, "its width; 480 unless given"),
             opt("height", ParamKind::Number, "its height; 280 unless given"),

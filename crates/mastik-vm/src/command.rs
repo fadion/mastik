@@ -92,14 +92,13 @@ fn one<T>(list: &[T], same: impl Fn(&T, &T) -> bool) -> Option<&T> {
     list.iter().all(|v| same(first, v)).then_some(first)
 }
 
-/// How far a transform edit moved `id` in world space, given the transform it
-/// replaced; `None` when it did more than move it (a turn, a scale).
+/// How far a transform edit moved `id` as its `x` and `y` read, given the
+/// transform it replaced; `None` when it did more than move it (a turn, a scale).
 fn moved_by(doc: &Document, res: &Resolved, id: NodeId, before: Affine) -> Option<Vec2> {
+    use mastik_core::edit::{reference_of, reference_world};
     let node = doc.get(id)?;
-    let parent = node
-        .parent()
-        .and_then(|p| res.world_transform(p))
-        .unwrap_or(Affine::IDENTITY);
+    let space = reference_world(res, reference_of(doc, res, id));
+    let parent = space.inverse() * reference_world(res, node.parent());
     let (old, new) = (parent * before, parent * node.transform());
     let [a, b, c, d, _, _] = old.as_coeffs();
     let [e, f, g, h, _, _] = new.as_coeffs();

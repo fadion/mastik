@@ -13,13 +13,17 @@ use mastik_core::{
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
-/// Where `id`'s own (0, 0) lies in world space, as `[x, y]` to 0.1: a child's
-/// position in `id` is its own box less this. A page is at the origin.
+/// Where the (0, 0) that `id`'s children are placed from lies in world space, as
+/// `[x, y]` to 0.1: `id`'s own, or for a plain group its frame's. In an unturned
+/// frame a child's position is its own box less this. A page is at the origin.
 /// `get_outline` answers this too, so the two reads place a layer alike.
-pub fn origin(res: &Resolved, id: NodeId) -> Value {
-    let o = res
-        .world_transform(id)
-        .map_or(Point::ZERO, |w| w * Point::ZERO);
+pub fn origin(doc: &Document, res: &Resolved, id: NodeId) -> Value {
+    use mastik_core::edit::{is_reference, reference_of, reference_world};
+    let from = match is_reference(doc, res, id) {
+        true => Some(id),
+        false => reference_of(doc, res, id),
+    };
+    let o = reference_world(res, from) * Point::ZERO;
     json!([tenth(o.x), tenth(o.y)])
 }
 
@@ -482,7 +486,7 @@ pub fn design_context(doc: &Document, res: &Resolved, asked: NodeId) -> Result<V
             "id": root.to_wire(),
             "name": root_node.name(),
             "box": frame_box(doc, res, root).or_else(|| res.world_bounds(root)).map(rect_json),
-            "origin": origin(res, root),
+            "origin": origin(doc, res, root),
         },
         "layers": layers,
         "text": text,

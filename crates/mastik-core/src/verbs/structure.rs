@@ -4,9 +4,9 @@
 use super::*;
 
 /// Move `id`, which `tx` inserts, so its box's left and top land on the verb's
-/// `x` and `y` in its parent; an edge not given stays where it is. Where the
-/// parent's layout places the layer the place is left out, and the note saying so
-/// is answered.
+/// `x` and `y`, measured as `edit::position_of` does; an edge not given stays
+/// where it is. Where the parent's layout places the layer the place is left out,
+/// and the note saying so is answered.
 pub(super) fn place_corner(
     doc: &Document,
     a: &Args<'_>,
@@ -23,6 +23,18 @@ pub(super) fn place_corner(
         tx.0.push(op);
     }
     None
+}
+
+/// [`build::placed_past_groups`] at the verb's `x` and `y`, 0 unless given.
+pub(super) fn place_past_groups(
+    ctx: &Ctx<'_>,
+    a: &Args<'_>,
+    tx: &mut Transaction,
+    id: NodeId,
+    parent: NodeId,
+) {
+    let at = kurbo::Point::new(a.number("x").unwrap_or(0.0), a.number("y").unwrap_or(0.0));
+    build::placed_past_groups(ctx.doc, ctx.res, tx, id, parent, at);
 }
 
 /// What the answer says when the verb gives `x` or `y` to `id`, which `tx`
@@ -82,7 +94,7 @@ pub(super) fn create_text(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbE
     );
     let at = kurbo::Vec2::new(a.number("x").unwrap_or(0.0), a.number("y").unwrap_or(0.0));
     let id = ctx.ids.mint();
-    let tx = Transaction(vec![Operation::CreateNode {
+    let mut tx = Transaction(vec![Operation::CreateNode {
         id,
         parent,
         index: a.index("index").unwrap_or(count).min(count),
@@ -90,6 +102,7 @@ pub(super) fn create_text(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbE
         transform: Some(Affine::translate(at - offset)),
         name: a.text("name").map(str::to_owned),
     }]);
+    place_past_groups(ctx, a, &mut tx, id, parent);
     let note = laid_out_place(ctx.doc, a, &tx, id);
     Ok(noting(Done::made(tx, vec![id]), note))
 }
@@ -168,6 +181,12 @@ pub(super) fn insert_subtree(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ve
     if let Some(&root) = done.created.first() {
         let note = place_corner(ctx.doc, a, &mut done.tx, root);
         done = noting(done, note);
+        // The notes below say places in the parent's own coordinates, which the
+        // tree is written in.
+        let (x, y) = (a.number("x"), a.number("y"));
+        let asked = crate::edit::reference_in(ctx.doc, ctx.res, parent)
+            * kurbo::Point::new(x.unwrap_or(0.0), y.unwrap_or(0.0));
+        let (x, y) = (x.map(|_| asked.x), y.map(|_| asked.y));
         // A group's box is its layers' union, so placing its corner moves
         // layers written in the parent's coordinates by where that union sat.
         let group = matches!(tree.kind, Some(NodeKind::Group | NodeKind::Boolean { .. }));
@@ -179,7 +198,6 @@ pub(super) fn insert_subtree(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ve
             let moved = transform.translation() - written;
             if moved.x.abs() > 0.5 || moved.y.abs() > 0.5 {
                 let r = |v: f64| (v * 10.0).round() / 10.0;
-                let (x, y) = (a.number("x"), a.number("y"));
                 let began = (
                     x.map_or(0.0, |x| x - moved.x),
                     y.map_or(0.0, |y| y - moved.y),
@@ -200,7 +218,6 @@ pub(super) fn insert_subtree(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ve
             && *id == root
         {
             let t = transform.translation();
-            let (x, y) = (a.number("x"), a.number("y"));
             let from = (x.map_or(0.0, |x| x - t.x), y.map_or(0.0, |y| y - t.y));
             if from.0.abs() > 0.5 || from.1.abs() > 0.5 {
                 let r = |v: f64| (v * 10.0).round() / 10.0;
@@ -259,7 +276,9 @@ pub(super) fn import_svg(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbEr
         return Err(VerbError::Nothing("the markup draws nothing"));
     }
     let root = out.root;
-    let shift = Affine::translate((a.number("x").unwrap_or(0.0), a.number("y").unwrap_or(0.0)));
+    let at = kurbo::Point::new(a.number("x").unwrap_or(0.0), a.number("y").unwrap_or(0.0));
+    let at = crate::edit::reference_in(ctx.doc, ctx.res, parent) * at;
+    let shift = Affine::translate(at.to_vec2());
     if let Some(Operation::CreateNode {
         transform, name, ..
     }) = out

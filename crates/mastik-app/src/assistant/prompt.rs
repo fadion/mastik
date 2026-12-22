@@ -28,7 +28,8 @@ pub(crate) fn bar_request(request: &str) -> String {
          with your tools, as you would here. When they ask for a script, instead answer with \
          one Luau script for Mastik's command bar in a ```luau block and change nothing \
          yourself, since the person runs the script as one undo step. `sel` is the selection, \
-         a list of layers; a layer's x, y, width, height and rotation (world space), opacity, \
+         a list of layers; a layer's x, y and rotation (in the frame round it), page_x and \
+         page_y (the same corner on the page), width, height, opacity, \
          fill, stroke, fills, strokes, effects, corner_radius, name, text, visible, a text's \
          font_family, font_size, font_weight and text_align, and a frame's layout, gap and \
          padding read and write, and children, parent, prev and next reach its neighbours; \

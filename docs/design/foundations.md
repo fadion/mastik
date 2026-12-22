@@ -180,14 +180,14 @@ A keyboard-driven way to walk the node tree and edit at typing speed, through th
 ### Decisions made
 
 1. **One-shot evaluation, not constraints.** Expressions are evaluated at commit and forgotten; `a.width = b.width - 5` copies a value. Persistent constraints are a separate future feature (a dependency graph); do not let the syntax grow into an accidental constraint engine. §5.3c's insets are not this: a fixed layout algorithm re-run from specified values. For the same reason a script may be stored in a document but is never run by it: no run on open, no re-run on a change (§15 D1100).
-2. **World-space property projection.** The language speaks `x/y/width/height/rotation/opacity/fill…` in world space (Figma inspector semantics), projected onto local transforms and geometry ops by a facade in `mastik-core` (`build::move_by_world`, `edit::turned_to`), the same machinery as MCP's `place_at_world` (§8.4).
+2. **Properties read as the inspector shows them.** The language speaks `x/y/width/height/rotation/opacity/fill…` in the inspector's terms: `x`, `y` and `rotation` are measured in the frame round the layer, and `page_x`, `page_y` give the same corner on the page, for lining up layers of different frames. `mastik-core` projects them onto local transforms and geometry ops (`edit::positioned_at`, `edit::turned_to`, §5.7a), the functions MCP's `set` uses too.
 3. **Selection-relative addressing.** The selected node is the default subject (`.width = …`); `parent`, `prev`/`next` are relative; leap-label handles address other nodes. Lookup by layer name is a disambiguated fallback only (names are not unique).
 4. **The editor stays the normal mode.** The bar needs no mode: `:` opens it from the editor whenever no text entry has the keyboard, and the canvas, panels and mouse stay live under it. Its Pick focus swaps only the keymap (`Mode::Navigate`, handed to `input::resolve` by `MastikApp::keymap_mode`); the bar's head row is its sign. Text editing stays `Mode::TextInsert`.
 
 ### Where it rests
 
 - **Mode-aware input routing** (§9.3): `input::resolve` takes the keymap's mode, so the bar's Pick focus is one more arm of the same match.
-- **The world-space facade in core** (decision 2), shared by the language and MCP.
+- **One definition of a layer's place, in core** (decision 2, §5.7a), shared by the language, MCP and the inspector.
 - **Leap labels are egui chrome**, painted in `draw_canvas` over everything a layer wears, not a `RenderOverrides` overlay.
 
 ## 14. Deferred decisions

@@ -107,6 +107,13 @@ pub(super) fn get_node(
         }
     }
     let mut answer = json!({ "nodes": nodes });
+    // Where `set`'s `at` puts it back: the layer asked for alone, since a whole
+    // subtree's would cost more than it says.
+    if !snap.pages.iter().any(|p| p.id == id)
+        && let Some(asked) = NodeId::from_wire(&id)
+    {
+        answer["nodes"][0]["at"] = reads::placed_at(s, asked);
+    }
     // A page's flows and prototype settings are its page entry's, read
     // with its root as `set` writes them.
     if let Some(p) = snap.pages.iter().find(|p| p.id == id)
@@ -236,6 +243,7 @@ pub(super) fn find_nodes(s: &EditorSession, args: &Value) -> Result<Answer, Stri
         let mut entry = json!({ "id": n.id, "name": n.name, "kind": n.kind, "path": path });
         if let Some(id) = NodeId::from_wire(&n.id) {
             entry["box"] = reads::bounds_box(s, id);
+            entry["at"] = reads::placed_at(s, id);
             if s.selection
                 .ids()
                 .iter()
@@ -259,7 +267,7 @@ pub(super) fn hit_test(s: &EditorSession, args: &Value) -> Result<Answer, String
     json(json!({ "ids": hits.iter().map(|h| h.to_wire()).collect::<Vec<_>>() }))
 }
 
-/// `get_bounds`: a layer's world bounds.
+/// `get_bounds`: a layer's world bounds, and its place in the frame round it.
 pub(super) fn get_bounds(s: &EditorSession, args: &Value) -> Result<Answer, String> {
     let json = |v: Value| Ok(Answer::Json(v));
     let id = required(args, "id")?;
@@ -267,7 +275,10 @@ pub(super) fn get_bounds(s: &EditorSession, args: &Value) -> Result<Answer, Stri
         .resolved
         .world_bounds(id)
         .ok_or_else(|| format!("`{}` has no bounds", id.to_wire()))?;
-    json(json!({ "bounds": [r.x0, r.y0, r.width(), r.height()] }))
+    json(json!({
+        "bounds": [r.x0, r.y0, r.width(), r.height()],
+        "at": reads::placed_at(s, id),
+    }))
 }
 
 /// `get_selection`: the person's selection.
