@@ -225,7 +225,7 @@ impl MastikApp {
     /// nudges each layer, typing flattens them; both turn each layer about its own
     /// origin.
     pub(super) fn inspector_multi_transform(&mut self, ui: &mut egui::Ui) {
-        let Some(union) = self.multi_union() else {
+        let (Some(union), Some(at)) = (self.multi_union(), self.multi_position()) else {
             return;
         };
         // The pivot toggle arms the set's origin, which the session holds.
@@ -245,20 +245,8 @@ impl MastikApp {
             let xy = ui::disable_unless(ui, laid_out.is_none(), |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
-                    app.multi_number(
-                        ui,
-                        row,
-                        MultiField::X,
-                        Prefix::Text("X"),
-                        Some(union.min_x()),
-                    );
-                    app.multi_number(
-                        ui,
-                        row,
-                        MultiField::Y,
-                        Prefix::Text("Y"),
-                        Some(union.min_y()),
-                    );
+                    app.multi_number(ui, row, MultiField::X, Prefix::Text("X"), Some(at.x));
+                    app.multi_number(ui, row, MultiField::Y, Prefix::Text("Y"), Some(at.y));
                 })
             });
             if let Some(why) = laid_out {
@@ -480,18 +468,44 @@ impl MastikApp {
     pub(super) fn multi_union(&self) -> Option<Rect> {
         self.selection_union().map(|(_, union)| union)
     }
+    /// The space several layers' X, Y and angles are read in, as its transform into
+    /// the world: the nearest frame round them all, or the page
+    /// (`edit::shared_reference`). Committed, as [`Self::multi_union`] is.
+    fn multi_space(&self) -> Affine {
+        let (doc, res) = (&self.session.doc, &self.session.resolved);
+        let roots = build::outermost(doc, self.session.selection.ids());
+        edit::reference_world(res, edit::shared_reference(doc, res, &roots))
+    }
+    /// The left and top of the selection in [`Self::multi_space`], strokes left
+    /// out as for one layer.
+    pub(super) fn multi_position(&self) -> Option<Point> {
+        let (doc, res) = (&self.session.doc, &self.session.resolved);
+        let into = self.multi_space().inverse();
+        build::outermost(doc, self.session.selection.ids())
+            .into_iter()
+            .filter_map(|id| {
+                // A layer with no box, an empty group, stretches no union.
+                let bx = mastik_core::query::local_box(doc, res, id)?;
+                Some(edit::corner_of(into * res.world_transform(id)?, Some(bx)))
+            })
+            .reduce(|a, b| Point::new(a.x.min(b.x), a.y.min(b.y)))
+    }
     /// The rotation (or skew) every selected layer shares, in radians, or `None`
     /// when they differ — which is what shows as `Mixed`.
     pub(super) fn shared_angle(&self, which: MultiField) -> Option<f64> {
         /// Half a tenth of a degree: below what the field can show.
         const EPS: f64 = 0.000_87;
         let mut shared: Option<f64> = None;
+        let into = self.multi_space().inverse();
         for id in build::outermost(&self.session.doc, self.session.selection.ids()) {
-            let world = self.session.resolved.world_transform(id)?;
-            let o = build::Basis::of(world).orientation;
+            let placed = into * self.session.resolved.world_transform(id)?;
             let v = match which {
-                MultiField::Skew => o.skew,
-                _ => o.angle,
+                MultiField::Skew => build::Basis::of(placed).orientation.skew,
+                // A line's is its start-to-end angle, as the single card reads it.
+                _ => edit::shown_angle(
+                    self.session.resolved.used_kind(&self.session.doc, id)?,
+                    placed,
+                ),
             };
             match shared {
                 None => shared = Some(v),
@@ -635,29 +649,25 @@ impl MastikApp {
     pub(super) fn multi_transform_tx(&self, field: MultiField, edit: MultiEdit) -> Transaction {
         let (doc, res) = (&self.session.doc, &self.session.resolved);
         let roots = build::outermost(doc, self.session.selection.ids());
-        let Some(union) = self.multi_union() else {
+        let (Some(union), Some(at)) = (self.multi_union(), self.multi_position()) else {
             return Transaction(Vec::new());
         };
         let to = |now: f64| match edit {
             MultiEdit::Absolute(v) => v,
             MultiEdit::Nudge(d) => now + d,
         };
-        // The builders emit one op per member unconditionally.
-        let unmoved = |d: f64| d == 0.0;
         match field {
-            MultiField::X => {
-                let d = to(union.min_x()) - union.min_x();
-                if unmoved(d) {
+            MultiField::X | MultiField::Y => {
+                let by = match field {
+                    MultiField::X => Vec2::new(to(at.x) - at.x, 0.0),
+                    _ => Vec2::new(0.0, to(at.y) - at.y),
+                };
+                // The builder emits one op per member unconditionally.
+                if by == Vec2::ZERO {
                     return Transaction(Vec::new());
                 }
-                build::move_by_world(doc, res, &roots, Vec2::new(d, 0.0)).unwrap_or_default()
-            }
-            MultiField::Y => {
-                let d = to(union.min_y()) - union.min_y();
-                if unmoved(d) {
-                    return Transaction(Vec::new());
-                }
-                build::move_by_world(doc, res, &roots, Vec2::new(0.0, d)).unwrap_or_default()
+                let by = edit::carried(self.multi_space(), by);
+                build::move_by_world(doc, res, &roots, by).unwrap_or_default()
             }
             // Scaled from the box's top-left, keeping proportions when every
             // member is locked (`edit::proportions_locked`), as the handles do.
@@ -700,51 +710,55 @@ impl MastikApp {
     /// lands every layer on the number. The scale is carried through, or a layer
     /// under a sheared ancestor would resize on every nudge.
     fn multi_angle_tx(&self, roots: &[NodeId], field: MultiField, edit: MultiEdit) -> Transaction {
+        let (doc, res) = (&self.session.doc, &self.session.resolved);
+        let space = self.multi_space();
+        let into = space.inverse();
         let mut ops = Vec::new();
         for id in roots {
-            let Some(world) = self.session.resolved.world_transform(*id) else {
+            let Some(world) = res.world_transform(*id) else {
                 continue;
             };
+            let placed = into * world;
             // Each layer turns about its own transform origin, as the single
             // card and the quarter turns do.
             let pv = self.session.preview_pivot(*id).unwrap_or(Point::ZERO);
-            let held = world * pv;
+            let held = placed * pv;
             // `exact`, because this rebuilds the transform: a lossy basis would
             // collapse a rank-1 layer. Such a member is skipped.
-            let Some(split) = build::Basis::exact(world) else {
+            let Some(split) = build::Basis::exact(placed) else {
                 continue;
             };
             let mut o = split.orientation;
+            // How far a line's shown angle stands from its basis's; 0 for the rest.
+            let lead = res
+                .used_kind(doc, *id)
+                .map_or(0.0, |k| edit::shown_angle(k, placed) - o.angle);
             let now = if field == MultiField::Skew {
                 o.skew
             } else {
-                o.angle
+                o.angle + lead
             };
             let next = match edit {
                 MultiEdit::Absolute(v) => v.to_radians(),
                 MultiEdit::Nudge(d) => now + d.to_radians(),
             };
+            // An unedited defocus arrives as a zero nudge.
+            if next == now {
+                continue;
+            }
             if field == MultiField::Skew {
                 o.skew = next.clamp(-edit::MAX_SKEW, edit::MAX_SKEW);
             } else {
-                o.angle = next;
+                o.angle = next - lead;
             }
             let target = Affine::translate(held.to_vec2())
                 * o.to_affine()
                 * Affine::scale_non_uniform(split.scale.x, split.scale.y)
                 * Affine::translate(-pv.to_vec2());
-            // An unedited defocus arrives as a zero nudge.
-            for op in self.place_at(*id, target).0 {
-                let unchanged = matches!(
-                    (&op, self.session.doc.get(*id)),
-                    (Operation::SetTransform { transform, .. }, Some(node))
-                        if transform.as_coeffs()
-                            == self.session.resolved.used_local_of(node).as_coeffs()
-                );
-                if !unchanged {
-                    ops.push(op);
-                }
-            }
+            // Read from the committed tree, so written to it without the playhead's
+            // pose, which `place_at` takes off a layer read as drawn.
+            let tx = build::place_at_world(doc, res, *id, space * target);
+            ops.extend(tx.unwrap_or_default().0);
         }
         Transaction(ops)
     }
@@ -753,16 +767,15 @@ impl MastikApp {
     /// and H an instance's copy holds differently from its source, each with its
     /// reset and a tooltip naming what the field will then read.
     ///
-    /// Compared on stored local values, never the world readings; the tip
+    /// `world` is the layer's transform as drawn.
+    ///
+    /// Compared on stored local values, never the shown readings; the tip
     /// re-projects through the copy's parent. An instance root's placement is its
     /// own (`reset::placement_is_own`), so it gets no X, Y or rotation mark.
-    pub(super) fn transform_marks(
-        &self,
-        id: NodeId,
-        world: [f64; 6],
-        box_min: Point,
-    ) -> TransformMarks {
+    pub(super) fn transform_marks(&self, id: NodeId, world: [f64; 6]) -> TransformMarks {
         let doc = &self.session.doc;
+        let placed = self.session.placed_in_reference(id, Affine::new(world));
+        let bx = self.session.preview_local_box(id);
         // Placement and size compare with the slot (`reset::slot_source_of`), so a
         // swapped copy stays in its slot; text sizing and a line's end compare with `content`.
         let (Some(copy), Some(src), Some(content)) = (
@@ -776,7 +789,7 @@ impl MastikApp {
         let mut marks = TransformMarks::default();
         let cur = copy.transform().as_coeffs();
         let theirs = src.transform().as_coeffs();
-        let parent = Affine::new(world) * copy.transform().inverse();
+        let parent = placed * copy.transform().inverse();
         // A placement reset carries the main's insets on its axis: for a pinned
         // layer they are the placement, or `keep_insets` would re-pin it where it was.
         let own_place = mastik_core::reset::placement_is_own(doc, id);
@@ -840,7 +853,7 @@ impl MastikApp {
                 if cur[axis] != theirs[axis] || pinned_differs(axis == 4) {
                     let mut c = cur;
                     c[axis] = theirs[axis];
-                    let shown = parent * Affine::new(c) * box_min;
+                    let shown = edit::corner_of(parent * Affine::new(c), bx);
                     let v = if axis == 4 { shown.x } else { shown.y };
                     *slot = Some(Mark {
                         tip: format!("Reset to main · {}", num(v)),
@@ -1020,9 +1033,9 @@ impl MastikApp {
         marks
     }
 
-    /// `world` is the node's world transform coefficients. X/Y/rotation are
-    /// shown and edited in world space, projected back with
-    /// `build::local_for_world`.
+    /// `world` is the node's world transform coefficients. X/Y, rotation and skew
+    /// are shown and edited in the space of the frame round it, or the page's
+    /// (`edit::reference_of`), and written with [`Self::place_at`].
     pub(in crate::panels) fn inspector_transform(
         &mut self,
         ui: &mut egui::Ui,
@@ -1037,13 +1050,8 @@ impl MastikApp {
             true,
             "Move the transform origin — the point rotation and mirroring turn about",
         );
-        // The box's corner, not the translation: a derived box starts off its local origin.
-        let shown = Affine::new(world)
-            * self
-                .session
-                .preview_local_box(id)
-                .map(|b| Point::new(b.x0, b.y0))
-                .unwrap_or(Point::ZERO);
+        let placed = self.session.placed_in_reference(id, Affine::new(world));
+        let shown = edit::corner_of(placed, self.session.preview_local_box(id));
         // An arc's chord is measured as a line's length is.
         let line_ends = match self.session.display_node(id).map(|n| n.kind()) {
             Some(NodeKind::Line { end } | NodeKind::Arc { end, .. }) => {
@@ -1055,7 +1063,7 @@ impl MastikApp {
         // A line's angle as the agents' `set rotation` measures it too.
         let shown_line = line_ends.and_then(|_| {
             let kind = self.session.display_node(id)?.kind();
-            Some(mastik_core::edit::shown_angle(kind, Affine::new(world)))
+            Some(mastik_core::edit::shown_angle(kind, placed))
         });
         let laid_out = mastik_core::build::is_flex_item(&self.session.doc, id);
         // A bound axis's literal is 0, which a ratio would read as a size; binding
@@ -1091,16 +1099,9 @@ impl MastikApp {
                 }
             })
         });
-        let box_min = self
-            .session
-            .preview_local_box(id)
-            .map(|b| Point::new(b.x0, b.y0))
-            .unwrap_or(Point::ZERO);
-        let marks = self.transform_marks(id, world, box_min);
+        let marks = self.transform_marks(id, world);
         let toggled = self.panel(ui, Card::Transform, Some(action), |app, ui| {
             let fw = (ui.available_width() - ui::CARD_COL_GAP) / 2.0;
-            // The world basis with translation stripped.
-            let basis = [world[0], world[1], world[2], world[3], 0.0, 0.0];
             let row = egui::vec2(fw, ui::CONTROL_H);
             // Inert for an in-flow item, whose container places it.
             let xy = ui::disable_unless(ui, !laid_out, |ui| {
@@ -1122,11 +1123,9 @@ impl MastikApp {
                         app.commit_reset(m.tx.clone());
                     }
                     app.motion_field_act(id, MotionProperty::X, act_x);
-                    // A world-space nudge, so the corner lands on the typed number whatever the basis.
-                    let tx = app.place_at(
-                        id,
-                        Affine::translate(Vec2::new(x - shown.x, 0.0)) * Affine::new(world),
-                    );
+                    // A nudge, so the corner lands on the typed number whatever the basis.
+                    let by = Vec2::new(x - shown.x, 0.0);
+                    let tx = app.place_at(id, Affine::translate(by) * placed);
                     app.named_valve("Move", icon::ARROWS_OUT_CARDINAL, &rx, tx);
                     if ui::interacting(&rx) {
                         app.reveal_selection();
@@ -1148,10 +1147,8 @@ impl MastikApp {
                         app.commit_reset(m.tx.clone());
                     }
                     app.motion_field_act(id, MotionProperty::Y, act_y);
-                    let ty = app.place_at(
-                        id,
-                        Affine::translate(Vec2::new(0.0, y - shown.y)) * Affine::new(world),
-                    );
+                    let by = Vec2::new(0.0, y - shown.y);
+                    let ty = app.place_at(id, Affine::translate(by) * placed);
                     app.named_valve("Move", icon::ARROWS_OUT_CARDINAL, &ry, ty);
                     if ui::interacting(&ry) {
                         app.reveal_selection();
@@ -1440,11 +1437,11 @@ impl MastikApp {
             // mirror or misread a shear; the residual ancestor scale is multiplied
             // back on, or a nudge would resize. The round trip is exact only for an
             // invertible basis: `skew_exact` false stops the skew write.
-            let split = build::Basis::of(Affine::new(basis));
-            let skew_exact = build::Basis::exact(Affine::new(basis)).is_some();
+            let split = build::Basis::of(placed);
+            let skew_exact = build::Basis::exact(placed).is_some();
             let scale = Affine::scale_non_uniform(split.scale.x, split.scale.y);
             let pv = app.session.preview_pivot(id).unwrap_or(Point::ZERO);
-            let held = Affine::new(world) * pv;
+            let held = placed * pv;
             // Only skew rebuilds, replacing `skew` alone; rotation composes (`turned_about`).
             let rebuilt = |o: build::Orientation| {
                 Affine::translate(held.to_vec2())
@@ -1455,7 +1452,7 @@ impl MastikApp {
             Self::transform_row(ui, "rot", |ui| {
                 ui.spacing_mut().item_spacing.x = ui::CARD_COL_GAP;
                 let third = Self::third(ui);
-                // A line's rotation is the world start-to-end angle; its direction
+                // A line's rotation is its start-to-end angle; its direction
                 // lives in the endpoint, not the basis.
                 let line_angle = shown_line;
                 // The document's angle, shown only at rest; a gesture shows its latch.
@@ -1483,7 +1480,7 @@ impl MastikApp {
                     app.commit_reset(m.tx.clone());
                 }
                 app.motion_field_act(id, MotionProperty::Rotation, act_r);
-                let (base, from) = AngleScrub::reference(latch, at_rest, Affine::new(world));
+                let (base, from) = AngleScrub::reference(latch, at_rest, placed);
                 let tr = app.place_at(
                     id,
                     turned_about(from, from * pv, (angle_deg - base).to_radians()),

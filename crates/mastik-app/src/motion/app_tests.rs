@@ -2,7 +2,7 @@
 //! keys from the fields and the panel, and the keys that step the playhead.
 
 use crate::app::MastikApp;
-use mastik_core::kurbo::{Affine, RoundedRectRadii, Size};
+use mastik_core::kurbo::{Affine, Point, RoundedRectRadii, Size};
 use mastik_core::motion::{Ease, Key, Property, Track, Value};
 use mastik_core::{Document, IdSource, Keyed, NodeId, NodeKind, Operation, Transaction};
 
@@ -993,6 +993,41 @@ fn an_unposed_layer_under_a_laid_out_frame_keeps_its_bounds() {
     assert!(
         (drawn.y0 - committed.y0).abs() < 1e-6 && (drawn.x0 - committed.x0).abs() < 1e-6,
         "the slot, not the stored place: {drawn:?} vs {committed:?}"
+    );
+}
+
+/// A place typed at the playhead is a change to the layer as drawn there, laid on
+/// the committed one along the axes of the frame it is measured in.
+///
+/// flip: `world_of_placed` without its posed arm → fails at "the same change".
+#[test]
+fn a_place_typed_at_the_playhead_moves_the_committed_layer_as_far() {
+    let mut f = fixture();
+    let turn = Affine::translate((300.0, 0.0)) * Affine::rotate(0.6);
+    assert!(
+        f.app
+            .session
+            .commit(Transaction(vec![Operation::SetTransform {
+                id: f.screen,
+                transform: turn,
+            }]))
+    );
+    let committed = f.app.session.resolved.world_transform(f.card).unwrap();
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    let s = &f.app.session;
+    let drawn = s.preview_world_transform(f.card).unwrap();
+    let placed = s.placed_in_reference(f.card, drawn);
+    assert!(
+        (placed.translation().x - 60.0).abs() < 1e-6,
+        "fixture: posed 40 past its 20"
+    );
+    let asked = s.world_of_placed(f.card, Affine::translate((10.0, 0.0)) * placed);
+    let moved = turn.inverse() * asked * Point::ZERO - turn.inverse() * committed * Point::ZERO;
+    assert!(
+        (moved.x - 10.0).abs() < 1e-6 && moved.y.abs() < 1e-6,
+        "the same change: {moved:?}"
     );
 }
 

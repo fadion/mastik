@@ -561,11 +561,7 @@ impl MastikApp {
             | MotionProperty::Width
             | MotionProperty::Height => {
                 let world = self.session.preview_world_transform(id)?.as_coeffs();
-                let box_min = self
-                    .session
-                    .preview_local_box(id)
-                    .map_or(Point::ZERO, |b| Point::new(b.x0, b.y0));
-                let m = self.transform_marks(id, world, box_min);
+                let m = self.transform_marks(id, world);
                 match property {
                     MotionProperty::X => m.x,
                     MotionProperty::Y => m.y,

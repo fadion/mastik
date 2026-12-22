@@ -1,0 +1,303 @@
+//! The Transform card's X, Y and rotation read and write in the frame round the
+//! layer, for one layer and for several.
+
+use super::{MultiEdit, MultiField};
+use crate::app::MastikApp;
+use eframe::egui;
+use mastik_core::kurbo::{Affine, Point, RoundedRectRadii, Size};
+use mastik_core::{Document, IdSource, NodeId, NodeKind, Operation, Transaction, edit};
+
+struct F {
+    ctx: egui::Context,
+    app: MastikApp,
+    /// A 400 × 300 frame at (1000, 500), turned as asked.
+    board: NodeId,
+    /// A 40 × 20 rect at (16, 24) in a plain group whose origin is at (5, 7).
+    dot: NodeId,
+    /// A second one, at (116, 84) in the frame itself.
+    other: NodeId,
+}
+
+fn fixture(turn: Affine) -> F {
+    let ctx = crate::theme::test_context();
+    crate::theme::install(&ctx);
+    let mut app = MastikApp::headless(&ctx);
+    let mut ids = IdSource::new(0x3A);
+    let page = ids.mint();
+    let mut doc = Document::new(page);
+    let (board, group, dot, other) = (ids.mint(), ids.mint(), ids.mint(), ids.mint());
+    let make = |id, parent, kind, at: Affine| Operation::CreateNode {
+        id,
+        parent,
+        index: 0,
+        kind,
+        transform: Some(at),
+        name: None,
+    };
+    let rect = || NodeKind::Rect {
+        size: Size::new(40.0, 20.0),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    };
+    let frame = NodeKind::Artboard {
+        size: Size::new(400.0, 300.0),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    };
+    let at = |x: f64, y: f64| Affine::translate((x, y));
+    doc.apply(&Transaction(vec![
+        make(board, page, frame, at(1000.0, 500.0) * turn),
+        make(group, board, NodeKind::Group, at(5.0, 7.0)),
+        make(dot, group, rect(), at(11.0, 17.0)),
+        make(other, board, rect(), at(116.0, 84.0)),
+    ]))
+    .expect("build");
+    app.session.adopt_document(doc, None);
+    app.session.selection.set_one(dot);
+    F {
+        ctx,
+        app,
+        board,
+        dot,
+        other,
+    }
+}
+
+impl F {
+    /// One pass of the card over the first selected layer; every text drawn, with
+    /// where it is.
+    fn card(&mut self, events: Vec<egui::Event>) -> Vec<(String, egui::Pos2)> {
+        let id = self.app.session.selection.ids()[0];
+        let world = self.app.session.preview_world_transform(id).unwrap();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(280.0, 900.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let size = Some(Size::new(40.0, 20.0));
+        let app = &mut self.app;
+        let out = self.ctx.run_ui(input, |ui| {
+            app.inspector_transform(ui, id, world.as_coeffs(), size)
+        });
+        let mut texts = Vec::new();
+        for shape in &out.shapes {
+            collect(&shape.shape, &mut texts);
+        }
+        texts
+    }
+
+    fn at(&self, id: NodeId) -> Point {
+        let s = &self.app.session;
+        edit::position_of(&s.doc, &s.resolved, id).unwrap()
+    }
+}
+
+fn collect(shape: &egui::Shape, into: &mut Vec<(String, egui::Pos2)>) {
+    match shape {
+        egui::Shape::Text(t) => {
+            into.push((
+                t.galley.text().to_owned(),
+                t.visual_bounding_rect().center(),
+            ));
+        }
+        egui::Shape::Vec(v) => v.iter().for_each(|s| collect(s, into)),
+        _ => {}
+    }
+}
+
+fn near(a: Point, b: (f64, f64)) -> bool {
+    (a - Point::from(b)).hypot() < 1e-6
+}
+
+/// The card shows a nested layer's place in its frame, past the group between,
+/// and a number typed over it lands there, in a turned frame too.
+/// flip: `placed_in_reference` answering `world` → fails at "shows"; `world_of_placed`
+/// leaving out the space → fails at "lands".
+#[test]
+fn the_card_shows_and_writes_the_place_in_the_frame() {
+    for turn in [Affine::IDENTITY, Affine::rotate(0.5), Affine::FLIP_X] {
+        let mut f = fixture(turn);
+        f.card(Vec::new());
+        let texts = f.card(Vec::new());
+        let find = |s: &str| texts.iter().find(|(t, _)| t == s).map(|(_, at)| *at);
+        assert!(find("24").is_some(), "shows Y: {texts:?}");
+        let x = find("16").unwrap_or_else(|| panic!("shows X: {texts:?}"));
+
+        let click = |pressed| egui::Event::PointerButton {
+            pos: x,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let enter = egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        for events in [
+            vec![egui::Event::PointerMoved(x)],
+            vec![click(true)],
+            vec![click(false)],
+            vec![],
+            vec![egui::Event::Text("60".into())],
+            vec![enter],
+            vec![],
+        ] {
+            f.card(events);
+        }
+        assert!(near(f.at(f.dot), (60.0, 24.0)), "lands: {:?}", f.at(f.dot));
+        assert_eq!(f.app.session.history.undo_depth(), 1, "one step");
+    }
+}
+
+/// A layer's numbers hold still while its frame is dragged.
+/// flip: `placed_in_reference` reading the committed frame → fails at "holds".
+#[test]
+fn a_dragged_frame_does_not_move_its_layers_numbers() {
+    let f = &mut fixture(Affine::IDENTITY);
+    f.app
+        .session
+        .set_preview(&Transaction(vec![Operation::SetTransform {
+            id: f.board,
+            transform: Affine::translate((-300.0, 80.0)),
+        }]));
+    let s = &f.app.session;
+    let world = s.preview_world_transform(f.dot).unwrap();
+    assert!(
+        near(world * Point::ZERO, (-284.0, 104.0)),
+        "fixture: it moves"
+    );
+    let placed = s.placed_in_reference(f.dot, world);
+    assert!(near(placed * Point::ZERO, (16.0, 24.0)), "holds");
+}
+
+/// Editing a path's points reads and writes them in the frame too, so X does not
+/// jump on the way in, and several layers read a line's own angle.
+/// flip: `points_transform` with the world for its space → fails at "a point's X".
+#[test]
+fn points_and_lines_are_read_in_the_frame() {
+    let mut f = fixture(Affine::rotate(0.5));
+    let (path, line) = (f.app.session.ids.mint(), f.app.session.ids.mint());
+    let mut outline = mastik_core::kurbo::BezPath::new();
+    outline.move_to((0.0, 0.0));
+    outline.line_to((50.0, 0.0));
+    outline.line_to((50.0, 50.0));
+    let make = |id, kind| Operation::CreateNode {
+        id,
+        parent: f.board,
+        index: 0,
+        kind,
+        transform: Some(Affine::translate((33.0, 44.0))),
+        name: None,
+    };
+    let kinds = Transaction(vec![
+        make(
+            path,
+            NodeKind::Path {
+                path: outline,
+                corner_radii: Vec::new(),
+                corner_smoothing: 0.0,
+                mirror: mastik_core::symmetry::PathMirror::NONE,
+            },
+        ),
+        make(
+            line,
+            NodeKind::Line {
+                end: Point::new(30.0, 30.0),
+            },
+        ),
+    ]);
+    assert!(f.app.session.commit(kinds));
+    f.app.points.set_one(path, (0, 1));
+    let out = f.ctx.run_ui(Default::default(), |ui| {
+        f.app.points_transform(ui, path);
+    });
+    let mut texts = Vec::new();
+    for s in &out.shapes {
+        collect(&s.shape, &mut texts);
+    }
+    // The X row's own number: an anchor's handles, below, read 83 too.
+    let row = texts.iter().find(|(t, _)| t == "X").expect("the X field").1;
+    assert!(
+        texts
+            .iter()
+            .any(|(t, at)| t == "83" && (at.y - row.y).abs() < 4.0),
+        "a point's X: {texts:?}"
+    );
+
+    f.app.session.selection.set(vec![line, f.dot]);
+    assert!(
+        f.app.shared_angle(MultiField::Rotation).is_none(),
+        "45 and 0"
+    );
+    let tx = f
+        .app
+        .multi_transform_tx(MultiField::Rotation, MultiEdit::Absolute(20.0));
+    assert!(f.app.session.commit(tx));
+    let shown = f.app.shared_angle(MultiField::Rotation).expect("one angle");
+    assert!((shown.to_degrees() - 20.0).abs() < 1e-6, "both at 20");
+}
+
+/// An empty group has no box, so it does not pull a selection's X and Y to its
+/// own origin.
+/// flip: `multi_position` counting a layer with no box → fails at "the rect's".
+#[test]
+fn an_empty_group_does_not_move_the_selections_corner() {
+    let mut f = fixture(Affine::IDENTITY);
+    let empty = f.app.session.ids.mint();
+    assert!(
+        f.app
+            .session
+            .commit(Transaction(vec![Operation::CreateNode {
+                id: empty,
+                parent: f.board,
+                index: 0,
+                kind: NodeKind::Group,
+                transform: Some(Affine::translate((2.0, 3.0))),
+                name: None,
+            }]))
+    );
+    f.app.session.selection.set(vec![empty, f.dot]);
+    let at = f.app.multi_position().expect("a place");
+    assert!(near(at, (16.0, 24.0)), "the rect's: {at:?}");
+}
+
+/// Several layers of one frame show the left and top of them all in that frame,
+/// and a typed X carries each along the frame's own axis.
+/// flip: `multi_transform_tx` moving by the shown distance uncarried → fails at
+/// "along the frame".
+#[test]
+fn several_layers_are_measured_from_the_frame_they_share() {
+    let mut f = fixture(Affine::rotate(0.5));
+    let pair = [f.dot, f.other];
+    f.app.session.selection.set(pair.to_vec());
+    let at = f.app.multi_position().expect("a place");
+    assert!(near(at, (16.0, 24.0)), "in the frame: {at:?}");
+    assert!(
+        f.app
+            .shared_angle(MultiField::Rotation)
+            .is_some_and(|a| a.abs() < 1e-9),
+        "square with the frame"
+    );
+    let tx = f
+        .app
+        .multi_transform_tx(MultiField::X, MultiEdit::Absolute(36.0));
+    assert!(f.app.session.commit(tx));
+    assert!(near(f.at(f.dot), (36.0, 24.0)), "along the frame");
+    assert!(near(f.at(f.other), (136.0, 84.0)), "both of them");
+
+    let tx = f
+        .app
+        .multi_transform_tx(MultiField::Rotation, MultiEdit::Absolute(30.0));
+    assert!(f.app.session.commit(tx));
+    let shown = f.app.shared_angle(MultiField::Rotation).expect("one angle");
+    assert!(
+        (shown.to_degrees() - 30.0).abs() < 1e-6,
+        "in the frame's space"
+    );
+}

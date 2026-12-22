@@ -74,7 +74,8 @@ for Move and Resize, never stashed on `Drag`.
   live delta every frame, tie to x. Constrained *inside* the snap: `snap_rect` takes the `(bool, bool)`
   pair and gates node, guide and pixel candidates per axis, so a locked axis gets zero adjustment and
   no line, and is not offered the grid either.
-- Pixel rounding rounds the box's **leading edge** (the X field's number); width untouched.
+- Pixel rounding rounds the box's **leading edge** in world space; width untouched. The X field counts
+  from the frame, so a frame at a fractional place gives its layers a fractional X.
 
 ### Resize (`snap_point`)
 

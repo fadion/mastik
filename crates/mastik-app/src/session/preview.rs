@@ -429,16 +429,38 @@ impl EditorSession {
         Some(world)
     }
 
-    /// A world placement the inspector asks for `id`, which reads the layer as
-    /// the playhead draws it, carried onto the committed layer: the commit door's
-    /// rewrite reads every transform edit as a change to the committed layer.
-    /// The placement itself outside Motion mode or for a layer the playhead
-    /// leaves alone.
-    pub(crate) fn unposed_world(&self, id: NodeId, world: Affine) -> Affine {
-        match self.posed_and_committed(id) {
-            Some((drawn, committed)) => world * drawn.inverse() * committed,
-            None => world,
-        }
+    /// The space `id`'s position is measured in (`mastik_core::edit::reference_of`)
+    /// as its transform into the world, a live gesture included: a layer's numbers
+    /// hold still while the frame it sits in is dragged. The world's own while a
+    /// gesture draws that frame flattened.
+    pub(crate) fn preview_reference(&self, id: NodeId) -> Affine {
+        mastik_core::edit::reference_of(&self.doc, &self.resolved, id)
+            .and_then(|r| self.preview_world_transform(r))
+            .filter(|space| mastik_core::limits::affine_is_invertible(*space))
+            .unwrap_or(Affine::IDENTITY)
+    }
+
+    /// `world`, `id`'s transform as drawn, read in [`Self::preview_reference`].
+    pub(crate) fn placed_in_reference(&self, id: NodeId, world: Affine) -> Affine {
+        self.preview_reference(id).inverse() * world
+    }
+
+    /// The committed world transform a placement the inspector asks for `id`
+    /// means. `placed` is read where [`Self::placed_in_reference`] reads the
+    /// layer; under a playhead that moves the layer it is the drawn layer's, so
+    /// the change it makes there is laid on the committed one, which the commit
+    /// door's rewrite reads every transform edit against.
+    pub(crate) fn world_of_placed(&self, id: NodeId, placed: Affine) -> Affine {
+        let reference = mastik_core::edit::reference_of(&self.doc, &self.resolved, id);
+        let space = mastik_core::edit::reference_world(&self.resolved, reference);
+        let Some((drawn, committed)) = self.posed_and_committed(id) else {
+            return space * placed;
+        };
+        let posed_space = reference
+            .and_then(|r| self.playhead_world(r))
+            .unwrap_or(Affine::IDENTITY);
+        let was = posed_space.inverse() * drawn;
+        space * placed * was.inverse() * space.inverse() * committed
     }
 
     /// A world point over `id` as the playhead draws it, carried to the same

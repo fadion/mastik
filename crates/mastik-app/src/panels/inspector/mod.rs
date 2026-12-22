@@ -4,9 +4,10 @@
 //! gesture, and writes through `edit_valve` so a slider drag is one undo step
 //! rather than one per frame (§9.3).
 //!
-//! X/Y and rotation are shown and edited in world space; the document stores
-//! local transforms (invariant 6), so each such edit projects back through
-//! `build::place_at_world`. W/H stay geometry edits (§5.6).
+//! X/Y and rotation are shown and edited in the space of the frame round the layer
+//! (`edit::reference_of`), or the page's; the document stores local transforms
+//! (invariant 6), so each such edit projects back through `build::place_at_world`.
+//! W/H stay geometry edits (§5.6).
 //!
 //! Each section is its own collapsible floating card; collapse state is keyed
 //! by its [`Card`] and survives selection changes.
@@ -282,13 +283,13 @@ fn shown_degrees(radians: f64) -> f64 {
     if deg.abs() < 1e-9 { 0.0 } else { deg }
 }
 
-/// `world` turned a further `delta` radians about `pivot`, which is in **world**
-/// space. What the Rotation field writes.
+/// `placed` turned a further `delta` radians about `pivot`, which is in the space
+/// `placed` maps into. What the Rotation field writes.
 ///
 /// Composed, never decomposed — the same `rotate_about · old_world` as the canvas
 /// ring (`edit::rotate_node`), so mirror, skew and scale survive exactly.
-fn turned_about(world: Affine, pivot: Point, delta: f64) -> Affine {
-    Affine::rotate_about(delta, pivot) * world
+fn turned_about(placed: Affine, pivot: Point, delta: f64) -> Affine {
+    Affine::rotate_about(delta, pivot) * placed
 }
 
 /// What a Rotation scrub holds for the length of its gesture.
@@ -301,8 +302,8 @@ struct AngleScrub {
     /// The angle the field displayed when the drag began, in degrees; the delta is
     /// measured from here, never from a re-read of the document.
     base: f64,
-    /// The world transform when the drag began, which the gesture's whole turn is
-    /// applied to.
+    /// The layer's transform in the space the field reads when the drag began, which
+    /// the gesture's whole turn is applied to.
     world: Affine,
     /// The number the field is showing now, fed back in as next frame's input.
     shown: f64,
@@ -1329,7 +1330,6 @@ impl MastikApp {
         let visible0 = node.visible();
         let locked0 = node.locked();
         let opacity0 = node.opacity();
-        // World, not local; projected back through `build::local_for_world`.
         let world = self
             .session
             .preview_world_transform(id)
@@ -1497,18 +1497,21 @@ impl MastikApp {
 
     /// X and Y of the selected points.
     ///
-    /// The box the selection occupies; a typed number moves the set by the
-    /// difference. Disabled with nothing selected, showing the path's own corner.
+    /// The box the selection occupies, in the space the path's own X and Y are read
+    /// in; a typed number moves the set by the difference. Disabled with nothing
+    /// selected, showing the path's own corner.
     fn points_transform(&mut self, ui: &mut egui::Ui, id: NodeId) {
         let selected = self.selected_point_positions(id);
+        let space = self.session.preview_reference(id);
+        let into = space.inverse();
         let origin = selected
             .iter()
-            .copied()
+            .map(|p| into * *p)
             .reduce(|a, b| Point::new(a.x.min(b.x), a.y.min(b.y)))
             .or_else(|| {
                 let world = self.session.preview_world_transform(id)?;
                 let b = self.session.preview_local_box(id)?;
-                Some(world * Point::new(b.x0, b.y0))
+                Some(edit::corner_of(into * world, Some(b)))
             })
             .unwrap_or(Point::ZERO);
         let enabled = !selected.is_empty();
@@ -1543,7 +1546,7 @@ impl MastikApp {
                         };
                         // The increment form, because a scrub reports one frame's
                         // step (`canvas::nudge_points_tx`).
-                        let tx = app.nudge_points_tx(id, delta);
+                        let tx = app.nudge_points_tx(id, edit::carried(space, delta));
                         app.named_valve("Edit path", icon::BEZIER_CURVE, &resp, tx);
                         if ui::interacting(&resp) {
                             app.reveal_selection();
@@ -1562,6 +1565,7 @@ impl MastikApp {
     /// field whose digits do not fit grows. Dimmed when there is no single anchor
     /// with handles.
     fn point_handle_rows(&mut self, ui: &mut egui::Ui, id: NodeId, row: egui::Vec2) {
+        let space = self.session.preview_reference(id);
         for (side, prefix, name) in [
             (
                 Side::Back,
@@ -1577,7 +1581,7 @@ impl MastikApp {
             let handle = self.selected_handle(id, side);
             let enabled = handle.is_some();
             let at = handle.map(|(at, _)| at);
-            let position = handle.map(|(_, p)| p).unwrap_or(Point::ZERO);
+            let position = handle.map_or(Point::ZERO, |(_, p)| space.inverse() * p);
             ui.add_enabled_ui(enabled, |ui| {
                 ui.horizontal(|ui| {
                     for (label, axis) in [(prefix[0], Axis::X), (prefix[1], Axis::Y)] {
@@ -1605,7 +1609,7 @@ impl MastikApp {
                             Axis::Y => Vec2::new(0.0, v - was),
                         };
                         // The increment form, as the anchor's own fields use.
-                        let tx = self.nudge_handle_tx(id, at, side, delta);
+                        let tx = self.nudge_handle_tx(id, at, side, edit::carried(space, delta));
                         self.named_valve("Edit path", icon::BEZIER_CURVE, &resp, tx);
                         if ui::interacting(&resp) {
                             self.reveal_selection();
@@ -3224,12 +3228,11 @@ impl MastikApp {
             mastik_core::geometry::local_bounds(node.kind(), self.session.preview_text_layout(id))?;
         Some(Size::new(rect.width(), rect.height()))
     }
-    /// A transaction putting `id` at `world`, projected back to the local
+    /// A transaction putting `id` at `placed`, a transform into the space its
+    /// position is measured in (`edit::reference_of`), projected back to the local
     /// transform the model actually stores (§5.7a).
-    fn place_at(&self, id: NodeId, world: Affine) -> Transaction {
-        // The card reads the layer as the playhead draws it; the edit is the
-        // committed layer's.
-        let world = self.session.unposed_world(id, world);
+    fn place_at(&self, id: NodeId, placed: Affine) -> Transaction {
+        let world = self.session.world_of_placed(id, placed);
         build::place_at_world(&self.session.doc, &self.session.resolved, id, world)
             .unwrap_or_default()
     }
@@ -3321,6 +3324,9 @@ mod stroke_specimen;
 mod transform;
 #[cfg(test)]
 mod valve_tests;
+
+#[cfg(test)]
+mod position_tests;
 pub(super) use stroke::set_stroke_weight;
 #[cfg(test)]
 pub(super) use stroke::weight_all_tx;

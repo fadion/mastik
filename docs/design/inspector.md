@@ -30,6 +30,13 @@ Colors and Missing fonts. The Type card is in `type-panel.md`.
 
 ### Transform (single layer)
 
+**X, Y, rotation and skew are read in the layer's reference** (`edit::reference_of`, §5.7a): the frame
+or laid-out group round it, or the page. That is the kind of box insets are measured from, so an
+unturned layer directly in one shows the same number in X as in the Position card's Left. The reset
+tips for X, Y and rotation quote the same space, and so do a path's points and handles while they are
+edited, so its X does not jump on the way in. The preview and playhead halves are in
+`app-dataflow.md` §9.3.
+
 **W and H for kinds with no authored size.** `Path`, `Boolean` and `Group` show W/H, with
 `inspector_single`'s `size0` falling back to `preview_local_box`, the box the canvas handles use.
 An empty group shows no row.
@@ -92,16 +99,17 @@ opens and closes the Repeat card (`tools.md`), On while it is up and Disabled wi
 `repeat_refusal`'s reason as its tooltip. It wears the glyph of the way it opens on
 (`repeat::way_glyph` of `repeat_door_way`), as that way's palette row does.
 
-- **Skew** is clamped at `edit::MAX_SKEW` (±89°), with the `SKEW` glyph. It reads `build::Basis::of` and rebuilds by replacing `skew` alone, keeping `angle` and `mirror` and multiplying the residual world-basis scale back on.
-- **Rotation** shows `Basis::of`'s angle at rest, a latched number during a gesture (§15 D206). It writes by composition (`inspector::turned_about`, `rotate_about · old_world`), never by rebuilding, which would spin a mirrored layer past ±90°. A `Line`'s or `Arc`'s rotation is the world-space start→end angle, written as the delta (typed minus shown) about the pivot.
+- **Skew** is clamped at `edit::MAX_SKEW` (±89°), with the `SKEW` glyph. It reads `build::Basis::of` and rebuilds by replacing `skew` alone, keeping `angle` and `mirror` and multiplying the residual scale of the basis back on.
+- **Rotation** shows `Basis::of`'s angle at rest, a latched number during a gesture (§15 D206). It writes by composition (`inspector::turned_about`, `rotate_about · old placement`), never by rebuilding, which would spin a mirrored layer past ±90°. A `Line`'s or `Arc`'s rotation is its start→end angle in the same space (`edit::shown_angle`), written as the delta (typed minus shown) about the pivot.
 - **No `-0°`.** `inspector::shown_degrees` snaps magnitudes under 1e-9° to +0. Tests assert `is_sign_positive`, because `-0.0 == 0.0`.
 - **Quarter turns** go through `edit::rotate_node` about the pivot read from the committed tree (adding 90 to the field is wrong for mirrored and sheared layers). Mirrors use `build::flip`. Both cards draw the row through `inspector::quarters_row(TurnScope)`.
 
 ### Transform (multi-selection)
 
-**Position and size describe the union box; rotation and skew describe the layers.**
+**Position and size describe the selection's box; rotation and skew describe the layers.**
 
-- **X/Y/W/H** move and scale the union, every member following. Scale % also acts on the union, about its top-left.
+- **X, Y, rotation and skew** are read in the nearest reference every layer shares (`edit::shared_reference`), the page when their top frames differ.
+- **X/Y** are the left and top of the layers' own boxes there, strokes left out as for one layer (`multi_position`); **W/H** are the world union's, strokes included (`multi_union`). Each moves or scales the whole set, every member following. Scale % also acts on the union, about its top-left.
 - **Rotation/skew** show the shared value or `Mixed`. Dragging nudges every layer by the same amount; typing sets each absolutely. Both act about each layer's own origin, placed set origin or not; turning the set about its origin is the canvas ring's, and the quarter turns' while one is placed. Skew clamps to `MAX_SKEW`.
 - Rows match the single card, named. **Quarter turns** (`inspector::rotate_selection_quarter`) turn each layer about its own origin in one transaction and stay live over a mixed rotation; with the set's origin placed (`tools.md` *The transform origin*) they turn the set as one arrangement about it. **Mirrors** use `build::flip` about the union centreline, or `build::flip_about` through a placed set origin. The tooltips say which: *— each layer about its own origin* / *— the selection about its origin*, *— the selection swaps sides as one arrangement* / *— the selection swaps sides about its origin*.
 - **The chain button** shows whole only when every member is locked; a press drives the set to `!all_locked`. **The pivot toggle** is live and toggles the same `show_pivot` as the single card's, arming the set's origin on the canvas; tooltip *Move the selection's transform origin — the point rotation and mirroring turn it about*.
