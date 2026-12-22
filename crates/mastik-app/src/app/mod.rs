@@ -1942,6 +1942,13 @@ impl eframe::App for MastikApp {
         false
     }
 
+    /// The panels' ground. egui draws a panel's separator, a translucent
+    /// hairline, beside the panel's fill where nothing else paints, so it shows
+    /// over this; eframe's own near-black made it a black line in the light theme.
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        color::panel().to_normalized_gamma_f32()
+    }
+
     /// An armed eyedropper keeps the panels from seeing the pointer
     /// (`MastikApp::gate_dropper_input`), and `Shift+F10` on a focused control
     /// becomes a right-click on it (`ui::menu_key_as_right_click`).
@@ -7842,6 +7849,20 @@ mod library_wiring_tests {
             );
         }
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The window is cleared to the theme's panel ground, which a panel's
+    /// separator shows over. flip: `clear_color` removed → fails in the dark theme.
+    #[test]
+    fn the_window_clears_to_the_panel_ground() {
+        use crate::theme::color;
+        let ctx = crate::theme::test_context();
+        let app = MastikApp::headless(&ctx);
+        for theme in [color::Theme::Dark, color::Theme::Light] {
+            crate::theme::apply(&ctx, theme);
+            let clear = eframe::App::clear_color(&app, &ctx.global_style().visuals);
+            assert_eq!(clear, color::panel().to_normalized_gamma_f32(), "{theme:?}");
+        }
     }
 
     /// A failed save ends the *Saving…* and leaves autosave running: the failure path
