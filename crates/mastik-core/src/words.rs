@@ -11,10 +11,26 @@ pub fn number(n: f64) -> String {
     if !n.is_finite() || n.abs() >= 1e15 {
         return n.to_string();
     }
-    let r = (n * 1000.0).round() / 1000.0;
-    let s = format!("{r:.3}");
-    let s = s.trim_end_matches('0').trim_end_matches('.');
-    if s == "-0" { "0".into() } else { s.to_owned() }
+    let s = fixed(n, 3);
+    s.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+/// `n` at exactly `places` decimals, zeros kept, a half rounded away from zero
+/// and never `-0`: *8.20*. From 1e15 up there are no decimals to round, and
+/// scaling would overflow near `f64::MAX`.
+pub fn fixed(n: f64, places: u8) -> String {
+    if !n.is_finite() {
+        return n.to_string();
+    }
+    let r = match n.abs() < 1e15 {
+        true => {
+            let scale = 10f64.powi(i32::from(places));
+            (n * scale).round() / scale
+        }
+        false => n,
+    };
+    // Adding zero turns `-0` into `0`.
+    format!("{:.*}", usize::from(places), r + 0.0)
 }
 
 /// A count with thousands marked by commas, *2,184*.
@@ -166,6 +182,17 @@ mod tests {
         assert_eq!(number(0.125), "0.125");
         assert_eq!(number(1.50049), "1.5");
         assert_eq!(number(-0.0001), "0");
+    }
+
+    /// Zeros stay, a half rounds away from zero, and no size overflows.
+    #[test]
+    fn a_fixed_number_keeps_its_zeros_and_is_never_minus_zero() {
+        assert_eq!(fixed(8.2, 2), "8.20");
+        assert_eq!(fixed(0.1 + 0.2, 2), "0.30");
+        assert_eq!(fixed(2.5, 0), "3");
+        assert_eq!(fixed(-2.5, 0), "-3");
+        assert_eq!(fixed(-0.001, 2), "0.00", "never minus zero");
+        assert!(fixed(f64::MAX, 10).starts_with("17976"), "no overflow");
     }
 
     #[test]

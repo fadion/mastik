@@ -12146,7 +12146,10 @@ fn every_model_a_schema_names_is_described() {
     );
     let expression = verbs::model_shape("Expression").unwrap();
     assert!(
-        expression["note"].to_string().contains("no functions"),
+        expression["functions"].to_string().contains("fixed(x, 2)")
+            && expression["note"]
+                .to_string()
+                .contains("no other functions"),
         "an expression's grammar: {expression}"
     );
     let script = verbs::model_shape("RunScript").unwrap();

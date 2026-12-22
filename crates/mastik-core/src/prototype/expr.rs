@@ -11,9 +11,10 @@
 //!
 //! The language is numbers, strings and booleans (a colour variable may be read
 //! and compared): `+ - * / %` on numbers, `+` joining when either side is a
-//! string, `== != < <= > >=`, `not`/`and`/`or`, parentheses, and the literals
-//! `12`, `0.5`, `"text"` or `'text'`, `true`, `false`. Anything past that is a
-//! script. Every error carries the byte range of the source it is about, for the
+//! string, `== != < <= > >=`, `not`/`and`/`or`, parentheses, the literals
+//! `12`, `0.5`, `"text"` or `'text'`, `true`, `false`, and one function,
+//! `fixed(x, 2)`, a number as text at that many decimals. Anything past that is
+//! a script. Every error carries the byte range of the source it is about, for the
 //! field to underline.
 
 use crate::chart::{ColumnId, parse_number};
@@ -686,8 +687,8 @@ enum Tok {
     Sym(&'static str),
 }
 
-const SYMS: [&str; 13] = [
-    "==", "!=", "<=", ">=", "<", ">", "+", "-", "*", "/", "%", "(", ")",
+const SYMS: [&str; 14] = [
+    "==", "!=", "<=", ">=", "<", ">", "+", "-", "*", "/", "%", "(", ")", ",",
 ];
 
 fn lex(
@@ -777,11 +778,12 @@ fn lex(
                 "not" => Tok::Word("not"),
                 "and" => Tok::Word("and"),
                 "or" => Tok::Word("or"),
+                "fixed" => Tok::Word("fixed"),
                 w => {
                     return Err(syntax(
                         start..i,
                         &format!(
-                            "“{w}” is not a word expressions know (only and, or, not, true and false, and no functions); a variable is written in {{ }}"
+                            "“{w}” is not a word expressions know (only and, or, not, true, false and fixed(x, 2)); a variable is written in {{ }}"
                         ),
                     ));
                 }
@@ -812,6 +814,8 @@ enum Ast {
     Ref(Ref),
     Neg(Box<Node>),
     Not(Box<Node>),
+    /// `fixed(x, places)`: a number as text at that many decimals.
+    Fixed(Box<Node>, u8),
     Bin(&'static str, Box<Node>, Box<Node>),
 }
 
@@ -823,7 +827,11 @@ struct Node {
     height: usize,
 }
 
-/// The deepest an expression's parentheses, `not`s and unary `-`s may nest. The
+/// The most decimals `fixed` writes.
+const MAX_PLACES: u8 = 10;
+
+/// The deepest an expression's parentheses (a `fixed(`'s too), `not`s and unary
+/// `-`s may nest. The
 /// parser recurses about a dozen frames per level, so this keeps a hostile
 /// expression from a file or an agent from overflowing the stack.
 const MAX_NEST: usize = 16;
@@ -849,7 +857,7 @@ struct Parser {
 fn node(at: Range<usize>, ast: Ast) -> Result<Node, ExprError> {
     let height = 1 + match &ast {
         Ast::Lit(_) | Ast::Ref(_) => 0,
-        Ast::Neg(n) | Ast::Not(n) => n.height,
+        Ast::Neg(n) | Ast::Not(n) | Ast::Fixed(n, _) => n.height,
         Ast::Bin(_, l, r) => l.height.max(r.height),
     };
     if height > MAX_HEIGHT {
@@ -1000,6 +1008,7 @@ impl Parser {
                 self.open(at.clone())?;
                 let inner = self.or()?;
                 self.nest -= 1;
+                self.no_comma()?;
                 let close = self.here();
                 if !self.eat(&Tok::Sym(")")) {
                     return Err(ExprError::Syntax {
@@ -1012,6 +1021,7 @@ impl Parser {
                     ..inner
                 });
             }
+            Tok::Word("fixed") => return self.fixed(at),
             _ => {
                 return Err(ExprError::Syntax {
                     at,
@@ -1020,6 +1030,48 @@ impl Parser {
             }
         };
         node(at, ast)
+    }
+
+    /// What follows the word `fixed`, itself at `at`: `(x, places)`, the places
+    /// a literal so a wrong count is refused as it is typed.
+    fn fixed(&mut self, at: Range<usize>) -> Result<Node, ExprError> {
+        let syntax = |at: Range<usize>, msg: String| Err(ExprError::Syntax { at, msg });
+        let shape = "fixed takes a number and its decimals, as fixed(x, 2)";
+        if !self.eat(&Tok::Sym("(")) {
+            return syntax(at, shape.into());
+        }
+        self.open(at.clone())?;
+        let x = self.or()?;
+        self.nest -= 1;
+        if !self.eat(&Tok::Sym(",")) {
+            return syntax(at.start..self.here().end, shape.into());
+        }
+        let here = self.here();
+        let places = match self.peek() {
+            Some(Tok::Num(n)) if n.fract() == 0.0 && *n <= f64::from(MAX_PLACES) => *n as u8,
+            _ => {
+                let msg = format!("the decimals are a whole number from 0 to {MAX_PLACES}");
+                return syntax(here, msg);
+            }
+        };
+        self.pos += 1;
+        let close = self.here();
+        if !self.eat(&Tok::Sym(")")) {
+            return syntax(at.start..close.end, shape.into());
+        }
+        node(at.start..close.end, Ast::Fixed(Box::new(x), places))
+    }
+
+    /// Refuses a `,` where it reads: only `fixed` takes one, so `8,20` is said to
+    /// be a comma's fault rather than a missing operator's.
+    fn no_comma(&self) -> Result<(), ExprError> {
+        match self.peek() {
+            Some(Tok::Sym(",")) => Err(ExprError::Syntax {
+                at: self.here(),
+                msg: "a comma goes only in fixed(x, 2); a decimal is written 0.5".into(),
+            }),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -1038,6 +1090,7 @@ fn parse(src: &str, var: &dyn Fn(&str) -> Result<Ref, Lookup>) -> Result<Node, E
         nest: 0,
     };
     let node = p.or()?;
+    p.no_comma()?;
     if p.pos < p.toks.len() {
         return Err(ExprError::Syntax {
             at: p.here(),
@@ -1162,6 +1215,10 @@ fn type_of(
                 kind_word(k)
             ))),
         },
+        Ast::Fixed(inner, _) => match type_of(inner, kind_of)? {
+            None | Some(VarKind::Number) => Ok(Some(VarKind::String)),
+            Some(k) => Err(wrong(format!("fixed needs a number, not {}", kind_word(k)))),
+        },
         Ast::Bin(op, l, r) => {
             let (l, r) = (type_of(l, kind_of)?, type_of(r, kind_of)?);
             bin_kind_maybe(op, l, r).map_err(wrong)
@@ -1169,7 +1226,7 @@ fn type_of(
     }
 }
 
-/// What `n` comes to. Each node's work is done in [`unary_op`] and
+/// What `n` comes to. Each node's work is done in [`unary_op`], [`fixed_op`] and
 /// [`binary_op`], outside this recursive frame, so the frame stays small: a
 /// debug build otherwise gives it kilobytes, and [`MAX_HEIGHT`] of them
 /// overflow a small stack.
@@ -1179,6 +1236,7 @@ fn eval(n: &Node, read: &dyn Fn(&Ref) -> Result<Value, Unread>) -> Result<Value,
         Ast::Ref(r) => read(r).map_err(|why| ExprError::unread(why, r, &n.at)),
         Ast::Neg(inner) => unary_op("-", eval(inner, read)?, &n.at),
         Ast::Not(inner) => unary_op("not", eval(inner, read)?, &n.at),
+        Ast::Fixed(inner, places) => fixed_op(eval(inner, read)?, *places, &n.at),
         Ast::Bin(op @ ("and" | "or"), l, r) => match eval(l, read)? {
             // Short-circuit: the right side is not read once the left decides.
             Value::Boolean(a) if a == (*op == "or") => Ok(Value::Boolean(a)),
@@ -1207,6 +1265,18 @@ fn unary_op(op: &str, a: Value, at: &Range<usize>) -> Result<Value, ExprError> {
         at: at.clone(),
         msg,
     })
+}
+
+/// `a` as text at `places` decimals, the error naming `at`: one node's work in
+/// [`eval`].
+fn fixed_op(a: Value, places: u8, at: &Range<usize>) -> Result<Value, ExprError> {
+    match a {
+        Value::Number(x) => Ok(Value::String(crate::words::fixed(x, places))),
+        v => Err(ExprError::Type {
+            at: at.clone(),
+            msg: format!("fixed needs a number, not {}", kind_word(kind_of_value(&v))),
+        }),
+    }
 }
 
 /// `op` over `a` and `b`, the error naming `at`: one node's work in [`eval`].
@@ -1356,6 +1426,47 @@ mod tests {
         assert_eq!(run("0.1 + 0.2 + ''"), Ok(Value::String("0.3".into())));
     }
 
+    /// `fixed` writes a number as text with its zeros, so a price joins as one;
+    /// what it takes is checked as typed, and its kind is known before play.
+    ///
+    /// flip: `fixed_op` through `format_number` → fails at "a price".
+    #[test]
+    fn fixed_writes_a_number_at_its_decimals() {
+        let text = |s: &str| Ok(Value::String(s.into()));
+        let price = format!("'$' + fixed({} * 2.05, 2)", wire(1));
+        assert_eq!(run(&price), text("$8.20"), "a price");
+        assert_eq!(run("fixed((1 + 2) / 2, 0)"), text("2"));
+        assert_eq!(run("fixed(1, 2) == 1"), Ok(Value::Boolean(true)));
+
+        let syntax = |src: &str| match Expr(src.into()).check() {
+            Err(ExprError::Syntax { at, msg }) => (at, msg),
+            other => panic!("{src}: {other:?}"),
+        };
+        for src in [
+            "fixed",
+            "fixed 1",
+            "fixed(1)",
+            "fixed(1, 2",
+            "fixed(1, 2, 3)",
+        ] {
+            assert!(syntax(src).1.starts_with("fixed takes"), "{src}");
+        }
+        assert_eq!(syntax("fixed(1, 11)").0, 9..11, "past the most decimals");
+        assert_eq!(syntax("fixed(1, 1.5)").0, 9..12, "half a decimal");
+        assert_eq!(syntax("fixed(1, -1)").0, 9..10, "fewer than none");
+        for src in ["8,20", "(8,20)"] {
+            assert!(syntax(src).1.starts_with("a comma"), "{src}");
+        }
+
+        let wrong = run("1 + fixed('a', 2)").unwrap_err();
+        assert!(matches!(wrong, ExprError::Type { .. }));
+        assert_eq!(wrong.at(), 4..17, "the call");
+        let kind = |src: &str, k| Expr(src.into()).kind(&|_| Ok(k));
+        let cell = format!("fixed({}, 2)", wire(1));
+        assert_eq!(kind(&cell, None), Ok(Some(VarKind::String)), "a cell's");
+        assert!(kind(&cell, Some(VarKind::Boolean)).is_err());
+    }
+
     /// A join past `MAX_JOINED_BYTES` is refused, so a text variable set to
     /// itself joined to itself stops growing.
     /// flip: the `+` arm without its length check → fails at "refused".
@@ -1399,6 +1510,9 @@ mod tests {
                 refused("(".repeat(deep) + "1" + &")".repeat(deep), "parens");
                 refused("not ".repeat(deep) + "true", "nots");
                 refused("- ".repeat(deep) + "1", "negations");
+                refused("fixed(".repeat(deep) + "1", "calls");
+                let calls = "fixed(".repeat(MAX_NEST) + "1" + &", 2)".repeat(MAX_NEST);
+                assert_eq!(Expr(calls).check(), Ok(()), "calls at the nesting limit");
                 refused("1".to_owned() + &" + 1".repeat(deep), "a chain");
                 refused(
                     "(".repeat(MAX_NEST + 1) + "1" + &")".repeat(MAX_NEST + 1),

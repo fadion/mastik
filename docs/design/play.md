@@ -557,10 +557,17 @@ where…* test as source text, everything it names stored by id (`expr::Ref`,
   mixing sizes `8` and `M` tests either way; `<`-style
   comparisons take two numbers or two texts; `and`/`or`/`not` take booleans and short-circuit.
   Division by zero is an error.
-- **Depth**: parentheses, `not`s and unary `-`s nest at most 16 deep (`MAX_NEST`), and the tree
-  goes at most 64 operators deep, a chain counted (`MAX_HEIGHT`). Past either the expression is
-  a syntax error, so one from a file or an agent cannot overflow the stack as it is parsed,
-  kinded, evaluated or dropped.
+- **One function**, `fixed(x, places)`: a number as text at that many decimals, zeros kept and a
+  half rounded away from zero (`words::fixed`), so `"$" + fixed({Cart.Line.sum}, 2)` shows
+  *$8.20*. The places are a literal whole number from 0 to 10, so a wrong count is refused as it is
+  typed. It comes to text: a sum goes inside it (`fixed(a + b, 2)`, since `+` outside joins), and
+  *Set variable* on a number refuses it. In a cell `8.20` still reads as a number and `$8.20` does
+  not, so the sign belongs where the price is shown. It writes no currency and no thousands
+  separator.
+- **Depth**: parentheses (a `fixed(`'s too), `not`s and unary `-`s nest at most 16 deep
+  (`MAX_NEST`), and the tree goes at most 64 operators deep, a chain counted (`MAX_HEIGHT`). Past
+  either the expression is a syntax error, so one from a file or an agent cannot overflow the
+  stack as it is parsed, kinded, evaluated or dropped.
 - **Errors** carry the byte range they are about (`ExprError::at`): syntax, a type, a variable
   not there, a name nothing has, a table or column not there (`MissingTable`).
 - **The field** shows names: `with_names_in(&Names)` writes `{<name>}` for each id it can name, and

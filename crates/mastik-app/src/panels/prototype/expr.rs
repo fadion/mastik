@@ -309,8 +309,12 @@ impl MastikApp {
         let (pick_key, pressed_in) = self.at_list_keys(ui, at_id, &text, reads);
         let hint = match (literal, reads) {
             (true, _) => "A value, or { to pick a variable",
-            (false, Reads::Vars) => "An expression, such as {count} + 1; { picks a variable",
-            (false, Reads::Tables(_)) => "An expression, such as {count} + 1; { picks a name",
+            (false, Reads::Vars) => {
+                "An expression, such as {count} + 1 or fixed({price}, 2); { picks a variable"
+            }
+            (false, Reads::Tables(_)) => {
+                "An expression, such as {count} + 1 or fixed({price}, 2); { picks a name"
+            }
         };
         let (resp, text_left) = ui::refusable_field_at(
             ui,

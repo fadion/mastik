@@ -11,12 +11,6 @@ true.
 
 Ideas worth weighing, not yet decided or scheduled.
 
-- **Number formatting in prototype expressions.** Expressions have no functions
-  (`design/play.md` *Expressions*), and `+` joins a number with at most three decimals, so a
-  price total cannot show as `$8.20`: agents dogfooding a shop cart built the cents with `%`
-  and integer maths. A `fixed(x, 2)` or a currency form would need the player, the Prototype
-  tab's fields and the expression checks to agree on it.
-
 - **A timeline that starts over time when its use enters the view.** Agents dogfooding motion
   keep asking for cards that stagger as they come into view: a view drive scrubs each use by its
   place, so no clock is read and a per-use delay does nothing (`design/motion.md`, *Play*). A

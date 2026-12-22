@@ -1214,7 +1214,8 @@ pub fn model_shape(name: &str) -> Option<Value> {
                 "{Table.Column.sum} (sum, min, max, avg)", "{row.Column} in a row's action",
             ],
             "operators": ["or", "and", "not", "==", "!=", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "( )"],
-            "note": "no functions; `+` joins text, a number written whole or with at most three decimals",
+            "functions": ["fixed(x, 2): a number as text at that many decimals, 0 to 10"],
+            "note": "no other functions; `+` joins text, a number written whole or with at most three decimals, so a price is `\"$\" + fixed(x, 2)`",
         })),
         // The models the list and binding tools' schemas name.
         "ListRows" => variants::<crate::list::Rows>(),

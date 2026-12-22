@@ -2411,7 +2411,7 @@ pub static VERBS: &[Verb] = &[
                  (smart animate for a `ChangeState`, whose `instance` left out is the layer's own). \
                  An expression names a variable `{Count}`, a table `{Products.rows}`, `{Products.first.Price}` \
                  (`first`, `last`, `opened`, a row number) or `{Products.Price.sum}` (`min`, `max`, `avg`), \
-                 and in a row action `{row.Price}`; text is quoted",
+                 and in a row action `{row.Price}`; text is quoted, and `fixed(x, 2)` writes a number's decimals",
             ),
         ],
         reads_only: false,
