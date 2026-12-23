@@ -359,6 +359,8 @@ struct BindList {
     var: VarId,
     uses: Vec<super::bind_others::Use>,
     on: Vec<bool>,
+    /// How fast the list scrolls.
+    pace: crate::ui::ScrollPace,
 }
 
 impl Browser {
@@ -1680,6 +1682,7 @@ impl MastikApp {
                                     var: *var,
                                     uses,
                                     on,
+                                    pace: Default::default(),
                                 });
                             }
                             close = self.bind_popover(ui, b, acts);
@@ -4993,6 +4996,79 @@ mod tests {
         assert!(
             app.vars.browser.as_ref().unwrap().menu.is_none(),
             "and it closes"
+        );
+    }
+
+    /// *Bind other uses*'s list outlines a row's layer only when it is pointed at,
+    /// not when a fast scroll carries it under a still pointer.
+    /// flip: `bind_popover` without its `points` test → fails at "while scrolling".
+    #[test]
+    fn a_fast_scroll_of_the_bind_list_outlines_nothing() {
+        let (ctx, mut app) = app();
+        crate::theme::install(&ctx);
+        let (_, var) = extract_one_of_two_blues(&mut app);
+        let page = app.session.doc.first_page();
+        for i in 0..60 {
+            let id = app.session.ids.mint();
+            app.session
+                .try_commit(Transaction(vec![
+                    Operation::CreateNode {
+                        id,
+                        parent: page,
+                        index: 0,
+                        kind: mastik_core::NodeKind::Rect {
+                            size: mastik_core::kurbo::Size::new(40.0, 40.0),
+                            corner_radii: Default::default(),
+                            corner_smoothing: 0.0,
+                        },
+                        transform: None,
+                        name: Some(format!("Blue {i}")),
+                    },
+                    Operation::SetFills {
+                        id,
+                        fills: keyed_by_position([mastik_core::Fill {
+                            brush: Color::from_rgba8(47, 111, 216, 255).into(),
+                            visible: true,
+                        }]),
+                    },
+                ]))
+                .unwrap();
+        }
+        app.view = crate::app::View::Editor;
+        for _ in 0..3 {
+            crate::ui::test_support::timed_frame(&ctx, &mut app, vec![]);
+        }
+        app.open_bind_others(var);
+        let mut out = crate::ui::test_support::timed_frame(&ctx, &mut app, vec![]);
+        for _ in 0..4 {
+            out = crate::ui::test_support::timed_frame(&ctx, &mut app, vec![]);
+        }
+        // The list is under the popover's caption.
+        let caption = out
+            .shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.text().starts_with("Fields drawing") => {
+                    Some(t.galley.rect.translate(t.pos.to_vec2()))
+                }
+                _ => None,
+            })
+            .expect("the popover is drawn");
+        crate::ui::test_support::assert_outlines_only_the_pointed_at(
+            "Bind other uses",
+            &ctx,
+            &mut app,
+            caption.left_bottom() + egui::vec2(60.0, 5.5 * crate::ui::MENU_ROW_H),
+            -80.0,
+            |app| {
+                app.vars
+                    .browser
+                    .as_ref()
+                    .unwrap()
+                    .bind_hover
+                    .into_iter()
+                    .collect()
+            },
         );
     }
 

@@ -841,38 +841,9 @@ mod tests {
                 ids.extend(app.layers.hover);
                 ids
             };
-            let wheel = || egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, dy),
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Wheel,
-                modifiers: egui::Modifiers::NONE,
-            };
-            whole_frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]);
-            whole_frame(&ctx, &mut app, vec![]);
-            let before = named(&app);
-            assert_eq!(
-                before.len(),
-                1,
-                "{name}: fixture, a row is under the pointer"
+            crate::ui::test_support::assert_outlines_only_the_pointed_at(
+                name, &ctx, &mut app, at, dy, named,
             );
-            for _ in 0..6 {
-                whole_frame(&ctx, &mut app, vec![wheel()]);
-            }
-            assert!(named(&app).is_empty(), "{name}: while scrolling");
-            let nudged = at + egui::vec2(1.0, 0.0);
-            whole_frame(
-                &ctx,
-                &mut app,
-                vec![wheel(), egui::Event::PointerMoved(nudged)],
-            );
-            assert_eq!(named(&app).len(), 1, "{name}: the pointer moved");
-            for _ in 0..12 {
-                whole_frame(&ctx, &mut app, vec![]);
-            }
-            let after = named(&app);
-            assert_eq!(after.len(), 1, "{name}: once the scroll stopped");
-            assert_ne!(after, before, "{name}: fixture, the list scrolled");
         }
     }
 

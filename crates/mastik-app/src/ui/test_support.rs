@@ -57,6 +57,67 @@ pub(crate) fn press(pos: egui::Pos2, pressed: bool) -> egui::Event {
     }
 }
 
+/// One frame of the whole app, a tenth of a second after the last.
+pub(crate) fn timed_frame(
+    ctx: &egui::Context,
+    app: &mut crate::app::MastikApp,
+    events: Vec<egui::Event>,
+) -> egui::FullOutput {
+    let mut frame = eframe::Frame::_new_kittest();
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1320.0, 820.0),
+        )),
+        time: Some(ctx.input(|i| i.time) + 0.1),
+        events,
+        ..Default::default()
+    };
+    ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame))
+}
+
+/// Asserts that `list`, under `at`, names layers for the canvas to outline (what
+/// `named` reads) only as `ScrollPace` allows: a row under a still pointer while the
+/// list is still, none while it scrolls fast, one again when the pointer moves or the
+/// scroll stops. `dy` is each frame's wheel, its sign toward the list's far end; the
+/// list needs some 700pt to scroll that way.
+pub(crate) fn assert_outlines_only_the_pointed_at(
+    list: &str,
+    ctx: &egui::Context,
+    app: &mut crate::app::MastikApp,
+    at: egui::Pos2,
+    dy: f32,
+    named: impl Fn(&crate::app::MastikApp) -> Vec<mastik_core::NodeId>,
+) {
+    let wheel = || egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, dy),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: egui::Modifiers::NONE,
+    };
+    timed_frame(ctx, app, vec![egui::Event::PointerMoved(at)]);
+    timed_frame(ctx, app, vec![]);
+    let before = named(app);
+    assert!(
+        !before.is_empty(),
+        "{list}: fixture, a layer's row is under the pointer"
+    );
+    for _ in 0..6 {
+        timed_frame(ctx, app, vec![wheel()]);
+    }
+    assert!(named(app).is_empty(), "{list}: while scrolling");
+    let nudged = at + egui::vec2(1.0, 0.0);
+    timed_frame(ctx, app, vec![wheel(), egui::Event::PointerMoved(nudged)]);
+    assert!(!named(app).is_empty(), "{list}: the pointer moved");
+    for _ in 0..12 {
+        timed_frame(ctx, app, vec![]);
+    }
+    let after = named(app);
+    assert!(!after.is_empty(), "{list}: once the scroll stopped");
+    assert_ne!(after, before, "{list}: fixture, the list scrolled");
+}
+
 /// The inspector card's content width: a 284px card less `CARD_MARGIN_X` either side.
 pub(crate) const CARD: f32 = 284.0 - super::CARD_MARGIN_X * 2.0;
 /// The gap between the fields of an inspector row.

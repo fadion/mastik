@@ -30,10 +30,20 @@ impl ScrollPace {
     pub(crate) fn track(&mut self, ctx: &egui::Context, offset: f32) {
         self.step(ctx.input(|i| i.time), offset);
         // Nothing else asks for a frame once the scroll stops, and the hover would
-        // stay hidden until the next event.
+        // stay hidden until the next event. egui draws two frames for each request,
+        // so one follows the first slow frame: a card draws after the canvas, which
+        // reads the card's hover a frame later.
         if self.fast() {
             ctx.request_repaint();
         }
+    }
+
+    /// [`Self::track`] for a list whose scroll area does not tell its offset, `ui`
+    /// being the area's content: `above` is the height of the rows left out before
+    /// the first one drawn (`ScrollArea::show_rows`), `0.0` where all are laid out.
+    pub(crate) fn track_in(&mut self, ui: &egui::Ui, above: f32) {
+        // Off by a constant from the true offset, which the speed does not see.
+        self.track(ui.ctx(), above + ui.clip_rect().top() - ui.max_rect().top());
     }
 
     /// Whether the hovered row is one the person points at: the pointer moved this
@@ -128,8 +138,8 @@ mod tests {
         assert!(pace.speed > speed, "counted");
     }
 
-    /// A fast list keeps asking for frames after its last scroll until it is slow,
-    /// then lets the app idle.
+    /// A fast list keeps asking for frames after its last scroll until one past the
+    /// first slow one, then lets the app idle.
     /// flip: `track` without its `request_repaint` → fails at "asks while fast".
     #[test]
     fn a_fast_list_asks_for_frames_until_it_is_slow() {
@@ -152,9 +162,9 @@ mod tests {
         assert_eq!(frame(0.2, 0.0), (false, false), "idle before");
         assert_eq!(frame(0.216, 500.0), (true, true), "asks while fast");
         assert_eq!(frame(0.232, 500.0), (true, true), "and once stopped");
-        for f in 0..60 {
-            frame(0.25 + f as f64 * 0.016, 500.0);
-        }
-        assert_eq!(frame(1.3, 500.0), (false, false), "idle once slow");
+        let mut later = (1..100).map(|f| frame(0.232 + f as f64 * 0.016, 500.0));
+        let first_slow = later.find(|(fast, _)| !fast);
+        assert_eq!(first_slow, Some((false, true)), "one more once slow");
+        assert_eq!(later.next(), Some((false, false)), "then idle");
     }
 }

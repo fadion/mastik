@@ -825,7 +825,8 @@ a `Finding` with `kept: Some(Kept)` and its reason.
   the list scrolls past twelve with no bar shown, as batch rename's preview does. A row shows the layer's glyph, *Parent / Name*
   (masked in private mode) and what it loses, or the kept reason in amber; a guide row reads
   *Horizontal guide · 120*. Hovering a row rings its layer on the canvas, a heading its group's at
-  a hairline (`canvas::draw_panel_hover`); a row on another page rings nothing and its tooltip
+  a hairline (`canvas::draw_panel_hover`), and neither does while the list scrolls fast under a
+  still pointer (`ui::ScrollPace`, as in Layers); a row on another page rings nothing and its tooltip
   names the page (*On ‹page›*). **A click shows the row's subject** (`show_finding`), as Find
   shows a match: its page made current, the layer selected, and on the next frame, once that page
   is drawn, brought into view by the least pan with the zoom kept. A guide's row shows the frame
@@ -1057,7 +1058,8 @@ ImageSink>)` is the edit.
   overflow in warn ink with *Longer than its box: no draw fitted*; an avatar
   as its ground swatch with the initials, then the name. A hovered row with a kind shows a `DICE`
   *Draw another*, but for a *Country* row: the locale has one country. Hovering a row rings its layer, a head its frame at a hairline
-  (`canvas::draw_panel_hover`); a click selects the layer and brings it into view.
+  (`canvas::draw_panel_hover`), neither while the list scrolls fast under a still pointer, as
+  in Clean up; a click selects the layer and brings it into view.
 - **Foot**: `card_foot` with *Esc closes*, *Cancel* and *Fill N layers*; dimmed as *Fill* with
   *Every layer is left as is*, or *Select text layers, or frames that hold them* when nothing is
   listed.

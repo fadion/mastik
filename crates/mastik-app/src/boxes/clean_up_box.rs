@@ -53,6 +53,8 @@ pub(crate) struct CleanUpBox {
     asked: Option<(Scope, Rules, NodeId, u64, Vec<NodeId>)>,
     /// What the hovered row names, and whether it is a whole group's (a hairline).
     hover: (Vec<NodeId>, bool),
+    /// How fast the preview scrolls.
+    pace: ui::ScrollPace,
     /// A clicked row's layer or frame, brought into view once its page is shown.
     reveal: Option<NodeId>,
 }
@@ -186,6 +188,7 @@ impl MastikApp {
             every: Plan::default(),
             asked: None,
             hover: (Vec::new(), false),
+            pace: Default::default(),
             reveal: None,
         });
     }
@@ -396,8 +399,8 @@ fn switches(ui: &mut egui::Ui, b: &mut CleanUpBox) {
 }
 
 /// The preview: each rule's rows under its heading. Hovering a row rings its layer
-/// on the canvas; hovering a heading rings the group's, softly. A clicked row's
-/// subject goes to `clicked`.
+/// on the canvas; hovering a heading rings the group's, softly; neither while they
+/// only pass under a still pointer. A clicked row's subject goes to `clicked`.
 fn preview(
     ui: &mut egui::Ui,
     doc: &Document,
@@ -442,17 +445,19 @@ fn preview(
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                 .show_rows(ui, ROW_H, lines.len(), |ui, range| {
                     ui.spacing_mut().item_spacing.y = 0.0;
+                    b.pace.track_in(ui, range.start as f32 * ROW_H);
+                    let points = b.pace.points(ui.ctx());
                     for line in &lines[range] {
                         match line {
                             Line::Head(rule, n) => {
-                                if head(ui, rule.label(), *n).hovered() {
+                                if head(ui, rule.label(), *n).hovered() && points {
                                     *hover = (group_layers(&b.plan, *rule, doc, page), true);
                                 }
                             }
                             Line::Row(i) => {
                                 let f = &b.plan.findings[*i];
                                 let resp = finding_row(ui, doc, page, f);
-                                if resp.hovered() {
+                                if resp.hovered() && points {
                                     *hover = (ringable(f, doc, page).into_iter().collect(), false);
                                 }
                                 if resp.clicked() {
@@ -714,6 +719,32 @@ mod tests {
         assert!(
             b.reveal.is_none(),
             "brought into view once its page was shown"
+        );
+    }
+
+    /// The preview rings a row's layer only when it is pointed at, not when a fast
+    /// scroll carries it under a still pointer.
+    /// flip: `preview` without its `points` test on a row → fails at "while scrolling".
+    #[test]
+    fn a_fast_scroll_of_the_preview_rings_nothing() {
+        let (ctx, mut app) = app();
+        for _ in 0..60 {
+            rect(&mut app, false);
+        }
+        pass(&ctx, &mut app, Vec::new());
+        app.open_clean_up();
+        for _ in 0..3 {
+            ui::test_support::timed_frame(&ctx, &mut app, vec![]);
+        }
+        let out = ui::test_support::timed_frame(&ctx, &mut app, vec![]);
+        let title = ui::drawn_text(&out, "PREVIEW");
+        ui::test_support::assert_outlines_only_the_pointed_at(
+            "Clean up",
+            &ctx,
+            &mut app,
+            title.left_bottom() + egui::vec2(60.0, 5.5 * ROW_H),
+            -80.0,
+            |app| app.clean_up.as_ref().unwrap().ringed().0.to_vec(),
         );
     }
 

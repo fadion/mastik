@@ -78,6 +78,8 @@ pub(crate) struct FillBox {
     samples: (String, Vec<(Kind, String)>),
     /// What the hovered row names, and whether softly (a record's frame).
     hover: (Vec<NodeId>, bool),
+    /// How fast the preview scrolls.
+    pace: ui::ScrollPace,
     /// A clicked row's layer, brought into view once drawn.
     reveal: Option<NodeId>,
     /// The `AddImage`s of the pictures read beside linked tables when the box
@@ -350,6 +352,7 @@ impl MastikApp {
             asked: None,
             samples: (String::new(), Vec::new()),
             hover: (Vec::new(), false),
+            pace: Default::default(),
             reveal: None,
             read,
         });
@@ -1122,7 +1125,8 @@ fn avatars_row(ui: &mut egui::Ui, b: &mut FillBox) {
 }
 
 /// The preview: every layer, under its record's frame. Hovering a row rings its
-/// layer and a frame's head the frame, softly; clicking a row selects its layer.
+/// layer and a frame's head the frame, softly, but not while they only pass under a
+/// still pointer; clicking a row selects its layer.
 fn preview(
     ui: &mut egui::Ui,
     doc: &Document,
@@ -1182,17 +1186,19 @@ fn preview(
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                 .show_rows(ui, ROW_H, lines.len(), |ui, range| {
                     ui.spacing_mut().item_spacing.y = 0.0;
+                    b.pace.track_in(ui, range.start as f32 * ROW_H);
+                    let points = b.pace.points(ui.ctx());
                     for line in &lines[range] {
                         match line {
                             Line::Head(r) => {
                                 let root = b.plan.records[*r].root;
-                                if head(ui, doc, root).hovered() {
+                                if head(ui, doc, root).hovered() && points {
                                     *hover = (root.into_iter().collect(), true);
                                 }
                             }
                             Line::Row(i) => {
                                 let out = fill_row(ui, doc, b, *i);
-                                if out.hovered {
+                                if out.hovered && points {
                                     *hover = (vec![b.plan.rows[*i].node], false);
                                 }
                                 if out.clicked {
@@ -2066,6 +2072,34 @@ mod tests {
         pass(&ctx, &mut app);
         let after = app.fill_content.as_ref().unwrap().plan.rows.len();
         assert_eq!(after, before + 1, "the new layer is listed");
+    }
+
+    /// The preview rings a row's layer only when it is pointed at, not when a fast
+    /// scroll carries it under a still pointer.
+    /// flip: `preview` without its `points` test on a row → fails at "while scrolling".
+    #[test]
+    fn a_fast_scroll_of_the_preview_rings_nothing() {
+        let (ctx, mut app) = app();
+        let page = app.session.page;
+        let texts: Vec<NodeId> = (0..60)
+            .map(|i| add(&mut app, page, text("Name"), &format!("Name {i}")))
+            .collect();
+        app.session.selection.set(texts);
+        pass(&ctx, &mut app);
+        app.open_fill_content();
+        for _ in 0..3 {
+            ui::test_support::timed_frame(&ctx, &mut app, vec![]);
+        }
+        let out = ui::test_support::timed_frame(&ctx, &mut app, vec![]);
+        let title = ui::drawn_text(&out, "PREVIEW");
+        ui::test_support::assert_outlines_only_the_pointed_at(
+            "Fill with content",
+            &ctx,
+            &mut app,
+            title.left_bottom() + egui::vec2(60.0, 5.5 * ROW_H),
+            -80.0,
+            |app| app.fill_content.as_ref().unwrap().ringed().0.to_vec(),
+        );
     }
 
     /// Hovering a preview row, which shows its die, moves no row under it.

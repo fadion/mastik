@@ -112,6 +112,8 @@ impl MastikApp {
         let mut hover = None;
         // Placed by `menu_place` from its painted size, so the cap alone bounds it.
         ui::fit_scroll(ui, "bind-others", BIND_LIST_ROWS * MENU_ROW_H, |ui| {
+            list.pace.track_in(ui, 0.0);
+            let points = list.pace.points(ui.ctx());
             let w = ui.available_width();
             for f in &families {
                 let n = list.uses.iter().filter(|u| u.field == *f).count();
@@ -156,8 +158,9 @@ impl MastikApp {
                         ui::RowTail::Text(u.tail.clone()),
                         u.why_not.as_deref(),
                     );
-                    // Outlined only where the canvas shows it.
-                    if resp.hovered() && doc.page_of(id) == Some(self.session.page) {
+                    // Outlined only where the canvas shows it, and not for a row
+                    // passing under a still pointer.
+                    if resp.hovered() && points && doc.page_of(id) == Some(self.session.page) {
                         hover = Some(id);
                     }
                     if u.why_not.is_some() {
