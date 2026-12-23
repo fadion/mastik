@@ -4590,7 +4590,8 @@ impl MastikApp {
                         // No bar, though it still scrolls: sideways on Shift+wheel, which
                         // egui reads as horizontal.
                         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                        .show(ui, |ui| {
+                        .show_viewport(ui, |ui, viewport| {
+                            self.layers.pace.track(ui.ctx(), viewport.min.y);
                             // A row dragged to the tree's edge scrolls it, on the canvas autopan's
                             // curve. Inside the area, since `scroll_with_delta` targets the
                             // enclosing one; instant, so it stops with the hand.

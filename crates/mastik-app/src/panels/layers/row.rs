@@ -779,8 +779,9 @@ impl MastikApp {
         let icon_x = left + icon_offset(depth, caret_room);
         row.selected = selected;
         row.hovered = hovered;
-        // Not during a row drag: the drop line is the answer then.
-        if hovered && !selected && self.layers.drag.is_none() {
+        // Not during a row drag: the drop line is the answer then. Nor for a row a
+        // fast scroll carries under a still pointer.
+        if hovered && !selected && self.layers.drag.is_none() && self.layers.pace.points(ui.ctx()) {
             self.layers.hover = Some(id);
         }
         // A locked or hidden layer is drawn at 40% throughout, glyph and name,

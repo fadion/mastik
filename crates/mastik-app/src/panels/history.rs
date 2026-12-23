@@ -35,8 +35,11 @@ const AHEAD_DIM: f32 = 0.38;
 #[derive(Default)]
 pub(crate) struct HistoryState {
     /// The layers the hovered row's step touched, on the current page and still
-    /// there; the canvas outlines them this frame. Cleared at each frame's start.
+    /// there; the canvas outlines them this frame. Cleared at each frame's start, and
+    /// left empty while rows only pass under a still pointer ([`Self::pace`]).
     pub(crate) hover: Vec<NodeId>,
+    /// How fast the list scrolls.
+    pace: crate::ui::ScrollPace,
     /// Where the Layers header ended last frame: the divider may not cover it, or
     /// the Pages section above it. `0.0` until measured.
     pub(crate) head_bottom: f32,
@@ -274,6 +277,7 @@ impl MastikApp {
             .min_scrolled_height(0.0)
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
             .show_viewport(ui, |ui, viewport| {
+                self.history_pane.pace.track(ui.ctx(), viewport.min.y);
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let (top, left) = (ui.max_rect().top(), ui.max_rect().left());
                 let width = ui.available_width();
@@ -332,7 +336,7 @@ impl MastikApp {
             None => resp,
         };
         let hovered = resp.hovered();
-        if hovered {
+        if hovered && self.history_pane.pace.points(ui.ctx()) {
             let doc = &self.session.doc;
             let page = self.session.page;
             self.history_pane.hover = row
@@ -792,6 +796,84 @@ mod tests {
             rows[3].page, None,
             "a page's own step does not name it twice"
         );
+    }
+
+    /// Scrolled fast under a still pointer, neither Layers nor History names a layer
+    /// for the canvas; a pointer that moves does, and so does the row under it once
+    /// the scroll stops.
+    /// flip: `layers_row` or `history_row` without its `pace` test → fails at "while
+    /// scrolling" for that list; `ScrollPace::points` without `pointer_moved` → fails
+    /// at "the pointer moved".
+    #[test]
+    fn a_fast_scroll_under_a_still_pointer_outlines_nothing() {
+        let ctx = crate::theme::test_context();
+        let (mut app, _) = shown(&ctx);
+        let s = &mut app.session;
+        let parent = s.doc.get(s.page).unwrap().children()[0];
+        for _ in 0..80 {
+            let id = s.ids.mint();
+            s.name_step("Add rectangle", icon::SQUARE);
+            assert!(s.commit(Transaction(vec![Operation::CreateNode {
+                id,
+                parent,
+                index: 0,
+                kind: NodeKind::Rect {
+                    size: Size::new(40.0, 40.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            }])));
+        }
+        for _ in 0..40 {
+            whole_frame(&ctx, &mut app, vec![]);
+        }
+        let tree = app.history_pane.tree_view.expect("the tree was drawn");
+        let (list, _) = app.history_pane.drawn.expect("the section was drawn");
+        // Layers opens at its top and History at its current, last row.
+        for (name, at, dy) in [
+            ("Layers", tree.center(), -80.0),
+            ("History", list.center(), 80.0),
+        ] {
+            let named = |app: &MastikApp| {
+                let mut ids = app.history_pane.hover.clone();
+                ids.extend(app.layers.hover);
+                ids
+            };
+            let wheel = || egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, dy),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+                modifiers: egui::Modifiers::NONE,
+            };
+            whole_frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]);
+            whole_frame(&ctx, &mut app, vec![]);
+            let before = named(&app);
+            assert_eq!(
+                before.len(),
+                1,
+                "{name}: fixture, a row is under the pointer"
+            );
+            for _ in 0..6 {
+                whole_frame(&ctx, &mut app, vec![wheel()]);
+            }
+            assert!(named(&app).is_empty(), "{name}: while scrolling");
+            let nudged = at + egui::vec2(1.0, 0.0);
+            whole_frame(
+                &ctx,
+                &mut app,
+                vec![wheel(), egui::Event::PointerMoved(nudged)],
+            );
+            assert_eq!(named(&app).len(), 1, "{name}: the pointer moved");
+            for _ in 0..12 {
+                whole_frame(&ctx, &mut app, vec![]);
+            }
+            let after = named(&app);
+            assert_eq!(after.len(), 1, "{name}: once the scroll stopped");
+            assert_ne!(after, before, "{name}: fixture, the list scrolled");
+        }
     }
 
     /// The divider drags History taller than its list, up to the Layers header and

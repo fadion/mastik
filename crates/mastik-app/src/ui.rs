@@ -39,6 +39,8 @@ mod menu;
 pub use menu::*;
 mod head;
 pub use head::*;
+mod scroll_pace;
+pub(crate) use scroll_pace::ScrollPace;
 mod surface;
 pub use surface::*;
 mod words;

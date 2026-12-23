@@ -40,8 +40,11 @@ pub(crate) struct LayersUi {
     /// The layer tree flattened into rows, cached between frames.
     pub(crate) flat: FlatTree,
     /// The unselected layer whose Layers row the pointer is on; the canvas outlines
-    /// it as its own hover would. Cleared at each frame's start.
+    /// it as its own hover would. Cleared at each frame's start, and left empty
+    /// while rows only pass under a still pointer ([`Self::pace`]).
     pub(crate) hover: Option<NodeId>,
+    /// How fast the tree scrolls.
+    pub(crate) pace: crate::ui::ScrollPace,
     /// A layer row being renamed in place; buffered so one rename is one undo step.
     pub(crate) renaming_layer: Option<(NodeId, String)>,
     /// A focused layer row's `↑`/`↓` this frame: the row and the step. The tree
