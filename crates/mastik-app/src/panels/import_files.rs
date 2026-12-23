@@ -1789,17 +1789,14 @@ fn dotted(name: &str, hex: Option<&str>) -> egui::WidgetText {
 fn pages(ui: &mut egui::Ui, census: &Census, words: Words, keep: &mut [bool]) {
     ui.add_space(GROUP_GAP);
     group_label(ui, "Pages");
-    egui::ScrollArea::vertical()
-        .id_salt("import-pages")
-        .max_height(PAGES_MAX_H)
-        .show(ui, |ui| {
-            for (page, on) in census.pages.iter().zip(keep.iter_mut()) {
-                let meta = ui::count_as(page.frames, words.frames.0, words.frames.1);
-                if check_row(ui, &page.name, &meta, "", *on, true) {
-                    *on = !*on;
-                }
+    ui::fit_scroll(ui, "import-pages", PAGES_MAX_H, |ui| {
+        for (page, on) in census.pages.iter().zip(keep.iter_mut()) {
+            let meta = ui::count_as(page.frames, words.frames.0, words.frames.1);
+            if check_row(ui, &page.name, &meta, "", *on, true) {
+                *on = !*on;
             }
-        });
+        }
+    });
 }
 
 /// What to bring over besides the layers, each saying what leaving it does. A
@@ -2013,12 +2010,9 @@ fn report(ui: &mut egui::Ui, rows: &[ReportRow]) {
             if rows.is_empty() {
                 return;
             }
-            egui::ScrollArea::vertical()
-                .id_salt("import-report")
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                .max_height(REPORT_MAX_H)
-                .auto_shrink([false, true])
-                .show(ui, |ui| report_rows(ui, rows));
+            ui::fit_scroll(ui, "import-report", REPORT_MAX_H, |ui| {
+                report_rows(ui, rows)
+            });
         });
 }
 

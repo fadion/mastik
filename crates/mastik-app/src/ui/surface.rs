@@ -537,10 +537,11 @@ pub fn split_handle(painter: &egui::Painter, rect: egui::Rect, x: f32) {
 }
 
 /// A list in a popover as tall as its content, up to `max_h`, scrolling with no
-/// bar past it: the kit update and publish popovers. ⚠️ The height is asked as
-/// a minimum, as last frame measured it: an `Area` hands a scroll area last
-/// frame's size, so a maximum alone would never grow back after the content
-/// shrank. A change of height paints one more frame.
+/// bar past it: the kit update and publish popovers, the file import's pages and
+/// report. ⚠️ `max_h` is asked as the minimum too: an `Area` hands a scroll area
+/// last frame's size, so a maximum alone would never grow back after the content
+/// shrank, and the shrink cuts it to the content. A change of height paints one
+/// more frame, for the popover's place.
 pub fn fit_scroll<R>(
     ui: &mut egui::Ui,
     id: &str,
@@ -552,7 +553,7 @@ pub fn fit_scroll<R>(
     let out = egui::ScrollArea::vertical()
         .id_salt(id)
         .max_height(max_h)
-        .min_scrolled_height(last.min(max_h))
+        .min_scrolled_height(max_h)
         .auto_shrink([false, true])
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
         .show(ui, add);
