@@ -2196,6 +2196,94 @@ mod tests {
         );
     }
 
+    /// A card that names a new step centres on its new height, following a list
+    /// that takes several passes to grow, and then keeps that top as its rows
+    /// fold; dragged, it stays where it was put.
+    /// flip: `ui::dialog_top` keeping the first height of a step → fails at
+    /// "after growing"; `ui::dialog_step` resetting every pass → fails at "kept";
+    /// `ui::dialog_step` ignoring the drag → fails at "stays put".
+    #[test]
+    fn a_card_centres_again_on_a_new_step() {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0));
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let frame = |step: &'static str, h: f32, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            let mut rect = egui::Rect::NOTHING;
+            let _ = ctx.run_ui(input, |ui| {
+                ui::dialog_step(ui.ctx(), "probe-step", step);
+                rect = ui::movable_card("probe-step", ui.ctx(), |ui| {
+                    ui.set_width(300.0);
+                    ui::modal_title(ui, "Probe");
+                    ui.allocate_exact_size(egui::vec2(200.0, h), egui::Sense::hover());
+                })
+                .response
+                .rect;
+            });
+            rect
+        };
+        let settled = |step, h| {
+            for _ in 0..4 {
+                frame(step, h, vec![]);
+            }
+            frame(step, h, vec![])
+        };
+        let centred = |r: egui::Rect| (r.center().y - screen.center().y).abs() < 1.0;
+
+        assert!(centred(settled("one", 100.0)), "opens centred");
+        // Taller on every pass, as a scroll area growing into its `Area` is.
+        let h = std::cell::Cell::new(140.0);
+        for _ in 0..4 {
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ui| {
+                    ui::dialog_step(ui.ctx(), "probe-step", "two");
+                    h.set((h.get() + 60.0_f32).min(380.0));
+                    ui::movable_card("probe-step", ui.ctx(), |ui| {
+                        ui.set_width(300.0);
+                        ui::modal_title(ui, "Probe");
+                        ui.allocate_exact_size(egui::vec2(200.0, h.get()), egui::Sense::hover());
+                    });
+                },
+            );
+        }
+        assert_eq!(h.get(), 380.0, "the fixture: it finished growing");
+        let grown = settled("two", 380.0);
+        assert!(centred(grown), "after growing: {grown:?}");
+        let folded = settled("two", 200.0);
+        assert!((folded.top() - grown.top()).abs() < 1.0, "kept: {folded:?}");
+
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let from = folded.left_top() + egui::vec2(120.0, 20.0);
+        let to = from + egui::vec2(60.0, 40.0);
+        frame("two", 200.0, vec![egui::Event::PointerMoved(from)]);
+        frame("two", 200.0, vec![button(from, true)]);
+        frame("two", 200.0, vec![egui::Event::PointerMoved(to)]);
+        frame("two", 200.0, vec![button(to, false)]);
+        let dragged = settled("two", 200.0);
+        assert!(
+            (dragged.left() - folded.left()).abs() > 20.0,
+            "the fixture: it was dragged, {dragged:?}"
+        );
+        let after = settled("three", 100.0);
+        assert!(
+            (after.top() - dragged.top()).abs() < 1.0,
+            "stays put: {after:?} after {dragged:?}"
+        );
+    }
+
     /// A movable card follows a drag on its title row, not one on its body, stops
     /// at the window's margin, and opens where it opens again once closed.
     /// flip: `ui::card_drag` not resetting a card unseen last pass → fails at "reopens".

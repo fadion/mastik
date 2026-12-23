@@ -33,7 +33,7 @@ pub fn modal_card<R>(
     ctx: &egui::Context,
     body: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::ModalResponse<R> {
-    show_card(card_modal(ctx, id), ctx, body)
+    show_card(card_modal(ctx, id), id, ctx, body)
 }
 
 /// [`modal_card`], movable by its title row ([`ui::card_drag`]): the larger cards
@@ -44,15 +44,16 @@ pub fn movable_card<R>(
     body: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::ModalResponse<R> {
     let moved = ui::card_drag(ctx, egui::Id::unique(id));
-    show_card(card_modal_moved(ctx, id, moved), ctx, body)
+    show_card(card_modal_moved(ctx, id, moved), id, ctx, body)
 }
 
 fn show_card<R>(
     modal: egui::Modal,
+    id: &str,
     ctx: &egui::Context,
     body: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::ModalResponse<R> {
-    modal.show(ctx, |ui| {
+    let shown = modal.show(ctx, |ui| {
         ui::hold_tab(ui);
         let out = body(ui);
         // The card's rect, frame included, so the window's own controls laid over
@@ -60,7 +61,9 @@ fn show_card<R>(
         let rect = ui.min_rect().expand2(egui::vec2(CANVAS_CARD_PAD, 0.0));
         crate::platform::chrome::note_card(ui.ctx(), rect);
         out
-    })
+    });
+    settle_step(ctx, egui::Id::unique(id));
+    shown
 }
 
 /// The card every settings-shaped modal is drawn on: [`ui::card_frame`]'s
@@ -72,10 +75,11 @@ fn show_card<R>(
 /// own width: [`CARD_W`] for a confirmation, wider for a modal with a wider row.
 ///
 /// At [`ui::dialog_top`] (centred on the window's height by the height it
-/// opened at), and across [`ui::card_lane`] when one is set (the canvas short of
-/// the inspector), else across the window. The move off the window's centre is
-/// cut short [`CARD_EDGE`] from the edge, measured on last frame's card: not
-/// `Area::constrain_to`, which clips the backdrop the card blocks clicks with.
+/// opened at, or its step began at), and across [`ui::card_lane`] when one is
+/// set (the canvas short of the inspector), else across the window. The move off
+/// the window's centre is cut short [`CARD_EDGE`] from the edge, measured on last
+/// frame's card: not `Area::constrain_to`, which clips the backdrop the card
+/// blocks clicks with.
 pub fn card_modal(ctx: &egui::Context, id: &str) -> egui::Modal {
     card_modal_moved(ctx, id, egui::Vec2::ZERO)
 }
@@ -353,7 +357,7 @@ fn canvas_card_moved(
         ui::hold_tab(ui);
         body(ui)
     };
-    match hold {
+    let away = match hold {
         CardHold::Modal => {
             let mut modal = card_modal(ctx, id)
                 .area(area)
@@ -373,7 +377,9 @@ fn canvas_card_moved(
             });
             false
         }
-    }
+    };
+    settle_step(ctx, egui::Id::unique(id));
+    away
 }
 
 /// A canvas card's title row, `w` wide: [`modal_title`] inside
@@ -833,46 +839,102 @@ pub fn canvas_dialog_area(
 }
 
 /// How far below the window's top the dialog `card` stands: centred on the
-/// window's height by the height it opened at, then kept, so a card whose rows
-/// fold or unfold stays under the pointer. Lifted only as far as a card grown
-/// past the window's foot needs. A card not shown last pass starts over.
+/// window's height by the height it opened at, or its [`dialog_step`] began at,
+/// then kept, so a card whose rows fold or unfold stays under the pointer.
+/// Lifted only as far as a card grown past the window's foot needs. A card not
+/// shown last pass starts over.
 pub fn dialog_top(ctx: &egui::Context, card: egui::Id) -> f32 {
     let pass = ctx.cumulative_pass_nr();
     let screen = ctx.content_rect();
-    let shown = ctx.memory(|m| m.area_rect(card)).map(|r| r.height());
-    let opened_h = ctx.data_mut(|d| {
-        let e = d.get_temp_mut_or_insert_with(card.with("dialog-top"), || DialogTop {
+    let now = ctx
+        .memory(|m| m.area_rect(card))
+        .map_or(0.0, |r| r.height());
+    let kept = ctx.data_mut(|d| {
+        let new = DialogTop {
             h: None,
-            opened: pass,
+            began: pass,
             pass,
-        });
+            placed: now,
+            stepped: false,
+        };
+        let e = d.get_temp_mut_or_insert_with(dialog_top_id(card), || new);
         if e.pass + 1 < pass {
-            *e = DialogTop {
-                h: None,
-                opened: pass,
-                pass,
-            };
+            *e = new;
         }
-        // The opening pass measures the last opening's card; the next, this one's.
-        if e.h.is_none() && pass > e.opened {
-            e.h = shown;
+        // `now` is last pass's card, so the first pass that can compare two of
+        // this step's heights is the third. A list takes several to reach its own.
+        if e.h.is_none() && pass > e.began + 1 && (now - e.placed).abs() < 0.5 {
+            e.h = Some(now);
         }
+        e.placed = now;
         e.pass = pass;
         e.h
     });
-    let now = shown.unwrap_or(0.0);
-    let top = (screen.height() - opened_h.unwrap_or(now)) / 2.0;
+    let top = (screen.height() - kept.unwrap_or(now)) / 2.0;
     top.min(screen.height() - now - SCREEN_MARGIN)
         .max(SCREEN_MARGIN)
 }
 
-/// [`dialog_top`]'s memory of one card: the height it opened at, and the
-/// passes it opened and was last shown in.
+/// Names the `step` the card `id` shows this pass, for a card that swaps its
+/// whole content while open (the file import): on a new step it centres on its
+/// new height ([`dialog_top`]), unless it has been dragged. Call it every pass,
+/// before the card. A row that folds or a note that comes and goes is no step.
+pub fn dialog_step(ctx: &egui::Context, id: &str, step: &'static str) {
+    let card = egui::Id::unique(id);
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| {
+        let key = card.with("dialog-step");
+        let last = d.get_temp::<&'static str>(key);
+        d.insert_temp(key, step);
+        let dragged = d
+            .get_temp::<CardDrag>(card_drag_id(card))
+            .is_some_and(|c| c.moved != egui::Vec2::ZERO);
+        // None before the card's first pass, which `dialog_top` starts itself.
+        if let Some(mut e) = d.get_temp::<DialogTop>(dialog_top_id(card))
+            && last != Some(step)
+        {
+            e.stepped = true;
+            if !dragged {
+                e.h = None;
+                e.began = pass;
+            }
+            d.insert_temp(dialog_top_id(card), e);
+        }
+    });
+}
+
+/// After a card is shown: lay the pass out again when a card that changed
+/// [`dialog_step`] came out another height than it was placed by, so it is not
+/// seen off its centre for a frame ([`ui::settle_size`] for a dialog).
+fn settle_step(ctx: &egui::Context, card: egui::Id) {
+    let Some(e) = ctx.data(|d| d.get_temp::<DialogTop>(dialog_top_id(card))) else {
+        return;
+    };
+    let shown = ctx.memory(|m| m.area_rect(card)).map(|r| r.height());
+    if e.stepped && shown.is_some_and(|h| (h - e.placed).abs() > 0.5) {
+        ctx.request_discard("dialog step changed");
+        // The redo may be refused, or its list still growing.
+        ctx.request_repaint();
+    }
+}
+
+fn dialog_top_id(card: egui::Id) -> egui::Id {
+    card.with("dialog-top")
+}
+
+/// [`dialog_top`]'s memory of one card.
 #[derive(Clone, Copy)]
 struct DialogTop {
+    /// The height it is centred by, once two passes running agree on it.
     h: Option<f32>,
-    opened: u64,
+    /// The pass it opened, or its step began, in.
+    began: u64,
+    /// The pass it was last shown in.
     pass: u64,
+    /// The height it was last placed by.
+    placed: f32,
+    /// Whether it has changed step since it opened.
+    stepped: bool,
 }
 
 /// Where this frame's cards centre across: the canvas up to the inspector's

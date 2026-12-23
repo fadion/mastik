@@ -439,6 +439,21 @@ impl ImportCard {
         }
     }
 
+    /// Which of its contents the card shows ([`ui::dialog_step`]). A file being
+    /// read or refused is still the bare field, with a line under it.
+    fn dialog_step(&self) -> &'static str {
+        match (&self.step, &self.field) {
+            (Step::Loading { .. }, _) => "copying",
+            (Step::Done(_), _) => "done",
+            (Step::Form, Field::One { .. } | Field::Many(_)) => "options",
+            (Step::Form, Field::Link { .. } | Field::Fetching { .. }) => "link",
+            (
+                Step::Form,
+                Field::Empty | Field::Reading { .. } | Field::Refused { .. } | Field::Fig(_),
+            ) => "field",
+        }
+    }
+
     /// Whether *Import* would do something.
     pub(crate) fn ready(&self) -> bool {
         if self.settling {
@@ -1152,6 +1167,9 @@ impl MastikApp {
             .as_ref()
             .map(|c| foot_text(c, &self.library.projects))
             .unwrap_or_default();
+        if let Some(card) = &self.dash.import {
+            ui::dialog_step(ctx, "import-files", card.dialog_step());
+        }
         let modal = ui::movable_card("import-files", ctx, |ui| {
             ui.set_width(ui::menu_inner_w(CARD_W, ui::CANVAS_CARD_PAD));
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -2179,6 +2197,74 @@ mod tests {
         }]))
         .unwrap();
         store::file_document(&f.outside, None, name, &mut doc).unwrap()
+    }
+
+    /// The card stands centred on each step's own height, its report's list
+    /// grown to full: no step is seen hanging from the last one's top.
+    /// flip: `import_modal` without `ui::dialog_step` → fails at "options";
+    /// `settle_step` without its discard → fails at "options, first frame";
+    /// `ui::fit_scroll` asking last pass's height → fails there too.
+    #[test]
+    fn the_card_centres_on_each_step() {
+        let ctx = crate::theme::test_context();
+        crate::theme::install(&ctx);
+        let mut f = fixture(&ctx, "centre");
+        let source = two_pages(&mut f, "Centre");
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0));
+        let frame = |f: &mut Fixture| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let _ = ctx.run_ui(input, |ui| f.app.import_modal(ui.ctx()));
+            ctx.memory(|m| m.area_rect(egui::Id::unique("import-files")))
+                .expect("the card is shown")
+        };
+        let settled = |f: &mut Fixture| {
+            for _ in 0..5 {
+                frame(f);
+            }
+            frame(f)
+        };
+        let centred = |r: egui::Rect| (r.center().y - screen.center().y).abs() < 1.0;
+
+        f.app.open_import_card();
+        let field = settled(&mut f);
+        assert!(centred(field), "field: {field:?}");
+
+        f.app.fill_import(&ctx, vec![source]);
+        f.app.settle_import();
+        let first = frame(&mut f);
+        let options = settled(&mut f);
+        assert!(
+            options.height() > field.height() + 100.0,
+            "the fixture: it grew"
+        );
+        assert!(centred(options), "options: {options:?}");
+        assert!(centred(first), "options, first frame: {first:?}");
+
+        // Back to the short card, so the report's list has its height to grow.
+        f.app.dash.import = None;
+        f.app.open_import_card();
+        settled(&mut f);
+        let source = two_pages(&mut f, "Report");
+        f.app.fill_import(&ctx, vec![source]);
+        f.app.settle_import();
+        f.app.start_copy(&ctx);
+        f.app.settle_import();
+        let Some(Step::Done(o)) = f.app.dash.import.as_mut().map(|c| &mut c.step) else {
+            panic!("the copy landed");
+        };
+        o.report.extend((0..12).map(|i| ReportRow {
+            what: format!("Thing {i}"),
+            count: "3".into(),
+            how: "It has no equal here".into(),
+        }));
+        let first = frame(&mut f);
+        let done = settled(&mut f);
+        assert!(done.height() > 500.0, "the fixture: a full list, {done:?}");
+        assert!(centred(done), "done: {done:?}");
+        assert!(centred(first), "done, first frame: {first:?}");
     }
 
     fn listed(f: &Fixture) -> Vec<crate::library::scan::Entry> {
