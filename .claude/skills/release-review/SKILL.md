@@ -258,6 +258,31 @@ Deletions are facts too: a **removed** test, a removed guard, a removed `#[cfg(t
 belongs in the census beside the additions. Note explicitly whatever failed to run — a silently
 dropped census reads later as a clean result.
 
+### The random search
+
+P0 also plays the app at random, on seeds no run has used, over the release build Phase 0 left. The
+test suite plays the same four seeds each time, so it cannot find anything new; this can.
+
+```bash
+FIRST=$(( $(git rev-list --count HEAD) * 100 )); MASTIK_MONKEY=$FIRST..$((FIRST + 60)) cargo test -p mastik-app --release --bin mastik -- driver::monkey --ignored --nocapture
+```
+
+The commit count picks the seeds, so each release searches new ones and a resumed run repeats its
+own. `facts.md` records the seeds, the outcome, and the edits and reopens the `Did` lines add up to:
+a run that did nothing is not a clean one.
+
+**A fault here is a finding, not a red gate**: the run goes on. Each prints its seed, what broke and
+a short script that breaks it again. Enter one finding per cause as `P0-…` with the script as its
+evidence. Replay it to confirm, with the script's lines in a file (`docs/design/testing.md`, *The
+driver*):
+
+```bash
+MASTIK_DRIVE=<file> cargo test -p mastik-app --bin mastik -- driver::agent::drive --ignored --nocapture
+```
+
+Its `Origin` is settled as any other's, from the code at fault. A panic, a document that does not
+save or come back, or lost undo steps is High at least.
+
 ## Phase 3 — the range sweeps
 
 Three, in order. Each is one delegated pass with a ledger row.
