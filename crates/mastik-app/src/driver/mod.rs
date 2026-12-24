@@ -390,6 +390,45 @@ impl Driver {
         self.click_at(c.at);
     }
 
+    /// `click` of a control that shows `name` once a worker has answered.
+    pub(crate) fn click_when_there(&mut self, name: &str) {
+        self.wait_for(name, |d| d.control(name).is_ok_and(|c| c.enabled));
+        self.click(name);
+    }
+
+    /// Bring the next tab forward, or the one before, by the platform's chord.
+    pub(crate) fn step_tab(&mut self, back: bool) {
+        let chords = crate::input::tab_step_chords();
+        self.key(chords[usize::from(back)]);
+    }
+
+    /// Click the `n`th control from the top, counted from 0, that shows `name`.
+    pub(crate) fn click_nth(&mut self, name: &str, n: usize) {
+        let found = self.seen().named(name);
+        let c = found
+            .get(n)
+            .unwrap_or_else(|| panic!("no {name:?} number {n}\n{}", self.describe()));
+        self.click_at(c.at);
+    }
+
+    /// Run the command the palette finds first for `words`.
+    pub(crate) fn command(&mut self, words: &str) {
+        self.key("Ctrl+K");
+        self.type_text(words);
+        self.key("Enter");
+    }
+
+    /// Draw the frame an autosave falls due on, which hands the document to the
+    /// writer. The write lands on a later frame.
+    pub(crate) fn autosave(&mut self) {
+        let second = Duration::from_secs(1);
+        let ago = Instant::now().checked_sub(second);
+        self.app.last_autosave = ago.expect("a machine up for a second");
+        self.app.prefs.autosave_secs = 1;
+        self.frame(Vec::new());
+        self.app.prefs.autosave_secs = 0;
+    }
+
     /// Put `value` in the field beside or under the label `name`, over what it
     /// holds, and commit it with Enter.
     pub(crate) fn try_fill(&mut self, name: &str, value: &str) -> Result<(), String> {
@@ -587,6 +626,8 @@ pub(crate) fn parse_chord(chord: &str) -> Result<(Modifiers, Key), String> {
         modifiers |= match part {
             "Ctrl" if cfg!(target_os = "macos") => Modifiers::MAC_CMD | Modifiers::COMMAND,
             "Ctrl" => Modifiers::CTRL | Modifiers::COMMAND,
+            // The Mac's own ⌃, which is not its command key.
+            "Control" if cfg!(target_os = "macos") => Modifiers::CTRL,
             "Shift" => Modifiers::SHIFT,
             "Alt" => Modifiers::ALT,
             _ => return Err(format!("{part:?} in {chord:?} is no modifier")),
