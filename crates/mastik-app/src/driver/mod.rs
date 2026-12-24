@@ -18,11 +18,13 @@ pub(crate) mod picture;
 mod sweep;
 
 use crate::app::{MastikApp, TEST_CLIPBOARD};
+use crate::tabs::TabId;
 use controls::{Control, Seen};
 use eframe::egui;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, pos2, vec2};
 use mastik_core::NodeId;
 use mastik_core::kurbo::Point;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -54,8 +56,8 @@ pub(crate) struct Driver {
     modifiers: Modifiers,
     /// The last frame's output.
     out: egui::FullOutput,
-    /// The document in front with nothing done to it, as `undoable` reads it.
-    first: String,
+    /// Each tab's document with nothing done to it, as `undoable` reads it.
+    firsts: HashMap<TabId, String>,
     /// The app let the window go: a close it was asked for and did not refuse, or
     /// one it asked for itself.
     pub(crate) closed: bool,
@@ -110,13 +112,13 @@ impl Driver {
             pointer: pos2(-1.0, -1.0),
             modifiers: Modifiers::NONE,
             out: egui::FullOutput::default(),
-            first: String::new(),
+            firsts: HashMap::new(),
             closed: false,
             #[cfg(windows)]
             pictures: None,
         };
         d.settle();
-        d.first = d.undoable();
+        d.note_first();
         d
     }
 
@@ -413,6 +415,10 @@ impl Driver {
 
     /// Run the command the palette finds first for `words`.
     pub(crate) fn command(&mut self, words: &str) {
+        // Open already, the palette would close on its chord.
+        while self.app.palette.is_some() {
+            self.key("Escape");
+        }
         self.key("Ctrl+K");
         self.type_text(words);
         self.key("Enter");
@@ -506,10 +512,88 @@ impl Driver {
         }
     }
 
-    /// Undo every step, which must empty the history and give back `first`, the
-    /// document the driver started with, and redo it, which must give back the
-    /// document as it was.
+    /// The document in front is as `unwind` must give it back.
+    fn note_first(&mut self) {
+        if let Some(tab) = self.app.front_tab() {
+            self.firsts.insert(tab, self.undoable());
+        }
+    }
+
+    /// Whether the tab in front is one whose document the driver knows from its
+    /// start; not the library's, or a document some control opened.
+    fn knows_the_front(&self) -> bool {
+        let front = self.app.front_tab();
+        front.is_some_and(|tab| self.firsts.contains_key(&tab))
+    }
+
+    /// Wait for the tab in front to have its document; the library's has none.
+    fn wait_for_the_front(&mut self) {
+        self.wait_for("the tab in front", |d| {
+            d.app.front_tab().is_none() || d.app.tabs.active == d.app.front_tab()
+        });
+    }
+
+    /// Ask for a new document, if whatever is up lets one come.
+    fn try_new(&mut self) {
+        let was = self.app.front_tab();
+        self.key("Ctrl+N");
+        self.wait_for_the_front();
+        if self.app.front_tab() != was {
+            self.note_first();
+        }
+    }
+
+    /// Save, close the tab and bring it back, which must give the same document
+    /// with the same steps to undo. Answers whether it did: whatever is up may hold
+    /// the save or the close.
+    fn reopen(&mut self) -> Result<bool, String> {
+        for _ in 0..4 {
+            self.key("Escape");
+        }
+        self.key("Ctrl+S");
+        let front = self.app.front_tab();
+        let Some(first) = front.and_then(|tab| self.firsts.get(&tab).cloned()) else {
+            return Ok(false);
+        };
+        let session = &self.app.session;
+        if session.is_dirty() || session.is_saving() || self.app.modal_is_up() {
+            return Ok(false);
+        }
+        let Some(path) = session.path.clone() else {
+            return Ok(false);
+        };
+        let steps = session.history.done().count();
+        let saved = self.bytes();
+        self.key("Ctrl+W");
+        if self.app.front_tab() == front {
+            return Ok(false);
+        }
+        self.key("Ctrl+Shift+T");
+        self.wait_for("the document to come back", |d| {
+            d.app.tabs.active.is_some() && d.app.session.path.as_ref() == Some(&path)
+        });
+        if self.bytes() != saved {
+            return Err("the document is not the one saved".into());
+        }
+        let back = self.app.session.history.done().count();
+        if back != steps {
+            return Err(format!(
+                "{back} of {steps} steps come back with the document"
+            ));
+        }
+        if let Some(tab) = self.app.front_tab() {
+            self.firsts.insert(tab, first);
+        }
+        Ok(true)
+    }
+
+    /// Undo every step, which must empty the history and give back the document as
+    /// `note_first` read it, and redo it, which must give back the document as it
+    /// was.
     pub(crate) fn unwind(&mut self) -> Result<(), String> {
+        let front = self.app.front_tab();
+        let first = front.and_then(|tab| self.firsts.get(&tab).cloned());
+        let first = first.ok_or("the document in front was not followed from its start")?;
         // Whatever is open keeps its own undo and may hold an edit not made yet.
         for _ in 0..4 {
             self.key("Escape");
@@ -523,7 +607,7 @@ impl Driver {
         if self.app.session.history.done().count() != 0 {
             return Err(format!("{steps} undos do not empty the history"));
         }
-        same("undoing every step", &self.first, &self.undoable())?;
+        same("undoing every step", &first, &self.undoable())?;
         for _ in 0..steps {
             self.app.redo();
         }
@@ -536,15 +620,17 @@ impl Driver {
         self.wait_for("the document to open", |d| {
             d.app.session.path.as_deref() == Some(path)
         });
-        self.first = self.undoable();
+        self.note_first();
     }
 
     /// `bytes` without what no undo step holds: the document's record of itself
-    /// (its id, name and dates), and the ids of its charts' parts, which are made
-    /// again outside the history and named here by the part each is.
+    /// (its id, name and dates), what it published as a kit, and the ids of its
+    /// charts' parts, which are made again outside the history and named here by
+    /// the part each is.
     fn undoable(&self) -> String {
         let mut doc = self.app.session.doc.clone();
         doc.set_meta(Default::default());
+        doc.set_published(None);
         let bytes = mastik_core::io::save(&doc).expect("the document saves");
         let mut json: serde_json::Value = serde_json::from_slice(&bytes).expect("JSON");
         let mut parts = Vec::new();

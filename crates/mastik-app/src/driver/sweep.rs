@@ -17,7 +17,7 @@ const ESCAPES: usize = 3;
 const AWAY: Pos2 = pos2(800.0, 18.0);
 
 /// What is up over the editor or the library, if anything is.
-fn up(d: &Driver) -> Option<&'static str> {
+pub(super) fn up(d: &Driver) -> Option<&'static str> {
     let app = &d.app;
     let library = app.view == View::Dashboard;
     let all = [

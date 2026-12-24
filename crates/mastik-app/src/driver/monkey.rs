@@ -1,11 +1,14 @@
 //! Random input, the same for the same seed: whatever a person does in whatever
-//! order, nothing panics, the document stays sound, and undoing everything gives
-//! back the document it started from.
+//! order, nothing panics, the document stays sound, closing and opening it again
+//! keeps it and its history, and undoing everything gives back the document it
+//! started from.
 //!
 //! Each act is a command of `driver::agent`, so a failure prints a script that
 //! does it again.
 
 use super::{Driver, agent, on_a_deep_stack};
+use crate::app::View;
+use std::collections::VecDeque;
 
 /// A run's own numbers (SplitMix64), so a failure is its seed.
 struct Dice(u64);
@@ -25,7 +28,7 @@ impl Dice {
 }
 
 /// Keys a person presses: the tools, the edits, and the ways out. None that
-/// leaves the document (its tab, the library, the window).
+/// leaves the document, which `new`, `tab` and `reopen` do.
 const KEYS: &[&str] = &[
     "V",
     "R",
@@ -57,6 +60,73 @@ const KEYS: &[&str] = &[
     "Ctrl+Z",
     "Ctrl+Shift+Z",
     "Ctrl+K",
+    "A",
+    "K",
+    "S",
+    "J",
+    "Shift+P",
+    "Shift+S",
+    "Shift+Tab",
+    "Shift+D",
+    "5",
+    "Shift+4",
+    "Alt+H",
+    "Alt+Shift+T",
+    "Ctrl+E",
+    "Ctrl+Alt+M",
+    "Ctrl+Alt+U",
+    "Ctrl+Alt+S",
+    "Ctrl+OpenBracket",
+    "Ctrl+ArrowRight",
+    "Ctrl+1",
+    "Ctrl+PageDown",
+    "Ctrl+PageUp",
+];
+
+/// Commands a person finds in the palette, for the features no key above opens.
+/// None that leaves the document but for `play`'s own doors, and none that opens
+/// *Settings* (`next`).
+const COMMANDS: &[&str] = &[
+    "accept kit updates",
+    "add variant",
+    "batch rename",
+    "blend shapes",
+    "clean up",
+    "combine as variants",
+    "colour review",
+    "convert to path",
+    "copy properties",
+    "data tables",
+    "detach instance",
+    "edit points",
+    "fill with content",
+    "find in text",
+    "flip horizontal",
+    "insert chart",
+    "flatten chart",
+    "make a list from a new table",
+    "make this a kit",
+    "new page",
+    "next page",
+    "outline shape",
+    "outline stroke",
+    "paste in place",
+    "paste properties",
+    "paste to replace",
+    "pixel fit",
+    "play prototype",
+    "previous page",
+    "prototype mode",
+    "push all to main",
+    "repeat around origin",
+    "repeat in a grid",
+    "reset all",
+    "select same fill",
+    "slice selection",
+    "styles and variables",
+    "tidy up",
+    "transform again",
+    "warp",
 ];
 
 const TYPED: &[&str] = &[
@@ -66,8 +136,48 @@ const TYPED: &[&str] = &[
 /// How often a run is unwound: often enough that a fault is near its act.
 const UNWIND: usize = 25;
 
-/// The next random command.
-fn next(d: &Driver, dice: &mut Dice) -> String {
+/// Fields of the inspector's, by their labels.
+const FIELDS: &[&str] = &["X", "Y", "W", "H", "L", "T", "Duration"];
+
+/// A random layer of the page selected; a rectangle's tool when it has none.
+fn select(d: &Driver, dice: &mut Dice) -> String {
+    let doc = &d.app.session.doc;
+    let page = doc.get(d.app.session.page);
+    let mut open: Vec<_> = page.iter().flat_map(|p| p.children()).copied().collect();
+    let mut names = Vec::new();
+    while let Some(node) = open.pop().and_then(|id| doc.get(id)) {
+        names.push(node.name());
+        // A chart's parts are its own to make, and few commands take one.
+        if node.chart().is_none() {
+            open.extend(node.children());
+        }
+    }
+    match names.is_empty() {
+        true => "key R".into(),
+        false => format!("select {}", dice.pick(&names)),
+    }
+}
+
+/// The next command: what is left of the last act in `rest`, or a new act's first.
+fn next(d: &Driver, dice: &mut Dice, rest: &mut VecDeque<String>) -> String {
+    // Saved, a base folder typed at random would be made on this machine and the
+    // library moved to it. The sweep covers the card.
+    if d.app.modals.settings.is_some() || d.app.library_settings.is_some() {
+        return "key Escape".into();
+    }
+    // The library is passed through; the sweep covers its controls.
+    if d.app.view == View::Dashboard {
+        return "tab next".into();
+    }
+    if rest.is_empty() {
+        rest.extend(act(d, dice));
+    }
+    rest.pop_front().expect("an act is a command at least")
+}
+
+/// A random act of a command or a few, as a person does them: what a command is
+/// for is selected first, and what is typed is entered.
+fn act(d: &Driver, dice: &mut Dice) -> Vec<String> {
     let canvas = d.app.canvas_rect;
     let on_canvas = |dice: &mut Dice| {
         // Left of the inspector, which floats over the canvas.
@@ -75,18 +185,46 @@ fn next(d: &Driver, dice: &mut Dice) -> String {
         let y = canvas.min.y + 30.0 + dice.roll(740) as f32;
         format!("{x},{y}")
     };
-    match dice.roll(10) {
-        0..=2 => format!("key {}", dice.pick(KEYS)),
-        3 | 4 => format!("drag {} {}", on_canvas(dice), on_canvas(dice)),
-        5 => format!("click {}", on_canvas(dice)),
-        6 => format!("dblclick {}", on_canvas(dice)),
-        7 => format!("type {}", dice.pick(TYPED)),
+    // A card left up holds most of the rest off.
+    if super::sweep::up(d).is_some() && dice.roll(4) == 0 {
+        return vec!["key Escape".into()];
+    }
+    let entered = |first: String, dice: &mut Dice| match dice.roll(3) {
+        0 => vec![first],
+        _ => vec![first, "key Enter".into()],
+    };
+    let one = match dice.roll(20) {
+        0..=5 => format!("key {}", dice.pick(KEYS)),
+        6..=8 => format!("drag {} {}", on_canvas(dice), on_canvas(dice)),
+        9 => format!("click {}", on_canvas(dice)),
+        10 => format!("dblclick {}", on_canvas(dice)),
+        11 => return entered(format!("type {}", dice.pick(TYPED)), dice),
+        12 | 13 => {
+            let mut all = vec![select(d, dice)];
+            all.extend(entered(format!("command {}", dice.pick(COMMANDS)), dice));
+            return all;
+        }
+        14 => {
+            let seen = d.seen();
+            let here = FIELDS.iter().filter(|name| seen.field(name).is_some());
+            match here.collect::<Vec<_>>()[..] {
+                [] => select(d, dice),
+                ref here => format!("fill {} = {}", dice.pick(here), dice.pick(TYPED)),
+            }
+        }
+        15 => match dice.roll(6) {
+            0 | 1 => "reopen".into(),
+            2 => "new".into(),
+            3 => "tab back".into(),
+            _ => "tab next".into(),
+        },
         _ => {
-            // Under the tab strip, whose controls leave the document.
+            // Under the tab strip, whose controls leave the document. Restoring a
+            // version starts its history again, so nothing is left to unwind.
             let mut controls = d.seen().controls;
-            controls.retain(|c| c.enabled && c.rect.min.y > 40.0);
+            controls.retain(|c| c.enabled && c.rect.min.y > 40.0 && !c.name().ends_with("Restore"));
             if controls.is_empty() {
-                return "key Escape".into();
+                return vec!["key Escape".into()];
             }
             let c = dice.pick(&controls);
             let verb = match dice.roll(6) {
@@ -95,7 +233,8 @@ fn next(d: &Driver, dice: &mut Dice) -> String {
             };
             format!("{verb} {},{}  # {}", c.at.x, c.at.y, c.name())
         }
-    }
+    };
+    vec![one]
 }
 
 /// What a run starts from, by its seed: the starter as it is, or with more kinds
@@ -114,48 +253,77 @@ fn starts(seed: u64) -> &'static [&'static str] {
     all[(seed % all.len() as u64) as usize]
 }
 
+/// What a run came to, so one that did nothing does not read as sound.
+#[derive(Default, Debug)]
+struct Did {
+    /// How many commands left a step more to undo.
+    edits: usize,
+    /// How often a document with steps to undo was saved, closed and brought back.
+    reopened: usize,
+    /// How often another tab came forward.
+    left: usize,
+    /// The most pages a document had.
+    pages: usize,
+}
+
 /// Do each command `next` gives, until it gives none or the document is left by a
-/// door this does not know, noting them in `script`. Answers how many edits stand,
-/// or what went wrong.
+/// door this does not know, noting them in `script`. Answers what they did, or what
+/// went wrong.
 fn play(
     script: &mut Vec<String>,
     mut next: impl FnMut(&Driver, usize) -> Option<String>,
-) -> Result<usize, String> {
+) -> Result<Did, String> {
     let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut d = Driver::new("monkey");
-        let front = d.app.front_tab();
+        let mut did = Did::default();
+        // Every step comes back with a reopened document, however long the run.
+        d.app.prefs.history_size = 100_000;
         while let Some(line) = next(&d, script.len()) {
             script.push(line.clone());
-            agent::run(&mut d, &line)?;
+            let steps = |d: &Driver| d.app.session.history.done().count();
+            let (front, had) = (d.app.front_tab(), steps(&d));
+            let said = agent::run(&mut d, &line)?;
+            let stayed = d.app.front_tab() == front;
+            did.edits += usize::from(stayed && steps(&d) > had);
+            did.reopened += usize::from(said == agent::REOPENED && had > 0);
+            did.left += usize::from(line.starts_with("tab") && !stayed);
+            did.pages = did.pages.max(d.app.session.doc.pages().len());
             d.check_document()?;
-            if d.closed || d.app.front_tab() != front || d.app.view != crate::app::View::Editor {
+            let library = d.app.view == View::Dashboard;
+            if d.closed || !(library || d.knows_the_front()) {
                 break;
             }
         }
-        Ok(d.app.session.history.done().count())
+        Ok(did)
     }));
-    ran.unwrap_or_else(|_| Err("panicked".into()))
+    ran.unwrap_or_else(|panic| {
+        let said = panic.downcast_ref::<String>().map(String::as_str);
+        let said = said.or(panic.downcast_ref::<&str>().copied());
+        let line = said.and_then(|s| s.lines().next()).unwrap_or_default();
+        Err(format!("panicked: {line}"))
+    })
 }
 
-/// Run `acts` random commands from `seed`. Answers how many edits stand, or the
-/// failure with the shortest script found that still ends in it.
-fn run(seed: u64, acts: usize) -> Result<usize, String> {
+/// Run `acts` random commands from `seed`. Answers what they did, or the failure
+/// with the shortest script found that still ends in it.
+fn run(seed: u64, acts: usize) -> Result<Did, String> {
     let mut dice = Dice(seed);
     let mut script = Vec::new();
     let start = starts(seed);
+    let mut rest = VecDeque::new();
     let ran = play(&mut script, |d, n| match n {
         _ if n < start.len() => Some(start[n].into()),
-        _ if n >= start.len() + acts => None,
-        _ if n % UNWIND == UNWIND - 1 => Some("unwind".into()),
-        _ => Some(next(d, &mut dice)),
+        // Every run ends in both, whatever its dice gave it.
+        _ if n == start.len() + acts => Some("reopen".into()),
+        _ if n == start.len() + acts + 1 && d.knows_the_front() => Some("unwind".into()),
+        _ if n > start.len() + acts => None,
+        _ if n % UNWIND == UNWIND - 1 && d.knows_the_front() => Some("unwind".into()),
+        _ => Some(next(d, &mut dice, &mut rest)),
     });
     let why = match ran {
-        Ok(edits) => {
-            println!(
-                "seed {seed}: {} commands, {edits} edits stand",
-                script.len()
-            );
-            return Ok(edits);
+        Ok(did) => {
+            println!("seed {seed}: {} commands, {did:?}", script.len());
+            return Ok(did);
         }
         Err(why) => why,
     };
@@ -166,8 +334,11 @@ fn run(seed: u64, acts: usize) -> Result<usize, String> {
 /// Leave out of `script` whatever it fails the same way without, for a minute at
 /// most: halves first, then smaller runs of commands, then each.
 fn shrink(mut script: Vec<String>, mut why: String) -> (Vec<String>, String) {
-    // What failed, without the place in the file it showed at.
-    let kind = |why: &str| why.split(", from line").next().map(str::to_owned);
+    // What failed, without the place in the file it showed at or any count.
+    let kind = |why: &str| {
+        let what = why.split(", from line").next().unwrap_or_default();
+        what.replace(|c: char| c.is_ascii_digit(), "")
+    };
     let start = std::time::Instant::now();
     let mut size = script.len() / 2;
     while size > 0 {
@@ -190,14 +361,18 @@ fn shrink(mut script: Vec<String>, mut why: String) -> (Vec<String>, String) {
     (script, why)
 }
 
-/// A short run from each start with every test run. flip: `MastikApp::undo` refusing the last
-/// step left → fails at "do not empty the history".
+/// A short run from each start with every test run.
+/// flip: `MastikApp::undo` refusing the last step left → fails at "do not empty
+/// the history"; `kept_history` keeping a step too few → "steps come back".
 #[test]
 fn random_input_leaves_the_document_sound() {
     let run = |seed| on_a_deep_stack(|| run(seed, 50));
     let runs = (0..4).map(|seed| run(seed).unwrap_or_else(|e| panic!("{e}")));
-    let edits: usize = runs.sum();
-    assert!(edits > 20, "the runs edit: {edits} steps");
+    let runs: Vec<Did> = runs.collect();
+    let sum = |of: fn(&Did) -> usize| runs.iter().map(of).sum::<usize>();
+    assert!(sum(|d| d.edits) > 20, "the runs edit: {runs:?}");
+    assert!(sum(|d| d.reopened) > 0, "and save and reopen: {runs:?}");
+    assert!(sum(|d| d.left) > 0, "and go between tabs: {runs:?}");
 }
 
 /// A long search, for `MASTIK_MONKEY=<first seed>..<last>`.

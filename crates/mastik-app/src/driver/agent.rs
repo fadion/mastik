@@ -17,6 +17,9 @@ const FOLLOW: &str = "MASTIK_DRIVE_FOLLOW";
 /// binary, which the next build has to replace.
 const IDLE: Duration = Duration::from_secs(600);
 
+/// What `reopen` says when it did.
+pub(super) const REOPENED: &str = "reopened";
+
 const HELP: &str = "\
 controls [TEXT]        list the controls on screen (those naming TEXT)
 layers                 the page's layers, the selected marked
@@ -30,6 +33,10 @@ key CHORD              Ctrl+Shift+Z, Escape, R
 type TEXT              into what holds the keyboard
 fill LABEL = VALUE     a field by its label, then Enter
 select NAME            the layers of that name
+command WORDS          the first command the palette finds for them
+new                    a new document, in a tab of its own
+tab next|back          the tab beside, the library's among them
+reopen                 save, close the tab and bring it back, checking both
 unwind                 undo every step and redo it, checking the document
 open PATH              a copy of a .mastik file
 theme dark|light       size W H       wait SECONDS
@@ -177,6 +184,24 @@ pub(super) fn run(d: &mut Driver, line: &str) -> Result<String, String> {
         "wait" => {
             std::thread::sleep(Duration::from_secs_f32(number(rest)?.clamp(0.0, 60.0)));
             d.settle();
+        }
+        "command" => d.command(rest),
+        "new" => d.try_new(),
+        "tab" => {
+            let back = match rest {
+                "next" => false,
+                "back" => true,
+                _ => return Err("tab next|back".into()),
+            };
+            d.step_tab(back);
+            d.wait_for_the_front();
+        }
+        "reopen" => {
+            let said = match d.reopen()? {
+                true => REOPENED,
+                false => "not reopened: something holds the save or the close",
+            };
+            return Ok(said.into());
         }
         "unwind" => d.unwind()?,
         "shot" => return shot(d, rest),
