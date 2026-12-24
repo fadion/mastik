@@ -185,7 +185,13 @@ impl Sharing {
         let files = (self.lookup)(doc).map_err(|_| {
             "The browser player is not built, so there is nothing to serve".to_string()
         })?;
-        self.begin_with(ctx, doc, files, local_ip())
+        // A test listens on this computer alone: on its network's address, the
+        // firewall would ask whoever runs it.
+        let ip = match cfg!(test) {
+            true => Some(std::net::Ipv4Addr::LOCALHOST.into()),
+            false => local_ip(),
+        };
+        self.begin_with(ctx, doc, files, ip)
     }
 
     /// [`Sharing::begin`] with the player's `files`, on `ip` (`None` off a

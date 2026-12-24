@@ -868,7 +868,7 @@ impl MastikApp {
 
     /// *Browse…*: the system dialog, filtered to what the card imports.
     fn browse_for_import(&mut self, ctx: &egui::Context) {
-        let Some(files) = rfd::FileDialog::new()
+        let Some(files) = crate::platform::file_dialog::FileDialog::new()
             .add_filter(
                 "Mastik, Sketch and Penpot files",
                 &[crate::library::scan::DOCUMENT_EXT, "sketch", "penpot"],

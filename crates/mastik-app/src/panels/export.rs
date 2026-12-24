@@ -2813,7 +2813,7 @@ impl MastikApp {
         }
         let start = self.export_start_dir();
         let destination = match export_dialog(zip, files.len()) {
-            DialogKind::Archive => rfd::FileDialog::new()
+            DialogKind::Archive => crate::platform::file_dialog::FileDialog::new()
                 .set_directory(&start)
                 .add_filter("ZIP archive", &["zip"])
                 .set_file_name(self.export_archive_name())
@@ -2824,7 +2824,7 @@ impl MastikApp {
                 // names make folders* on, `icons/close.png`'s folder half is a
                 // location for `set_directory`.
                 let (dir, name) = save_dialog_target(&start, &files[0].path);
-                rfd::FileDialog::new()
+                crate::platform::file_dialog::FileDialog::new()
                     .set_directory(dir)
                     .add_filter(
                         files[0].spec.format.label(),
@@ -2834,7 +2834,7 @@ impl MastikApp {
                     .save_file()
                     .map(Destination::File)
             }
-            DialogKind::PickFolder => rfd::FileDialog::new()
+            DialogKind::PickFolder => crate::platform::file_dialog::FileDialog::new()
                 .set_directory(&start)
                 .pick_folder()
                 .map(Destination::Folder),
@@ -3106,7 +3106,10 @@ impl MastikApp {
                 .info("Re-export on save: no destination yet — export once to set one"),
             ExportRoute::AskForFolder => {
                 let start = self.export_start_dir();
-                if let Some(dir) = rfd::FileDialog::new().set_directory(&start).pick_folder() {
+                if let Some(dir) = crate::platform::file_dialog::FileDialog::new()
+                    .set_directory(&start)
+                    .pick_folder()
+                {
                     self.write_export(files, Destination::Folder(dir));
                 }
             }
@@ -3226,7 +3229,7 @@ impl MastikApp {
             self.session.info("No frames to export");
             return;
         }
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = crate::platform::file_dialog::FileDialog::new()
             .set_directory(self.export_start_dir())
             .add_filter("PDF", &["pdf"])
             .set_file_name(self.frames_pdf_file_name())
@@ -3356,7 +3359,7 @@ impl MastikApp {
             _ => None,
         }
         .unwrap_or_else(|| self.export_archive_name());
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = crate::platform::file_dialog::FileDialog::new()
             .set_directory(self.export_start_dir())
             .add_filter("ZIP archive", &["zip"])
             .set_file_name(name)
@@ -3388,7 +3391,7 @@ impl MastikApp {
             .as_ref()
             .and_then(|p| p.file_stem())
             .map_or_else(|| "Untitled".into(), |s| s.to_string_lossy().into_owned());
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = crate::platform::file_dialog::FileDialog::new()
             .set_directory(self.export_start_dir())
             .add_filter(format!("{} file", format.name()), &[format.extension()])
             .set_file_name(format!("{stem}.{}", format.extension()))
@@ -3589,7 +3592,7 @@ pub(crate) enum ExportAll {
 /// file — [`MastikApp::export_all`]'s three-arm table, lifted.
 ///
 /// The decision "Export on save must never open a modal" lives apart from
-/// `rfd::FileDialog` and `std::fs::write`, which even a headless app would drive
+/// the system dialog and `std::fs::write`, which even a headless app would drive
 /// for real (§15 D626). Collapsing the `Quietly` arm into `Asking`, or dropping the
 /// `is_dir` filter on the remembered folder, would pop a dialog on every Ctrl+S.
 #[derive(Clone, Debug, PartialEq, Eq)]

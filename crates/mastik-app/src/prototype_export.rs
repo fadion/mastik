@@ -735,7 +735,7 @@ impl MastikApp {
 
     /// Ask where to write a file of `ext`, offering `name`.
     fn ask_path(&self, filter: &str, ext: &str, name: &str) -> Option<std::path::PathBuf> {
-        rfd::FileDialog::new()
+        crate::platform::file_dialog::FileDialog::new()
             .set_directory(self.export_start_dir())
             .add_filter(filter, &[ext])
             .set_file_name(name)

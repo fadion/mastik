@@ -3453,7 +3453,7 @@ impl MastikApp {
     /// the cursor (`Tool::Image`), armed only if something loaded, since a placement
     /// tool with nothing to place would look hung; vector art lands where a paste would.
     pub(crate) fn place_image_action(&mut self) {
-        let Some(paths) = rfd::FileDialog::new()
+        let Some(paths) = crate::platform::file_dialog::FileDialog::new()
             .add_filter(
                 "Images and video",
                 &[
@@ -3489,7 +3489,7 @@ impl MastikApp {
         slot: crate::panels::PaintSlot,
         keep_framing: bool,
     ) {
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = crate::platform::file_dialog::FileDialog::new()
             .add_filter(
                 "Images and video",
                 &["png", "jpg", "jpeg", "webp", "gif", "mp4"],

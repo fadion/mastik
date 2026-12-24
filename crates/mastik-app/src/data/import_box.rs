@@ -299,7 +299,7 @@ impl MastikApp {
         if let Some(set) = self.chart_set(id) {
             return self.relink_data_set(set);
         }
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = crate::platform::file_dialog::FileDialog::new()
             .add_filter("Chart data", &["csv", "tsv", "json"])
             .pick_file()
         else {

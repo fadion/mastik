@@ -666,6 +666,18 @@ impl MastikApp {
 /// names.
 const TYPING_QUIET: std::time::Duration = std::time::Duration::from_millis(700);
 
+/// `ai::find`, which runs the program it finds. A test finds none, so an app it
+/// drives never starts the assistant installed on the machine.
+fn find(h: ai::Harness, over: Option<&std::path::Path>) -> Result<ai::Found, ai::NotFound> {
+    if cfg!(test) {
+        return Err(ai::NotFound {
+            program: h.program(),
+            looked_in: Vec::new(),
+        });
+    }
+    ai::find(h, over)
+}
+
 /// The lookup in `slot` for `h` and `over`, started afresh when either
 /// differs from the one it holds and has stayed so for `quiet`; `None` while
 /// it waits or its probe runs.
@@ -706,11 +718,11 @@ fn poll_lookup(
         let spawned = std::thread::Builder::new()
             .name("assistant-find".into())
             .spawn(move || {
-                let _ = tx.send(ai::find(h, o.as_deref()));
+                let _ = tx.send(find(h, o.as_deref()));
                 ctx.request_repaint();
             });
         if spawned.is_err() {
-            return Some(ai::find(h, over.as_deref()));
+            return Some(find(h, over.as_deref()));
         }
         *slot = Some(Lookup::Pending(h, over, rx));
     }

@@ -3,6 +3,7 @@
 # everywhere else; a site that has to use one says why in `#[expect(clippy::disallowed_methods,
 # reason = "…")]`, so every exception is named and greppable.
 disallowed-methods = [
+    { path = "rfd::FileDialog::new", reason = "a system dialog is platform::file_dialog::FileDialog, which a test answers instead of opening" },
     { path = "egui::TextEdit::singleline", reason = "a text entry is ui::text_field, ui::search_box or ui::inline_edit, which carry the field ground and the typing edge" },
     { path = "egui::TextEdit::multiline", reason = "a text entry is built in ui/field/, which carries the field ground and the typing edge" },
     { path = "egui::DragValue::new", reason = "a number is ui::value_field*, which carries the ground, the scrub strip and the typing edge" },

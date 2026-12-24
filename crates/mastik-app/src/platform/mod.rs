@@ -1,8 +1,9 @@
 //! The app's ties to the operating system: its window's own chrome, one window
 //! per machine and the files handed to it, the file type, the updater and the
-//! other processes it waits for, and the system's secret store.
+//! other processes it waits for, the system's dialogs and its secret store.
 
 pub(crate) mod chrome;
+pub(crate) mod file_dialog;
 #[cfg(windows)]
 pub(crate) mod file_type;
 pub(crate) mod instances;

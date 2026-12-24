@@ -181,7 +181,7 @@ fn linked_changes(doc: &mastik_core::Document, link: &TokensLink) -> usize {
 impl MastikApp {
     /// *Import tokens…*: pick a `tokens.json` and open its review.
     pub(crate) fn import_tokens_action(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = crate::platform::file_dialog::FileDialog::new()
             .add_filter("Design tokens", &["json"])
             .pick_file()
         else {
@@ -193,7 +193,7 @@ impl MastikApp {
     /// *Export tokens…*: the document's variables and styles as a `tokens.json`,
     /// the file `mastik tokens export` writes.
     pub(crate) fn export_tokens_action(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = crate::platform::file_dialog::FileDialog::new()
             .add_filter("Design tokens", &["json"])
             .set_file_name("tokens.json")
             .save_file()

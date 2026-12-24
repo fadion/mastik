@@ -583,7 +583,7 @@ impl MastikApp {
         if let Some(why) = list::why_not(&self.session.doc, id) {
             return self.session.info(why);
         }
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = crate::platform::file_dialog::FileDialog::new()
             .add_filter(FILTER.0, FILTER.1)
             .pick_file()
         else {
@@ -632,7 +632,7 @@ impl MastikApp {
     /// *From a file…* on list `id`'s data dropdown: a new data set read from a
     /// picked file, the list moved onto it.
     pub(crate) fn list_data_dialog(&mut self, id: NodeId) {
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = crate::platform::file_dialog::FileDialog::new()
             .add_filter(FILTER.0, FILTER.1)
             .pick_file()
         else {
@@ -910,7 +910,7 @@ impl MastikApp {
     /// *From a file…* in *Data tables*: a picked file read on the worker into
     /// the import box, which adds it as a new linked table.
     pub(crate) fn table_file_dialog(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = crate::platform::file_dialog::FileDialog::new()
             .add_filter(FILTER.0, FILTER.1)
             .pick_file()
         else {
@@ -1070,7 +1070,7 @@ impl MastikApp {
     /// *From a file…* on chart `id`'s data dropdown: a new data set read from a
     /// picked file, the chart moved onto it.
     pub(crate) fn chart_data_dialog(&mut self, id: NodeId) {
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = crate::platform::file_dialog::FileDialog::new()
             .add_filter(FILTER.0, FILTER.1)
             .pick_file()
         else {
@@ -1125,7 +1125,7 @@ impl MastikApp {
             return;
         };
         let header = data.source.as_ref().and_then(|l| l.header);
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = crate::platform::file_dialog::FileDialog::new()
             .add_filter(FILTER.0, FILTER.1)
             .pick_file()
         else {
