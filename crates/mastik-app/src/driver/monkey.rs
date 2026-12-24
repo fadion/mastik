@@ -5,7 +5,7 @@
 //! Each act is a command of `driver::agent`, so a failure prints a script that
 //! does it again.
 
-use super::{Driver, agent};
+use super::{Driver, agent, on_a_deep_stack};
 
 /// A run's own numbers (SplitMix64), so a failure is its seed.
 struct Dice(u64);
@@ -98,6 +98,22 @@ fn next(d: &Driver, dice: &mut Dice) -> String {
     }
 }
 
+/// What a run starts from, by its seed: the starter as it is, or with more kinds
+/// of layer on it, whose making is undone and redone with the rest.
+fn starts(seed: u64) -> &'static [&'static str] {
+    const COMPONENT: &[&str] = &[
+        "key R",
+        "drag @20,20 @120,100",
+        "key Ctrl+Alt+K",
+        "key Ctrl+D",
+        "key Ctrl+D",
+    ];
+    const LAYOUT: &[&str] = &["select Frame 1", "key Shift+A", "key Ctrl+D"];
+    const CHART: &[&str] = &["key J", "drag @40,240 @340,400"];
+    let all = [&[][..], COMPONENT, LAYOUT, CHART];
+    all[(seed % all.len() as u64) as usize]
+}
+
 /// Do each command `next` gives, until it gives none or the document is left by a
 /// door this does not know, noting them in `script`. Answers how many edits stand,
 /// or what went wrong.
@@ -126,8 +142,10 @@ fn play(
 fn run(seed: u64, acts: usize) -> Result<usize, String> {
     let mut dice = Dice(seed);
     let mut script = Vec::new();
+    let start = starts(seed);
     let ran = play(&mut script, |d, n| match n {
-        _ if n >= acts => None,
+        _ if n < start.len() => Some(start[n].into()),
+        _ if n >= start.len() + acts => None,
         _ if n % UNWIND == UNWIND - 1 => Some("unwind".into()),
         _ => Some(next(d, &mut dice)),
     });
@@ -172,11 +190,12 @@ fn shrink(mut script: Vec<String>, mut why: String) -> (Vec<String>, String) {
     (script, why)
 }
 
-/// A few short runs with every test run. flip: `MastikApp::undo` refusing the last
+/// A short run from each start with every test run. flip: `MastikApp::undo` refusing the last
 /// step left → fails at "do not empty the history".
 #[test]
 fn random_input_leaves_the_document_sound() {
-    let runs = (0..4).map(|seed| run(seed, 50).unwrap_or_else(|e| panic!("{e}")));
+    let run = |seed| on_a_deep_stack(|| run(seed, 50));
+    let runs = (0..4).map(|seed| run(seed).unwrap_or_else(|e| panic!("{e}")));
     let edits: usize = runs.sum();
     assert!(edits > 20, "the runs edit: {edits} steps");
 }
@@ -188,7 +207,7 @@ fn random_input_at_length() {
     let seeds = std::env::var("MASTIK_MONKEY").expect("MASTIK_MONKEY=<first>..<last>");
     let (first, last) = seeds.split_once("..").expect("<first>..<last>");
     let seed = |s: &str| s.parse::<u64>().expect("a seed");
-    let runs = (seed(first)..seed(last)).map(|seed| run(seed, 150));
+    let runs = (seed(first)..seed(last)).map(|seed| on_a_deep_stack(|| run(seed, 150)));
     let faults: Vec<String> = runs.filter_map(Result::err).collect();
     assert!(faults.is_empty(), "{}", faults.join("\n\n"));
 }

@@ -583,6 +583,51 @@ impl Driver {
     }
 }
 
+/// Run `f` on a stack a debug build's inspector fits on whatever is selected: a
+/// chart's cards take more than a test thread's.
+fn on_a_deep_stack<T: Send>(f: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|s| {
+        let thread = std::thread::Builder::new().stack_size(64 << 20);
+        let run = thread.spawn_scoped(s, f).expect("a thread").join();
+        run.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
+/// A rectangle made a component, and an instance of it, which is selected.
+fn draw_an_instance(d: &mut Driver) {
+    d.key("R");
+    d.drag_world(Point::new(20.0, 20.0), Point::new(120.0, 100.0));
+    d.key("Ctrl+Alt+K");
+    d.key("Ctrl+D");
+    let id = d.app.session.selection.single();
+    let root = id.and_then(|id| mastik_core::component::instance_root(&d.app.session.doc, id));
+    assert!(
+        id.is_some() && root == id,
+        "fixture: an instance is selected"
+    );
+}
+
+/// A chart on the starter's frame, which is selected.
+fn draw_a_chart(d: &mut Driver) {
+    d.key("J");
+    d.drag_world(Point::new(40.0, 240.0), Point::new(340.0, 400.0));
+    let doc = &d.app.session.doc;
+    let selected = d.app.session.selection.single().and_then(|id| doc.get(id));
+    let chart = selected.is_some_and(|n| n.chart().is_some());
+    assert!(chart, "fixture: a chart is selected");
+}
+
+/// An open path of three points, which is selected.
+fn draw_a_path(d: &mut Driver) {
+    d.key("P");
+    for (x, y) in [(400.0, 60.0), (500.0, 60.0), (500.0, 160.0)] {
+        let at = d.on_canvas(Point::new(x, y));
+        d.click_at(at);
+    }
+    d.key("Enter");
+    assert_eq!(d.layers_named("Path 1").len(), 1, "fixture: the path");
+}
+
 /// Whether `what` gives back the document `want`, else the first lines that differ.
 fn same(what: &str, want: &str, got: &str) -> Result<(), String> {
     if want == got {

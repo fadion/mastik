@@ -41,6 +41,10 @@ quit";
 #[test]
 #[ignore = "a tool: MASTIK_DRIVE=<file> cargo test -p mastik-app --bin mastik -- driver::agent::drive --ignored --nocapture"]
 fn drive() {
+    super::on_a_deep_stack(drive_the_file);
+}
+
+fn drive_the_file() {
     let path = std::env::var(SCRIPT).expect("MASTIK_DRIVE names a file of commands");
     let follow = std::env::var_os(FOLLOW).is_some();
     #[cfg(windows)]

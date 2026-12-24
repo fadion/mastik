@@ -172,6 +172,10 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
+      # Every control of the heavier screens pressed in turn, left out of the run
+      # above for its time (`crates/mastik-app/src/driver/sweep.rs`).
+      - name: Press every control
+        run: cargo test --workspace --bin mastik -- driver::sweep --ignored
       # resvg's SVG suite as an import corpus, fetched at a pinned commit rather
       # than committed (`crates/mastik-export/tests/all/svg_suite.rs`). Once, on
       # Linux: the grades are the import's, not the platform's.
