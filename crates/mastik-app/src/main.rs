@@ -114,6 +114,8 @@ mod command;
 mod control_audit;
 mod cursor;
 mod data;
+#[cfg(test)]
+mod driver;
 mod export;
 mod fonts;
 mod grid;

@@ -1,0 +1,328 @@
+//! The app driven by commands from a file, for an agent to look at the chrome it
+//! is changing without a window (`docs/design/testing.md`, *The driver*).
+
+use super::Driver;
+use eframe::egui;
+use egui::{Pos2, pos2, vec2};
+use mastik_core::NodeId;
+use mastik_core::kurbo::Point;
+use std::io::{Read as _, Seek as _, SeekFrom};
+use std::time::{Duration, Instant};
+
+/// The file of commands.
+const SCRIPT: &str = "MASTIK_DRIVE";
+/// Set, the file is followed as it grows, until `quit`.
+const FOLLOW: &str = "MASTIK_DRIVE_FOLLOW";
+/// How long a followed file may stay as it is: a run left behind holds the test
+/// binary, which the next build has to replace.
+const IDLE: Duration = Duration::from_secs(600);
+
+const HELP: &str = "\
+controls [TEXT]        list the controls on screen (those naming TEXT)
+layers                 the page's layers, the selected marked
+status                 the status line, undo steps and the document's health
+click NAME|X,Y|@X,Y    click a control by its text or icon:name, a screen point,
+                       or @ a point on the canvas; NAME #2 for the second match
+rclick, dblclick, hover  the same
+drag FROM TO           between two points
+scroll X,Y DY          the wheel over a point; negative goes down
+key CHORD              Ctrl+Shift+Z, Escape, R
+type TEXT              into what holds the keyboard
+fill LABEL = VALUE     a field by its label, then Enter
+select NAME            the layers of that name
+unwind                 undo every step and redo it, checking the document
+open PATH              a copy of a .mastik file
+theme dark|light       size W H       wait SECONDS
+shot PATH [X Y W H]    a picture of the window, or a part of it (Windows)
+quit";
+
+/// Runs the commands in the file `MASTIK_DRIVE` names, a line each; `help` lists
+/// them. Stops at the first that fails, unless the file is followed.
+#[test]
+#[ignore = "a tool: MASTIK_DRIVE=<file> cargo test -p mastik-app --bin mastik -- driver::agent::drive --ignored --nocapture"]
+fn drive() {
+    let path = std::env::var(SCRIPT).expect("MASTIK_DRIVE names a file of commands");
+    let follow = std::env::var_os(FOLLOW).is_some();
+    #[cfg(windows)]
+    let mut d = Driver::with_pictures("agent");
+    #[cfg(not(windows))]
+    let mut d = Driver::new("agent");
+    let mut file = std::fs::File::open(&path).expect("the file of commands opens");
+    let (mut read, mut unread) = (0, String::new());
+    let mut last = Instant::now();
+    loop {
+        let mut more = String::new();
+        file.seek(SeekFrom::Start(read)).expect("seek");
+        read += file.read_to_string(&mut more).expect("the commands read") as u64;
+        if !more.is_empty() {
+            last = Instant::now();
+        }
+        unread.push_str(&more);
+        if !follow {
+            unread.push('\n');
+        }
+        // A line still being written waits for its end.
+        while let Some(end) = unread.find('\n') {
+            let line = unread[..end].trim().to_owned();
+            unread.drain(..=end);
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            println!("> {line}");
+            if line == "quit" {
+                return;
+            }
+            match run(&mut d, &line) {
+                Ok(said) if said.is_empty() => {}
+                Ok(said) => println!("{said}"),
+                Err(e) if follow => println!("error: {e}"),
+                Err(e) => panic!("{line}: {e}"),
+            }
+        }
+        if !follow || last.elapsed() > IDLE {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Carry out one command, answering what it says. After two spaces and a `#`,
+/// a line's end is a note.
+pub(super) fn run(d: &mut Driver, line: &str) -> Result<String, String> {
+    let line = line.split_once("  #").map_or(line, |(l, _)| l);
+    let (verb, rest) = line.split_once(' ').unwrap_or((line, ""));
+    let rest = rest.trim();
+    match verb {
+        "help" => return Ok(HELP.into()),
+        "controls" => {
+            let all = d.describe();
+            let lines: Vec<&str> = all.lines().filter(|l| l.contains(rest)).collect();
+            return Ok(lines.join("\n"));
+        }
+        "layers" => return Ok(layers(d)),
+        "status" => return Ok(status(d)),
+        "click" => {
+            let at = place(d, rest)?;
+            d.click_at(at);
+        }
+        "rclick" => {
+            let at = place(d, rest)?;
+            d.right_click_at(at);
+        }
+        "dblclick" => {
+            let at = place(d, rest)?;
+            d.double_click_at(at);
+        }
+        "hover" => {
+            let at = place(d, rest)?;
+            d.move_to(at);
+            // A tooltip waits for a still pointer.
+            d.pass(1.0);
+            d.settle();
+        }
+        "drag" => {
+            let (from, to) = rest.split_once(' ').ok_or("drag FROM TO")?;
+            let point = |s: &str| point(d, s.trim()).ok_or(format!("{s:?} is no point"));
+            let (from, to) = (point(from)?, point(to)?);
+            d.drag(from, to);
+        }
+        "scroll" => {
+            let (at, by) = rest.split_once(' ').ok_or("scroll X,Y DY")?;
+            let at = point(d, at).ok_or("scroll X,Y DY")?;
+            d.scroll(at, vec2(0.0, number(by)?));
+        }
+        "key" => {
+            let (modifiers, key) = super::parse_chord(rest)?;
+            d.press_key(modifiers, key);
+        }
+        "type" => d.type_text(rest),
+        "fill" => {
+            let (label, value) = rest.split_once('=').ok_or("fill LABEL = VALUE")?;
+            d.try_fill(label.trim(), value.trim())?;
+        }
+        "select" => {
+            let found = d.layers_named(rest);
+            if found.is_empty() {
+                return Err(format!("no layer is named {rest:?}"));
+            }
+            d.app.session.selection.set(found);
+            d.settle();
+        }
+        "open" => {
+            // The app writes the file it has open: never the caller's own.
+            let from = std::path::Path::new(rest);
+            let to = d.root.join(from.file_name().ok_or("open PATH")?);
+            std::fs::copy(from, &to).map_err(|e| format!("{rest}: {e}"))?;
+            d.open(&to);
+        }
+        "theme" => {
+            d.app.prefs.theme = match rest {
+                "dark" => crate::prefs::ThemePref::Dark,
+                "light" => crate::prefs::ThemePref::Light,
+                _ => return Err("theme dark|light".into()),
+            };
+            d.settle();
+        }
+        "size" => {
+            let [w, h] = numbers(rest)?[..] else {
+                return Err("size W H".into());
+            };
+            d.screen = vec2(w, h);
+            d.settle();
+        }
+        "wait" => {
+            std::thread::sleep(Duration::from_secs_f32(number(rest)?.clamp(0.0, 60.0)));
+            d.settle();
+        }
+        "unwind" => d.unwind()?,
+        "shot" => return shot(d, rest),
+        _ => return Err(format!("no command {verb:?}\n{HELP}")),
+    }
+    Ok(String::new())
+}
+
+fn number(s: &str) -> Result<f32, String> {
+    let n = s.trim().parse::<f32>();
+    n.ok()
+        .filter(|n| n.is_finite())
+        .ok_or_else(|| format!("{s:?} is no number"))
+}
+
+fn numbers(s: &str) -> Result<Vec<f32>, String> {
+    s.split_whitespace().map(number).collect()
+}
+
+/// `X,Y` on the screen, or `@X,Y` in the page's own units.
+fn point(d: &Driver, s: &str) -> Option<Pos2> {
+    let pair = |s: &str| {
+        let (x, y) = s.split_once(',')?;
+        Some((number(x).ok()?, number(y).ok()?))
+    };
+    match s.strip_prefix('@') {
+        Some(world) => {
+            let (x, y) = pair(world)?;
+            Some(d.on_canvas(Point::new(x.into(), y.into())))
+        }
+        None => pair(s).map(|(x, y)| pos2(x, y)),
+    }
+}
+
+/// A point, or the control that shows `s`: with ` #N`, the Nth that does.
+fn place(d: &Driver, s: &str) -> Result<Pos2, String> {
+    if let Some(at) = point(d, s) {
+        return Ok(at);
+    }
+    let nth = s
+        .rsplit_once(" #")
+        .and_then(|(name, n)| Some((name, n.parse::<usize>().ok()?)));
+    let control = match nth {
+        Some((name, n)) => d
+            .seen()
+            .named(name)
+            .into_iter()
+            .nth(n.saturating_sub(1))
+            .ok_or_else(|| format!("fewer than {n} controls show {name:?}"))?,
+        None => d.control(s)?,
+    };
+    Ok(control.at)
+}
+
+fn layers(d: &Driver) -> String {
+    fn walk(d: &Driver, id: NodeId, depth: usize, out: &mut Vec<String>) {
+        let session = &d.app.session;
+        let Some(node) = session.doc.get(id) else {
+            return;
+        };
+        let mark = match session.selection.ids().contains(&id) {
+            true => "*",
+            false => " ",
+        };
+        let kind = format!("{:?}", node.kind());
+        let kind = kind.split([' ', '(', '{']).next().unwrap_or_default();
+        let bounds = session.resolved.world_bounds(id);
+        let bounds = bounds.map_or(String::new(), |b| {
+            let round = |v: f64| (v * 100.0).round() / 100.0;
+            let (x, y) = (round(b.x0), round(b.y0));
+            format!("  {x},{y} {}x{}", round(b.width()), round(b.height()))
+        });
+        let indent = "  ".repeat(depth);
+        out.push(format!("{mark} {indent}{} ({kind}){bounds}", node.name()));
+        for child in node.children() {
+            walk(d, *child, depth + 1, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(d, d.app.session.page, 0, &mut out);
+    out.join("\n")
+}
+
+fn status(d: &Driver) -> String {
+    let session = &d.app.session;
+    let health = d.check_document().err().unwrap_or_else(|| "sound".into());
+    format!(
+        "{:?} · {} undo steps · {} · document {health}{}",
+        session.status().text,
+        session.history.done().count(),
+        if session.is_dirty() {
+            "unsaved"
+        } else {
+            "saved"
+        },
+        if d.closed {
+            " · the window closed"
+        } else {
+            ""
+        },
+    )
+}
+
+#[cfg(windows)]
+fn shot(d: &mut Driver, rest: &str) -> Result<String, String> {
+    // The part's four numbers end the line, so the path may hold spaces.
+    let words: Vec<&str> = rest.split(' ').collect();
+    let part = words
+        .len()
+        .checked_sub(4)
+        .filter(|at| *at > 0)
+        .and_then(|at| Some((at, numbers(&words[at..].join(" ")).ok()?)));
+    let mut picture = d.picture();
+    let path = match &part {
+        Some((at, n)) => {
+            let n: Vec<u32> = n.iter().map(|v| v.max(0.0) as u32).collect();
+            picture = image::imageops::crop_imm(&picture, n[0], n[1], n[2], n[3]).to_image();
+            words[..*at].join(" ")
+        }
+        None => rest.to_owned(),
+    };
+    picture.save(&path).map_err(|e| format!("{path}: {e}"))?;
+    Ok(format!("{path}: {}x{}", picture.width(), picture.height()))
+}
+
+#[cfg(not(windows))]
+fn shot(_: &mut Driver, _: &str) -> Result<String, String> {
+    Err("pictures are drawn on Windows alone".into())
+}
+
+/// The commands reach the app: a layer drawn, sized and named in the tree, and a
+/// command that cannot be carried out says why.
+#[test]
+fn commands_drive_the_app() {
+    let mut d = Driver::new("commands");
+    for line in ["key R", "drag @20,20 @120,100", "fill W = 140"] {
+        assert_eq!(run(&mut d, line), Ok(String::new()), "{line}");
+    }
+    let tree = run(&mut d, "layers").unwrap();
+    let drawn = tree.lines().find(|l| l.starts_with('*'));
+    let drawn = drawn.unwrap_or_else(|| panic!("the drawn layer is selected:\n{tree}"));
+    assert!(drawn.ends_with("20,20 140x80"), "{drawn}");
+    assert!(run(&mut d, "status").unwrap().contains("2 undo steps"));
+    for (line, why) in [
+        ("click No such button", "no control shows"),
+        ("fill No such label = 1", "no field is labelled"),
+        ("key Ctrl+Nope", "is no key"),
+        ("dance", "no command"),
+    ] {
+        let refused = run(&mut d, line).expect_err(line);
+        assert!(refused.contains(why), "{line}: {refused}");
+    }
+}

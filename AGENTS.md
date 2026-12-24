@@ -144,13 +144,19 @@ everywhere. Then say so and change it everywhere.
 
 ## Running the app
 
-**Never launch the GUI as a check** — the window grabs the user's mouse and keyboard. Use
-tests and reasoning, or ask the user to look and say what to look for.
+**Never launch the GUI as a check** — the window grabs the user's mouse and keyboard. Drive
+the app without a window (below), or ask the user to look and say what to look for.
 
 - **Rendering:** `cargo run -p mastik-app -- export doc.mastik --svg -o out.svg` (`--png`
   through the CPU backend, `--json` for the MCP snapshot). To compare an SVG import against a
   browser, serve it over HTTP, not `file://`.
-- **Chrome:** a throwaway `#[test]` printing pixels or vertices, run with `--nocapture`.
+- **The app itself, driven and looked at:** put commands in a file, one a line, and run
+  `MASTIK_DRIVE=<file> cargo test -p mastik-app --bin mastik -- driver::agent::drive --ignored
+  --nocapture`. `help` lists them: click a control by its text or `icon:name`, drag, type,
+  list the controls or layers, `shot <png>` for a picture with the artwork in it (Windows).
+  Use it to see UI you build or change, before asking the user to. The same driver runs in
+  tests (`docs/design/testing.md`, *The driver*): a flow across features gets a journey.
+- **Chrome, in numbers:** a throwaway `#[test]` printing pixels or vertices, run with `--nocapture`.
   `egui::Context::default()`, `theme::install(&ctx)`, one `ctx.run_ui(…)` for fonts.
   `MastikApp::headless(&ctx)` builds the whole app without GPU, font threads or prefs.
 - egui probe traps:

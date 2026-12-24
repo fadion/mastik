@@ -13,28 +13,13 @@
 
 use crate::app::MastikApp;
 use crate::control_audit::{SCREEN, settle, with_a_chart, with_a_rect};
+use crate::driver::picture::Pictures;
 use crate::theme::color::Theme;
 use eframe::egui_wgpu::{RenderState, RendererOptions};
 use eframe::{egui, wgpu};
-use egui::{Pos2, Rect, TexturesDelta, pos2, vec2};
-use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_setup};
-use egui_kittest::{SnapshotOptions, TestRenderer as _, try_image_snapshot_options};
-use std::sync::{Arc, Mutex};
-
-/// Takes each frame's texture updates for the renderer. Installed before
-/// `theme::install`, whose `DropTextures` clears what is left.
-struct KeepTextures(Arc<Mutex<TexturesDelta>>);
-
-impl egui::Plugin for KeepTextures {
-    fn debug_name(&self) -> &'static str {
-        "KeepTextures"
-    }
-
-    fn output_hook(&mut self, _ctx: &egui::Context, output: &mut egui::FullOutput) {
-        let delta = std::mem::take(&mut output.textures_delta);
-        self.0.lock().unwrap().append(delta);
-    }
-}
+use egui::{Pos2, Rect, pos2, vec2};
+use egui_kittest::wgpu::{create_render_state, default_wgpu_setup};
+use egui_kittest::{SnapshotOptions, try_image_snapshot_options};
 
 struct Surface {
     name: &'static str,
@@ -83,26 +68,15 @@ fn surfaces() -> [Surface; 5] {
 
 fn draw(state: RenderState, theme: Theme, s: &Surface) -> image::RgbaImage {
     let ctx = egui::Context::default();
-    let textures = Arc::new(Mutex::new(TexturesDelta::default()));
-    ctx.add_plugin(KeepTextures(textures.clone()));
+    let mut pictures = Pictures::on(&ctx, state);
     crate::theme::install(&ctx);
     crate::theme::apply(&ctx, theme);
     let mut app = (s.app)(&ctx);
     settle(&ctx, &mut app);
     (s.open)(&ctx, &mut app);
     let out = settle(&ctx, &mut app);
-    let mut renderer = WgpuTestRenderer::from_render_state(state);
-    renderer.handle_delta(&mut textures.lock().unwrap());
-    let mut picture = renderer.render(&ctx, &out).expect("the frame renders");
-    // What nothing painted shows the colour the window is cleared to.
     let clear = eframe::App::clear_color(&app, &ctx.global_style().visuals);
-    for p in picture.pixels_mut() {
-        let left = 1.0 - f32::from(p.0[3]) / 255.0;
-        for (c, under) in p.0.iter_mut().zip(clear) {
-            *c = (f32::from(*c) + under * 255.0 * left).round() as u8;
-        }
-        p.0[3] = 255;
-    }
+    let picture = pictures.draw(&ctx, &out, clear);
     let (x, y) = (s.crop.min.x as u32, s.crop.min.y as u32);
     let (w, h) = (s.crop.width() as u32, s.crop.height() as u32);
     image::imageops::crop_imm(&picture, x, y, w, h).to_image()

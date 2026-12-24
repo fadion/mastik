@@ -96,8 +96,8 @@ raw-window-handle.workspace = true
 [dev-dependencies]
 mastik-ai = { path = "../mastik-ai", features = ["test-support"] }
 
-# `chrome_pictures`: egui's own offscreen renderer and picture compare. Windows
-# only, where WARP is a software adapter every machine has.
+# `driver::picture` and `chrome_pictures`: egui's own offscreen renderer and picture
+# compare. Windows only, where WARP is a software adapter every machine has.
 [target.'cfg(windows)'.dev-dependencies]
 egui_kittest = { workspace = true, features = ["wgpu", "snapshot"] }
 

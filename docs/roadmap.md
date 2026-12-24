@@ -11,17 +11,12 @@ true.
 
 Ideas worth weighing, not yet decided or scheduled.
 
-- **A control channel into the running app.** Loopback only: read UI state, drive tools with
-  synthetic pointer and key events, and screenshot the window. Agents never launch the GUI because
-  the window takes the user's mouse and keyboard; a window that accepts input only through the
-  channel (hidden or offscreen) would let an agent check chrome against the real app instead of
-  throwaway probe tests. It could grow from the local socket the window already listens on for
-  open requests (`one_window`).
 - **Chrome pictures as a gate.** `chrome_pictures.rs` holds five surfaces to approved pictures, on
   trial (`design/testing.md` *Chrome pictures*). If CI's Windows runners draw them as approved,
   drop the `#[ignore]` and the step's `continue-on-error`, and add surfaces where a regression
   has slipped through; if they differ by more than the threshold, or approving them costs more
-  than they catch, remove the test, its pictures and `egui_kittest`.
+  than they catch, remove the test and its pictures; `egui_kittest` stays, as the driver's `shot`
+  draws with it.
 - **Background removal by a model.** The feature designers expect of an image card, but it brings
   a model and a native runtime, so it is a project of its own. The model must be MIT or Apache
   licensed: BiRefNet's lite variant (about 1024 px input, good on hair) cuts out a subject in one

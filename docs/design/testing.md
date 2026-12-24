@@ -1,10 +1,10 @@
 # 11. Testing strategy
 
-How each layer is tested, what the golden files do and do not cover, how foreign formats are held to other tools, and the isolation rules that keep tests off the developer's machine. (Original §11.)
+How each layer is tested, what the golden files do and do not cover, the driver that runs the whole app without a window, how foreign formats are held to other tools, and the isolation rules that keep tests off the developer's machine. (Original §11.)
 
 ## Layers
 
-- **`mastik-core`**: exhaustive unit and property tests, zero GPU. Random op sequences preserve tree invariants (acyclic, parent/child consistency, id uniqueness); undo/redo is exact; `update ≡ rebuild`; serialization is deterministic (save∘load∘save = save).
+- **`mastik-core`**: exhaustive unit and property tests, zero GPU. Random op sequences preserve tree invariants (acyclic, parent/child consistency, id uniqueness); undo/redo is exact, but for a chart's generated parts, which no undo step holds and which may come back under new ids (`charts.md`, *Regeneration*); `update ≡ rebuild`; serialization is deterministic (save∘load∘save = save).
 - **`mastik-export` and CPU render**: golden files, byte-exact, runnable on any CI box with the bundled font only.
 - **GPU**: feature-gated smoke tests with perceptual tolerance; not in the default CI gate.
 - **Colour choke point**: per-backend pixel verification, re-run on every renderer version bump (invariant 7).
@@ -30,10 +30,23 @@ How each layer is tested, what the golden files do and do not cover, how foreign
 `mastik-app`'s `chrome_pictures.rs` holds five surfaces, in both themes, to approved pictures in `crates/mastik-app/tests/chrome/`: the panes, two inspectors, the stroke popover and *Batch rename*. It covers what `control_audit` cannot measure: a wrong glyph, a crooked row, a clipped label.
 
 - **On trial.** The test is `#[ignore]`d and CI runs it on Windows as a step that never fails the job, until a runner's WARP is known to draw what the approving machine's does. Run it with `cargo test -p mastik-app --bin mastik -- chrome_pictures --ignored`.
-- **Windows only, on WARP.** `egui_kittest` draws the headless app offscreen and prefers a software adapter, which every Windows machine has; the test asserts it got one. Its compare is per pixel with antialiasing recognised, at its default threshold, and no pixel may fail. There is no whole-picture score such as SSIM: one wrong glyph is some two dozen pixels.
+- **Windows only, on WARP.** `egui_kittest` draws the headless app offscreen, through the `driver/picture.rs` the driver's pictures share, and prefers a software adapter, which every Windows machine has; the test asserts it got one. Its compare is per pixel with antialiasing recognised, at its default threshold, and no pixel may fail. There is no whole-picture score such as SSIM: one wrong glyph is some two dozen pixels.
 - **Approving a change.** A failure leaves `<name>.new.png` and `<name>.diff.png` beside the approved picture, both untracked. `UPDATE_SNAPSHOTS=1` approves what is drawn; look at the pictures before committing them.
 - **Each picture is cropped close to its surface**, so a change to one surface re-approves one pair. A new surface is a row in `surfaces`.
 - **Pixels nothing painted take `App::clear_color`**, as in the window. The artwork is absent: a headless app has no device to draw it with.
+
+## The driver
+
+`mastik-app`'s `driver/` (`#[cfg(test)]`) runs the whole headless app as a person does: pointer and key events through `eframe::App::ui`, on a clock of its own. A control is found by what is painted on it, its text or its icon as `icon:trash` (the names in `theme::icon::ALL`), and only where the pointer can reach it. Each `Driver` has its own library folder in temp, removed with it, and autosave off, since autosave runs on the machine's clock. The player's window runs as a second window, as on a desktop. `close_window` asks the window to close; `crash` drops the app and launches it again over the same library.
+
+- **`driver::agent`** is how a coding agent looks at the app: an ignored test that reads commands, one a line, from the file `MASTIK_DRIVE` names. Run it with `MASTIK_DRIVE=<file> cargo test -p mastik-app --bin mastik -- driver::agent::drive --ignored --nocapture`; the command `help` lists the rest.
+  - It stops at the first command that fails. With `MASTIK_DRIVE_FOLLOW` set it reports the failure and follows the file as it grows, until `quit` or ten minutes with nothing new, because a run holds the test binary the next build replaces.
+  - `open` works on a copy, so the caller's file is never written.
+  - `shot` saves a picture, on Windows only. It draws on the machine's GPU so the artwork shows; the canvas's renderer crashes on WARP, so with a software adapter alone the canvas stays empty.
+- **`driver::journeys`** are a person's steps across features (save and reopen, close over unsaved work, recover after a crash). A rule of one feature is tested beside that feature.
+- **`driver::sweep`** clicks and right-clicks every enabled control on a few editor screens: nothing panics, `Escape` puts away whatever came up, and the document saves and reads back the same.
+- **`driver::monkey`** plays seeded random `driver::agent` commands, checking the document after each. Every 25th is `unwind`: undoing everything must give the first document and redoing it the last. The comparison leaves out what no undo step holds by design: the document's `meta`, and a chart's part ids and `minted`. A failure is shrunk and printed as a script `driver::agent` replays. A few short runs go with every test run; `MASTIK_MONKEY=<first>..<last>` (the last left out) with `driver::monkey --ignored` searches at length.
+- **What it cannot see:** the real clipboard, native dialogs, drags to or from other programs, the system's side of the window (moving, resizing, maximising), IME input, and differences between graphics drivers.
 
 ## Foreign formats
 
@@ -50,14 +63,17 @@ A reader and a writer of one format can share a misreading, and then every round
 
 ## Tests must not touch the machine
 
-`MastikApp::headless` swaps in inert versions of every outside resource, so the rule holds by construction rather than discipline:
+`MastikApp::headless` and test-only seams swap in inert versions of outside resources, so the rule holds by construction rather than discipline:
 
 | Resource | Mechanism |
 |---|---|
 | wgpu device | inert |
 | `FontService` background threads | not started |
 | Preferences file | `Prefs::ephemeral` (`#[serde(skip)]`), set by `headless` and checked on `save`'s first line; a flag on the value because `prefs.save()` has nine call sites (D370) |
-| OS clipboard | process-wide `CLIPBOARD_OFF` flag checked at the four callers (`system_clipboard_text`, `system_clipboard_has_image`, `paste_image`, `copy_as_png`); `copy_as_png` reports it in the status line. A static because the clipboard is per process; checked at the callers, not inside `app::with_clipboard`, so the lock test still opens a real handle (D796, D798) |
+| OS clipboard | process-wide `CLIPBOARD_OFF` flag checked at the four callers (`system_clipboard_text`, `system_clipboard_has_image`, `paste_image`, `copy_as_png`); `copy_as_png` reports it in the status line. A static because the clipboard is per process; checked at the callers, not inside `app::with_clipboard`, so the lock test still opens a real handle (D796, D798). Under test `system_clipboard_text` then reads the thread-local `TEST_CLIPBOARD`, which the driver fills with what the app copies |
+| System file dialogs | `platform::file_dialog::FileDialog` opens nothing under `cfg(test)`: it takes the next paths queued on the thread by `file_dialog::answer`, else reads as cancelled. `clippy.toml` refuses `rfd::FileDialog::new` elsewhere |
+| Installed AI harnesses | `assistant::find` finds none under `cfg!(test)`, since looking runs the program it finds |
+| Local network | phone sharing (`Sharing::begin`) listens on loopback under `cfg!(test)`; on the network's address the firewall would ask whoever runs the test |
 | Per-machine library index | `library::cache::index_is_reachable()` is `!cfg!(test)`, read first in `LocalIndex::load` and `save`. A `cfg!` rather than `headless`'s flag because `Library::open` rebuilds the index and tests call it directly after building the app (D807, §9.5) |
 
 Every `arboard` handle opened by this crate does so under one `Mutex` (`app::with_clipboard`): two threads opening the global clipboard at once corrupt the heap and kill the test binary. "This crate", not "the process": `egui-winit` keeps its own handle for `ctx.copy_text`, safe only while both are driven from the one UI thread (D859).

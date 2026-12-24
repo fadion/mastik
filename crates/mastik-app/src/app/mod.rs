@@ -1330,11 +1330,23 @@ pub enum TopMenu {
 /// Read directly, because `Event::Paste` only arrives on `Ctrl+V` and a context-menu
 /// row is offered from app code ([`ContextMenu::system_text`]).
 pub(crate) fn system_clipboard_text() -> Option<String> {
+    #[cfg(test)]
+    if !clipboard_is_reachable() {
+        return TEST_CLIPBOARD.with_borrow(|t| (!t.is_empty()).then(|| t.clone()));
+    }
     if !clipboard_is_reachable() {
         return None;
     }
     let text = with_clipboard(|c| c.get_text().ok())??;
     (!text.is_empty()).then_some(text)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The text a headless app's clipboard holds, one per test thread: what a
+    /// driver puts there when the app copies, as egui-winit would.
+    pub(crate) static TEST_CLIPBOARD: std::cell::RefCell<String> =
+        const { std::cell::RefCell::new(String::new()) };
 }
 
 /// What a *Copy as* door draws for a selection.
@@ -1645,7 +1657,7 @@ impl MastikApp {
     /// quit come back, each only a path until it is shown; in front goes `open` when
     /// the command line named a document, else the tab that was in front when
     /// `reopen_last` is on and its document still loads, else the library.
-    fn open_at_launch(&mut self, open: Option<&std::path::Path>) {
+    pub(crate) fn open_at_launch(&mut self, open: Option<&std::path::Path>) {
         self.view = View::Dashboard;
         self.tabs = crate::tabs::Tabs::default();
         self.report_unreadable_records();
@@ -1681,6 +1693,12 @@ impl MastikApp {
     /// caller supplies the `Context` so a probe drives input and reads output through it.
     #[cfg(test)]
     pub(crate) fn headless(ctx: &egui::Context) -> Self {
+        Self::headless_on(ctx, CanvasRenderer::headless())
+    }
+
+    /// [`Self::headless`] drawing its artwork through `canvas`.
+    #[cfg(test)]
+    pub(crate) fn headless_on(ctx: &egui::Context, canvas: CanvasRenderer) -> Self {
         crate::theme::install(ctx);
         // A base folder that does not exist: the default would read the real library.
         let prefs = crate::prefs::Prefs {
@@ -1690,7 +1708,7 @@ impl MastikApp {
             ..Default::default()
         };
         CLIPBOARD_OFF.store(true, std::sync::atomic::Ordering::Relaxed);
-        let mut app = Self::with(ctx, CanvasRenderer::headless(), FontService::inert(), prefs);
+        let mut app = Self::with(ctx, canvas, FontService::inert(), prefs);
         app.os_opens = false;
         app
     }

@@ -177,4 +177,5 @@ it as a gap. Open work is in `roadmap.md`.
 
 ## Tests and goldens
 
+- **A control channel into the running window** (a socket that reads its state and drives it) — it would ship a way to drive the app, and needs a hidden window and input isolation on each OS; the test-only driver runs the whole app without a window (`design/testing.md`, *The driver*).
 - **`f32_pipeline` for `OptimizeQuality`, and keeping strokes out of the PNG fixture** (§15 D304).

@@ -1,0 +1,597 @@
+//! The whole app driven as a person drives it, with no window: real pointer and
+//! key events through `eframe::App`, controls found by what they show.
+//!
+//! One driver, several callers: `journeys` (a person's steps across features),
+//! `sweep` (every menu and dialog opens and goes away), `monkey` (random input
+//! that must leave the document sound) and `agent` (commands from a file, for a
+//! coding agent to look at the app it is changing).
+//!
+//! Plain backticks in this module's prose: `cargo doc` cannot see a `cfg(test)`
+//! module.
+
+mod agent;
+mod controls;
+mod journeys;
+mod monkey;
+#[cfg(windows)]
+pub(crate) mod picture;
+mod sweep;
+
+use crate::app::{MastikApp, TEST_CLIPBOARD};
+use controls::{Control, Seen};
+use eframe::egui;
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, pos2, vec2};
+use mastik_core::NodeId;
+use mastik_core::kurbo::Point;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// A laptop's window: small enough that panels scroll, as they do for a person.
+const SCREEN: Vec2 = vec2(1440.0, 900.0);
+
+/// Between two frames, on the app's clock.
+const FRAME: f64 = 1.0 / 30.0;
+
+/// Past egui's double-click delay, so two clicks are two clicks.
+const APART: f64 = 0.6;
+
+/// The most frames `Driver::settle` draws: something that animates for ever (a
+/// caret, a spinner) must not hold it.
+const SETTLE_FRAMES: usize = 12;
+
+/// How long `Driver::wait_for` gives work off the frame.
+const PATIENCE: Duration = Duration::from_secs(30);
+
+pub(crate) struct Driver {
+    pub(crate) ctx: egui::Context,
+    pub(crate) app: MastikApp,
+    /// The library's folder, removed with the driver.
+    pub(crate) root: PathBuf,
+    screen: Vec2,
+    time: f64,
+    pointer: Pos2,
+    /// Held through every frame until changed.
+    modifiers: Modifiers,
+    /// The last frame's output.
+    out: egui::FullOutput,
+    /// The document in front with nothing done to it, as `undoable` reads it.
+    first: String,
+    /// The app let the window go: a close it was asked for and did not refuse, or
+    /// one it asked for itself.
+    pub(crate) closed: bool,
+    #[cfg(windows)]
+    pictures: Option<picture::Pictures>,
+}
+
+impl Drop for Driver {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+impl Driver {
+    /// The app over an empty library of its own, its starter document in front.
+    /// `tag` names the library's folder; two drivers may share one.
+    pub(crate) fn new(tag: &str) -> Self {
+        let ctx = crate::theme::test_context();
+        let app = MastikApp::headless(&ctx);
+        Self::over(tag, ctx, app)
+    }
+
+    /// `new` on the machine's GPU: the canvas draws its artwork and `picture`
+    /// answers.
+    #[cfg(windows)]
+    pub(crate) fn with_pictures(tag: &str) -> Self {
+        let ctx = egui::Context::default();
+        let (pictures, canvas) = picture::Pictures::with_canvas(&ctx);
+        let app = MastikApp::headless_on(&ctx, canvas);
+        let mut d = Self::over(tag, ctx, app);
+        d.pictures = Some(pictures);
+        d
+    }
+
+    fn over(tag: &str, ctx: egui::Context, mut app: MastikApp) -> Self {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let root =
+            std::env::temp_dir().join(format!("mastik-driver-{tag}-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("a folder for the library");
+        Self::settle_in(&ctx, &mut app, &root);
+        // The last test on this thread may have copied.
+        TEST_CLIPBOARD.take();
+        let mut d = Self {
+            ctx,
+            app,
+            root,
+            screen: SCREEN,
+            time: 0.0,
+            pointer: pos2(-1.0, -1.0),
+            modifiers: Modifiers::NONE,
+            out: egui::FullOutput::default(),
+            first: String::new(),
+            closed: false,
+            #[cfg(windows)]
+            pictures: None,
+        };
+        d.settle();
+        d.first = d.undoable();
+        d
+    }
+
+    /// Give a new app the library at `root`.
+    fn settle_in(ctx: &egui::Context, app: &mut MastikApp, root: &Path) {
+        app.prefs.base_folder = Some(root.to_path_buf());
+        // By the machine's clock, so a slow run would save where a fast one does not.
+        app.prefs.autosave_secs = 0;
+        app.library = crate::library::state::Library::open(root.to_path_buf());
+        // The player's own window is a second one, as on a desktop: embedded, its
+        // bar and the tab strip's would be one widget on two layers.
+        ctx.set_embed_viewports(false);
+        egui::Context::set_immediate_viewport_renderer(second_window);
+    }
+
+    /// End the app without its goodbyes and launch it again over the same library.
+    pub(crate) fn crash(&mut self) {
+        let ctx = crate::theme::test_context();
+        let mut app = MastikApp::headless(&ctx);
+        Self::settle_in(&ctx, &mut app, &self.root);
+        // The old app goes first: its writer finishes what it was handed.
+        self.app = app;
+        self.app.library.refresh();
+        self.app.open_at_launch(None);
+        self.ctx = ctx;
+        self.time = 0.0;
+        self.settle();
+    }
+
+    // --- frames -----------------------------------------------------------------
+
+    fn frame_with(&mut self, dt: f64, events: Vec<Event>, close: bool) {
+        self.time += dt;
+        let mut input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.screen)),
+            time: Some(self.time),
+            focused: true,
+            events,
+            ..Default::default()
+        };
+        if close {
+            let root = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+            root.events.push(egui::ViewportEvent::Close);
+        }
+        let mut input = crate::input::with_modifiers(input, self.modifiers);
+        let (app, ctx) = (&mut self.app, self.ctx.clone());
+        eframe::App::raw_input_hook(app, &ctx, &mut input);
+        let mut frame = eframe::Frame::_new_kittest();
+        self.out = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame));
+        for command in &self.out.platform_output.commands {
+            if let egui::OutputCommand::CopyText(text) = command {
+                TEST_CLIPBOARD.set(text.clone());
+            }
+        }
+        let said = |c: &egui::ViewportCommand| {
+            let mut viewports = self.out.viewport_output.values();
+            viewports.any(|v| v.commands.contains(c))
+        };
+        let refused = said(&egui::ViewportCommand::CancelClose);
+        if said(&egui::ViewportCommand::Close) || (close && !refused) {
+            self.closed = true;
+        }
+    }
+
+    pub(crate) fn frame(&mut self, events: Vec<Event>) {
+        self.frame_with(FRAME, events, false);
+    }
+
+    /// Let `secs` pass on the app's clock.
+    pub(crate) fn pass(&mut self, secs: f64) {
+        self.frame_with(secs, Vec::new(), false);
+    }
+
+    /// Frames until the app asks for no more at once, so popups have their size
+    /// and fades have ended.
+    pub(crate) fn settle(&mut self) {
+        for n in 0..SETTLE_FRAMES {
+            self.pass(0.1);
+            let mut viewports = self.out.viewport_output.values();
+            let soon = viewports.any(|v| v.repaint_delay < Duration::from_millis(100));
+            // Interaction state is the last frame's, whatever the app asks for.
+            if n >= 3 && !soon {
+                break;
+            }
+        }
+    }
+
+    /// Frames until `done`, for work another thread does.
+    pub(crate) fn wait_for(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+        let start = Instant::now();
+        while !done(self) {
+            assert!(
+                start.elapsed() < PATIENCE,
+                "waited for {what}\n{}",
+                self.describe()
+            );
+            std::thread::sleep(Duration::from_millis(5));
+            self.frame(Vec::new());
+        }
+        self.settle();
+    }
+
+    // --- pointer ----------------------------------------------------------------
+
+    fn button(&self, button: PointerButton, pressed: bool) -> Event {
+        Event::PointerButton {
+            pos: self.pointer,
+            button,
+            pressed,
+            modifiers: self.modifiers,
+        }
+    }
+
+    pub(crate) fn move_to(&mut self, at: Pos2) {
+        self.pointer = at;
+        self.frame(vec![Event::PointerMoved(at)]);
+        self.frame(Vec::new());
+    }
+
+    fn press_with(&mut self, button: PointerButton) {
+        for pressed in [true, false] {
+            let event = self.button(button, pressed);
+            self.frame(vec![event]);
+        }
+    }
+
+    pub(crate) fn click_at(&mut self, at: Pos2) {
+        self.pass(APART);
+        self.move_to(at);
+        self.press_with(PointerButton::Primary);
+        self.settle();
+    }
+
+    pub(crate) fn right_click_at(&mut self, at: Pos2) {
+        self.pass(APART);
+        self.move_to(at);
+        self.press_with(PointerButton::Secondary);
+        self.settle();
+    }
+
+    pub(crate) fn double_click_at(&mut self, at: Pos2) {
+        self.pass(APART);
+        self.move_to(at);
+        self.press_with(PointerButton::Primary);
+        self.press_with(PointerButton::Primary);
+        self.settle();
+    }
+
+    /// Press at `from`, move to `to` in steps, release.
+    pub(crate) fn drag(&mut self, from: Pos2, to: Pos2) {
+        self.pass(APART);
+        self.move_to(from);
+        let down = self.button(PointerButton::Primary, true);
+        self.frame(vec![down]);
+        for step in 1..=8 {
+            self.pointer = from.lerp(to, step as f32 / 8.0);
+            self.frame(vec![Event::PointerMoved(self.pointer)]);
+        }
+        let up = self.button(PointerButton::Primary, false);
+        self.frame(vec![up]);
+        self.settle();
+    }
+
+    /// Turn the wheel by `delta` points over `at`; negative `y` goes down a list.
+    pub(crate) fn scroll(&mut self, at: Pos2, delta: Vec2) {
+        self.move_to(at);
+        self.frame(vec![Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: self.modifiers,
+        }]);
+        self.settle();
+    }
+
+    // --- keys -------------------------------------------------------------------
+
+    /// Hold `modifiers` through what `act` does.
+    pub(crate) fn holding(&mut self, modifiers: Modifiers, act: impl FnOnce(&mut Self)) {
+        let before = std::mem::replace(&mut self.modifiers, modifiers);
+        self.frame(Vec::new());
+        act(self);
+        self.modifiers = before;
+        self.frame(Vec::new());
+    }
+
+    /// Press and release a chord spelled as the shortcuts are: `Ctrl+Shift+Z`,
+    /// `Escape`, `R`. `Ctrl` is the platform's command key.
+    pub(crate) fn key(&mut self, chord: &str) {
+        let (modifiers, key) = parse_chord(chord).unwrap_or_else(|e| panic!("{e}"));
+        self.press_key(modifiers, key);
+    }
+
+    pub(crate) fn press_key(&mut self, modifiers: Modifiers, key: Key) {
+        let event = |pressed| Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        };
+        let only_command = modifiers.command && !modifiers.alt && !modifiers.shift;
+        // The clipboard's chords reach an app as these and never as a press; a
+        // paste of nothing as its release alone.
+        let mut events = match key {
+            Key::C if only_command => vec![Event::Copy],
+            Key::X if only_command => vec![Event::Cut],
+            Key::V if only_command => {
+                let text = TEST_CLIPBOARD.with_borrow(|t| t.clone());
+                let held = (!text.is_empty()).then_some(Event::Paste(text));
+                held.into_iter().collect()
+            }
+            _ => vec![event(true)],
+        };
+        // A plain key types its character as well.
+        if !modifiers.command && !modifiers.ctrl && !modifiers.alt {
+            let name = key.symbol_or_name();
+            if key == Key::Space {
+                events.push(Event::Text(" ".into()));
+            } else if name.chars().count() == 1 {
+                events.push(Event::Text(match modifiers.shift {
+                    true => name.to_uppercase(),
+                    false => name.to_lowercase(),
+                }));
+            }
+        }
+        self.holding(modifiers, |d| {
+            d.frame(events);
+            d.frame(vec![event(false)]);
+        });
+        self.settle();
+    }
+
+    /// Type `text` into whatever holds the keyboard.
+    pub(crate) fn type_text(&mut self, text: &str) {
+        for c in text.chars() {
+            self.frame(vec![Event::Text(c.to_string())]);
+        }
+        self.settle();
+    }
+
+    // --- controls ---------------------------------------------------------------
+
+    /// What the last frame shows.
+    pub(crate) fn seen(&self) -> Seen {
+        Seen::read(&self.ctx, &self.out)
+    }
+
+    /// The one control that shows `name`: its text, or its icon as `icon:trash`.
+    pub(crate) fn control(&self, name: &str) -> Result<Control, String> {
+        let mut found = self.seen().named(name);
+        match found.len() {
+            1 => Ok(found.remove(0)),
+            0 => Err(format!("no control shows {name:?}")),
+            _ => Err(format!("several controls show {name:?}: {found:#?}")),
+        }
+    }
+
+    /// Whether a run of text on screen reads exactly `text`.
+    pub(crate) fn shows(&self, text: &str) -> bool {
+        self.seen().inks.iter().any(|i| i.text == text)
+    }
+
+    /// Click the one control that shows `name`, which must be enabled.
+    pub(crate) fn click(&mut self, name: &str) {
+        let c = self
+            .control(name)
+            .unwrap_or_else(|e| panic!("{e}\n{}", self.describe()));
+        assert!(c.enabled, "{name:?} is disabled");
+        self.click_at(c.at);
+    }
+
+    /// Put `value` in the field beside or under the label `name`, over what it
+    /// holds, and commit it with Enter.
+    pub(crate) fn try_fill(&mut self, name: &str, value: &str) -> Result<(), String> {
+        let field = self.seen().field(name);
+        let field = field.ok_or_else(|| format!("no field is labelled {name:?}"))?;
+        self.click_at(field.at);
+        self.key("Ctrl+A");
+        self.type_text(value);
+        self.key("Enter");
+        Ok(())
+    }
+
+    /// `try_fill` of a field that must be there.
+    pub(crate) fn fill(&mut self, name: &str, value: &str) {
+        self.try_fill(name, value)
+            .unwrap_or_else(|e| panic!("{e}\n{}", self.describe()));
+    }
+
+    // --- the window and the document --------------------------------------------
+
+    /// Ask the window to close, as its ✕ does.
+    pub(crate) fn close_window(&mut self) {
+        self.frame_with(FRAME, Vec::new(), true);
+        self.settle();
+    }
+
+    /// Where `world` is drawn, in screen points.
+    pub(crate) fn on_canvas(&self, world: Point) -> Pos2 {
+        self.app
+            .to_screen(world, self.app.canvas_rect, self.app.canvas_ppp)
+    }
+
+    /// A point over the inspector's cards, for the wheel.
+    pub(crate) fn on_screen_inspector(&self) -> Pos2 {
+        MastikApp::inspector_column(self.app.canvas_rect).center()
+    }
+
+    /// Drag on the canvas between two world points.
+    pub(crate) fn drag_world(&mut self, from: Point, to: Point) {
+        let (from, to) = (self.on_canvas(from), self.on_canvas(to));
+        self.drag(from, to);
+    }
+
+    /// The layers of the page in front named `name`, back to front.
+    pub(crate) fn layers_named(&self, name: &str) -> Vec<NodeId> {
+        let doc = &self.app.session.doc;
+        let (mut found, mut open) = (Vec::new(), vec![self.app.session.page]);
+        while let Some(id) = open.pop() {
+            let Some(node) = doc.get(id) else { continue };
+            if node.name() == name {
+                found.push(id);
+            }
+            open.extend(node.children().iter().rev());
+        }
+        found
+    }
+
+    /// The document as its file would hold it: two are equal exactly when a save
+    /// of each writes the same bytes.
+    pub(crate) fn bytes(&self) -> Vec<u8> {
+        mastik_core::io::save(&self.app.session.doc).expect("the document saves")
+    }
+
+    /// The document saves, and reads back to the same bytes.
+    pub(crate) fn check_document(&self) -> Result<(), String> {
+        let bytes = mastik_core::io::save_checked(&self.app.session.doc)
+            .map_err(|e| format!("the document does not save: {e}"))?;
+        let back = mastik_core::io::load(&bytes)
+            .map_err(|e| format!("the saved document does not open: {e}"))?;
+        let again = mastik_core::io::save(&back)
+            .map_err(|e| format!("the opened document does not save: {e}"))?;
+        match again == bytes {
+            true => Ok(()),
+            false => Err("the document changes when saved and opened".into()),
+        }
+    }
+
+    /// Undo every step, which must empty the history and give back `first`, the
+    /// document the driver started with, and redo it, which must give back the
+    /// document as it was.
+    pub(crate) fn unwind(&mut self) -> Result<(), String> {
+        // Whatever is open keeps its own undo and may hold an edit not made yet.
+        for _ in 0..4 {
+            self.key("Escape");
+        }
+        let end = self.undoable();
+        let steps = self.app.session.history.done().count();
+        for _ in 0..steps {
+            self.app.undo();
+        }
+        self.settle();
+        if self.app.session.history.done().count() != 0 {
+            return Err(format!("{steps} undos do not empty the history"));
+        }
+        same("undoing every step", &self.first, &self.undoable())?;
+        for _ in 0..steps {
+            self.app.redo();
+        }
+        self.settle();
+        same("redoing every step", &end, &self.undoable())
+    }
+
+    pub(crate) fn open(&mut self, path: &Path) {
+        self.app.open_path(path);
+        self.wait_for("the document to open", |d| {
+            d.app.session.path.as_deref() == Some(path)
+        });
+        self.first = self.undoable();
+    }
+
+    /// `bytes` without what no undo step holds: the document's record of itself
+    /// (its id, name and dates), and the ids of its charts' parts, which are made
+    /// again outside the history and named here by the part each is.
+    fn undoable(&self) -> String {
+        let mut doc = self.app.session.doc.clone();
+        doc.set_meta(Default::default());
+        let bytes = mastik_core::io::save(&doc).expect("the document saves");
+        let mut json: serde_json::Value = serde_json::from_slice(&bytes).expect("JSON");
+        let mut parts = Vec::new();
+        for node in json["nodes"].as_array_mut().into_iter().flatten() {
+            let id = node["id"].as_str().unwrap_or_default().to_owned();
+            let Some(chart) = node.get_mut("chart").and_then(|c| c.as_object_mut()) else {
+                continue;
+            };
+            // Counts every id the chart has ever given a part.
+            chart.remove("minted");
+            for part in chart
+                .get("parts")
+                .and_then(|p| p.as_array())
+                .into_iter()
+                .flatten()
+            {
+                let name = format!("{id} {}", part[0]).replace('"', "'");
+                parts.push((part[1].to_string(), format!("\"{name}\"")));
+            }
+        }
+        let mut text = json.to_string();
+        for (id, name) in parts {
+            text = text.replace(&id, &name);
+        }
+        // The file lists its layers by id.
+        let mut json: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+        if let Some(nodes) = json["nodes"].as_array_mut() {
+            nodes.sort_by_cached_key(|n| n["id"].to_string());
+        }
+        serde_json::to_string_pretty(&json).expect("JSON")
+    }
+
+    /// The controls on screen, a line each.
+    pub(crate) fn describe(&self) -> String {
+        self.seen().describe()
+    }
+}
+
+/// Whether `what` gives back the document `want`, else the first lines that differ.
+fn same(what: &str, want: &str, got: &str) -> Result<(), String> {
+    if want == got {
+        return Ok(());
+    }
+    let (want, got): (Vec<&str>, Vec<&str>) = (want.lines().collect(), got.lines().collect());
+    let at = want.iter().zip(&got).take_while(|(a, b)| a == b).count();
+    let near = |lines: &[&str]| {
+        let from = at.saturating_sub(8).min(lines.len());
+        lines[from..(at + 8).min(lines.len())].join("\n")
+    };
+    Err(format!(
+        "{what} does not give the document back, from line {}:\n{}\n--- but\n{}",
+        at + 1,
+        near(&want),
+        near(&got)
+    ))
+}
+
+/// Run a second window's frame inside the first's, as eframe does. It takes no
+/// input and no picture shows it.
+fn second_window(ctx: &egui::Context, mut window: egui::ImmediateViewport<'_>) {
+    let mut input = egui::RawInput {
+        viewport_id: window.ids.this,
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+        time: Some(ctx.input(|i| i.time)),
+        ..Default::default()
+    };
+    for id in [window.ids.parent, window.ids.this] {
+        input.viewports.entry(id).or_default();
+    }
+    let _ = ctx.run_ui(input, |ui| (window.viewport_ui_cb)(ui));
+}
+
+/// `Ctrl+Shift+Z` as egui spells it.
+pub(crate) fn parse_chord(chord: &str) -> Result<(Modifiers, Key), String> {
+    let mut modifiers = Modifiers::NONE;
+    let mut parts: Vec<&str> = chord.split('+').collect();
+    let last = parts.pop().unwrap_or_default();
+    for part in parts {
+        modifiers |= match part {
+            "Ctrl" if cfg!(target_os = "macos") => Modifiers::MAC_CMD | Modifiers::COMMAND,
+            "Ctrl" => Modifiers::CTRL | Modifiers::COMMAND,
+            "Shift" => Modifiers::SHIFT,
+            "Alt" => Modifiers::ALT,
+            _ => return Err(format!("{part:?} in {chord:?} is no modifier")),
+        };
+    }
+    let key = Key::from_name(last).ok_or_else(|| format!("{last:?} in {chord:?} is no key"))?;
+    Ok((modifiers, key))
+}
