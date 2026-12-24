@@ -1608,13 +1608,17 @@ impl MastikApp {
         if resp.drag_started()
             && let Some(p) = resp.interact_pointer_pos()
         {
-            let world = self.to_world(p, rect, ppp);
             match owner {
                 Owner::Pan => self.doc_now.drag = Drag::Pan,
                 // Includes a slice's own handles, under the Slice tool.
                 Owner::Handle(_) => self.begin_select_drag(ui, p, rect, ppp, &handles, shift),
                 // The start corner takes the grid but no constraint: no extent yet.
-                _ if self.tool.drags_a_box() => self.begin_create(self.pixel_point(world)),
+                // Where the press landed, not past egui's drag threshold.
+                _ if self.tool.drags_a_box() => {
+                    let press = ui.input(|i| i.pointer.press_origin()).unwrap_or(p);
+                    let world = self.to_world(press, rect, ppp);
+                    self.begin_create(self.pixel_point(world));
+                }
                 _ if self.tool.selects() => {
                     self.begin_select_drag(ui, p, rect, ppp, &handles, shift);
                 }
@@ -9553,6 +9557,26 @@ mod flex_canvas_tests {
         mac_cmd: false,
         command: true,
     };
+
+    /// A drawn shape starts where the press landed, not where the pointer stood when
+    /// egui called it a drag. flip: `begin_create` handed the pointer's place → fails
+    /// at the corner, a step along the drag.
+    #[test]
+    fn a_drawn_shape_starts_where_the_press_landed() {
+        let ctx = crate::theme::test_context();
+        let (mut app, ..) = app_with_a_row(&ctx);
+        app.choose_tool(Tool::Rect);
+        drag(
+            &ctx,
+            &mut app,
+            Point::new(420.0, 250.0),
+            Point::new(580.0, 330.0),
+        );
+        let drawn = app.session.selection.single().expect("the drawn shape");
+        let bounds = app.session.resolved.world_bounds(drawn);
+        // The far corner may snap; the first is the press's.
+        assert_eq!(bounds.map(|b| b.origin()), Some(Point::new(420.0, 250.0)));
+    }
 
     /// The pen armed with a run in flight on open canvas: a corner at (450, 50)
     /// and a smooth anchor at (520, 50) whose handles reach 30 either way.
