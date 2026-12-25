@@ -307,32 +307,46 @@ fn without_components_instances_become_plain_layers() {
     assert_eq!(census(&f.doc).components, 0);
 }
 
-/// Without components, a main that played in view becomes a frame playing over
-/// time, the one drive a plain frame may hold, with its other settings kept.
-/// flip: `unmade_components` without its timeline rewrite → fails at "over time".
+/// Without components, a main that played or started in view becomes a frame
+/// playing over time from the ordinary start, which is all a plain frame may hold,
+/// with its other settings kept.
+/// flip: `unmade_components` without its drive rewrite → fails at "over time";
+/// without its start rewrite → the first `trim` with that start is refused.
 #[test]
 fn without_components_an_in_view_main_plays_over_time() {
-    use mastik_core::motion::{Drive, Timeline, ViewRange};
-    let mut f = fixture();
-    let in_view = Timeline {
-        drive: Drive::View(ViewRange::Cover),
-        ..Timeline::default()
-    };
-    f.doc
-        .apply(&mastik_core::Transaction(vec![Operation::SetTimeline {
-            id: f.m,
-            timeline: Some(in_view),
-        }]))
-        .expect("a main plays in view");
-    trim(&mut f, |k| k.components = false);
-    assert_eq!(
-        f.doc.get(f.m).unwrap().timeline(),
-        Some(&Timeline {
-            drive: Drive::Time,
-            ..in_view
-        }),
-        "over time"
-    );
+    use mastik_core::motion::{Drive, Start, Timeline, ViewRange};
+    for (drive, start) in [
+        (Drive::View(ViewRange::Cover), Start::WithTransition),
+        (Drive::View(ViewRange::Cover), Start::InView),
+        (Drive::Time, Start::InView),
+    ] {
+        let mut f = fixture();
+        let in_view = Timeline {
+            drive,
+            start,
+            length_ms: 700,
+            ..Timeline::default()
+        };
+        f.doc
+            .apply(&mastik_core::Transaction(vec![Operation::SetTimeline {
+                id: f.m,
+                timeline: Some(in_view),
+            }]))
+            .expect("a main plays and starts in view");
+        trim(&mut f, |k| k.components = false);
+        assert_eq!(
+            f.doc.get(f.m).unwrap().timeline(),
+            Some(&Timeline {
+                drive: Drive::Time,
+                start: match start {
+                    Start::InView => Start::default(),
+                    kept => kept,
+                },
+                ..in_view
+            }),
+            "over time: {drive:?}, {start:?}"
+        );
+    }
 }
 
 /// Without variables, a bound fill becomes the colour it drew, and the table

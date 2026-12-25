@@ -248,17 +248,18 @@ fn unmade_components(doc: &Document) -> Vec<Operation> {
                 id,
                 component: false,
             });
-            // Only a main plays in view; the frame it becomes plays over time.
-            if let Some(t) = n
-                .timeline
-                .filter(|t| matches!(t.drive, crate::motion::Drive::View(_)))
-            {
+            // Only a main plays or starts in view; the frame it becomes plays over
+            // time, from the ordinary start.
+            if let Some(mut t) = n.timeline.filter(|t| t.check_owner(false).is_err()) {
+                if matches!(t.drive, crate::motion::Drive::View(_)) {
+                    t.drive = crate::motion::Drive::Time;
+                }
+                if t.start == crate::motion::Start::InView {
+                    t.start = crate::motion::Start::default();
+                }
                 ops.push(Operation::SetTimeline {
                     id,
-                    timeline: Some(crate::motion::Timeline {
-                        drive: crate::motion::Drive::Time,
-                        ..t
-                    }),
+                    timeline: Some(t),
                 });
             }
         }
