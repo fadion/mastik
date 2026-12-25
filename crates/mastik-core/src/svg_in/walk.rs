@@ -33,8 +33,13 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             return;
         }
         self.depth += 1;
-        for child in el.children().filter(roxmltree::Node::is_element) {
-            self.node(child, parent, inherited);
+        for child in el.children() {
+            if !self.visit(1) {
+                break;
+            }
+            if child.is_element() {
+                self.node(child, parent, inherited);
+            }
         }
         self.depth -= 1;
     }
@@ -193,10 +198,18 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         self.ops.push(op);
     }
 
-    /// Whether the node budget is spent ([`MAX_SVG_NODES`]). Asked at the top of
-    /// [`Self::node_ignoring`], not at each push, so the last element built is whole.
+    /// Charge `nodes` XML nodes about to be walked to [`MAX_SVG_VISITS`]; `false`,
+    /// with the skip reported, once that budget is spent.
+    pub(super) fn visit(&mut self, nodes: usize) -> bool {
+        self.visited = self.visited.saturating_add(nodes);
+        !self.out_of_budget()
+    }
+
+    /// Whether the node budget ([`MAX_SVG_NODES`]) or the walk's ([`MAX_SVG_VISITS`])
+    /// is spent. Asked at the top of [`Self::node_ignoring`], not at each push, so the
+    /// last element built is whole.
     fn out_of_budget(&mut self) -> bool {
-        if self.created >= MAX_SVG_NODES {
+        if self.created >= MAX_SVG_NODES || self.visited > MAX_SVG_VISITS {
             self.skip("too many elements");
             return true;
         }
@@ -238,7 +251,14 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
     ) -> Option<NodeId> {
         // An element of another namespace is not SVG's, and SVG renders none of it.
         let foreign = el.tag_name().namespace().is_some_and(|ns| ns != SVG_NS);
-        if foreign || self.out_of_budget() || self.collapsed(el) {
+        // Definitions are read by lookup, never walked: `<symbol>` is drawn only
+        // through a `<use>`, `clipPath` and `mask` are registered by id wherever they
+        // sit. Turned away before their style is resolved, which is the walk's cost.
+        let defines = matches!(
+            el.tag_name().name(),
+            "defs" | "title" | "desc" | "metadata" | "symbol" | "style" | "clipPath" | "mask"
+        );
+        if foreign || defines || self.out_of_budget() || self.collapsed(el) {
             return None;
         }
         let mut style = resolve(el, inherited, &self.gradients);
@@ -315,6 +335,9 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                     name: element_name(el),
                 });
                 self.chrome(el, id, style.current, false, None);
+                if !self.visit(el.children().count()) {
+                    return Some(id);
+                }
                 let branches: Vec<_> = el.children().filter(roxmltree::Node::is_element).collect();
                 let passes = |b: &roxmltree::Node<'_, '_>| {
                     b.attribute("requiredExtensions")
@@ -327,12 +350,6 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                     self.node(*b, id, &style);
                 }
                 Some(id)
-            }
-            // Definitions are read by lookup, never walked: `<symbol>` is drawn only
-            // through a `<use>`. `clipPath` and `mask` are registered by id wherever they
-            // sit; the unknown-element arm would report a used clip as skipped.
-            "defs" | "title" | "desc" | "metadata" | "symbol" | "style" | "clipPath" | "mask" => {
-                None
             }
             "use" => self.use_element(el, parent, index, &style),
             "rect" => {
@@ -448,11 +465,11 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             }
             // One text node per positioned run — see [`Builder::text`].
             "text" => {
-                if !self.carry(0) {
+                if !self.carry(0) || !self.visit(el.descendants().count()) {
                     return None;
                 }
                 let made = self.text(el, parent, &style);
-                if self.in_clip && !made.is_empty() {
+                if self.in_clip && !made.is_empty() && !self.hides(el, &style) {
                     self.clip_ink += 1;
                 }
                 made.last().copied()
@@ -672,6 +689,8 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             name: element_name(el),
         });
         self.chrome(el, id, style.current, false, None);
+        // What a hidden `<use>` copies clips nothing in, though it is shown itself.
+        let ink = self.clip_ink;
         self.use_depth += 1;
         if target.tag_name().name() == "symbol" {
             self.symbol(el, target, id, style);
@@ -682,6 +701,9 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             self.node(target, id, style);
         }
         self.use_depth -= 1;
+        if self.undisplayed(el) {
+            self.clip_ink = ink;
+        }
         Some(id)
     }
 
@@ -890,19 +912,25 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
     ) -> NodeId {
         let id = self.ids.mint();
         // A shape mask clips with its members' outlines read non-zero, whatever
-        // their fill rule, so an even-odd clip child becomes the outline of the
-        // faces even-odd fills.
-        let kind = match self.in_clip && style.fill_rule == FillRule::EvenOdd {
-            true => even_odd_outline(&kind).unwrap_or(kind),
-            false => kind,
-        };
-        if self.in_clip
-            && !style.hidden
-            && property(el, "display", &self.gradients.css).map(str::trim) != Some("none")
-            && crate::geometry::local_path(&kind)
-                .is_some_and(|p| kurbo::Shape::area(&p).abs() > 1e-9)
-        {
-            self.clip_ink += 1;
+        // their fill rule, so a clip member may take another outline ([`clip`]);
+        // one that encloses nothing is hidden, as the mask would still read it.
+        let (mut kind, mut inkless) = (kind, false);
+        if self.in_clip {
+            let read = self.clip_outlines.read(el.id(), &kind, style.fill_rule);
+            if !read.exact {
+                self.approximate("clip-rule (too many crossings)");
+            }
+            if let Some(outline) = read.kind {
+                if let NodeKind::Path { path, .. } = &outline {
+                    // Refusing stops the walk at its next element, not this one.
+                    self.carry(std::mem::size_of_val(path.elements()));
+                }
+                kind = outline;
+            }
+            inkless = !read.ink;
+            if read.ink && !self.hides(el, style) {
+                self.clip_ink += 1;
+            }
         }
         // `rotate(45)` on a `<rect x="10">` turns about the user origin, not the corner.
         let transform = self.compose(self.transform_of(el), local);
@@ -974,8 +1002,18 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 rule: FillRule::EvenOdd,
             });
         }
-        self.chrome(el, id, style.current, style.hidden, None);
+        self.chrome(el, id, style.current, style.hidden || inkless, None);
         id
+    }
+
+    /// Whether `el` itself says `display: none`.
+    fn undisplayed(&self, el: roxmltree::Node<'_, '_>) -> bool {
+        property(el, "display", &self.gradients.css).map(str::trim) == Some("none")
+    }
+
+    /// Whether a drawn element is hidden, by its `display` or the `visibility` it has.
+    fn hides(&self, el: roxmltree::Node<'_, '_>, style: &Style) -> bool {
+        style.hidden || self.undisplayed(el)
     }
 
     /// `outer * local`, or `local` alone (else the identity), reported, when the
@@ -1101,11 +1139,12 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         let hidden = invisible || hides(prop("display")) || hides(outer("display"));
         // The run's own `filter` wins over the outer element's: the model holds one
         // effect stack per node.
+        let mut primitives = 0;
         let filter = prop("filter").or_else(|| outer("filter")).map(|v| {
-            let read = self
-                .gradients
-                .filter(v)
-                .and_then(|def| effects_of(def, css, current));
+            let read = self.gradients.filter(v).and_then(|def| {
+                primitives = def.children().count();
+                effects_of(def, css, current)
+            });
             (v, read)
         });
         // An inner `<tspan>`'s run takes the outer element's, as for `filter`.
@@ -1115,6 +1154,8 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         let isolate = [prop("isolation"), outer("isolation")]
             .iter()
             .any(|v| v.is_some_and(|v| v.trim() == "isolate"));
+        // Every element naming a filter reads its primitives again.
+        self.visit(primitives);
         if clip_rect {
             self.skip("clip");
         }
@@ -1188,36 +1229,6 @@ fn is_shape(el: roxmltree::Node<'_, '_>) -> bool {
         el.tag_name().name(),
         "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon"
     )
-}
-
-/// `kind`'s outline as a path that fills under non-zero what the outline fills
-/// under even-odd, or `None` when the two rules already agree on it.
-fn even_odd_outline(kind: &NodeKind) -> Option<NodeKind> {
-    use crate::boolean;
-    let outline = crate::geometry::local_path(kind)?;
-    // A subpath crossing itself (a star) is split at its crossings first: the
-    // faces between subpaths are all `regions` can tell apart.
-    let subs = crate::geometry::subpaths(&boolean::untangled(&outline));
-    let (mut kept, mut dropped) = (Vec::new(), false);
-    for face in boolean::regions(&subs)? {
-        let Some(p) = boolean::point_inside(&face.path) else {
-            continue;
-        };
-        match FillRule::EvenOdd.contains(&outline, p) {
-            true => kept.push(face.path),
-            false => dropped |= FillRule::NonZero.contains(&outline, p),
-        }
-    }
-    if !dropped {
-        return None;
-    }
-    let path = boolean::evaluate(crate::node::BoolOp::Union, &kept)?;
-    Some(NodeKind::Path {
-        path,
-        corner_radii: Vec::new(),
-        corner_smoothing: 0.0,
-        mirror: crate::symmetry::PathMirror::NONE,
-    })
 }
 
 /// An opacity: a number, or a percentage (CSS Color 4).

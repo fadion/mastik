@@ -51,16 +51,18 @@
 //! a two-line layer comes back as two layers; rejoining them would invent a line height.
 //!
 //! The files: this one holds the entry point, the scale bake and the shared types;
-//! `walk` the element recursion and the shapes, `text` the `<text>` element, `css`
-//! the styles and the cascade, `paint` the paints and gradients, `filter` the
-//! effect stacks.
+//! `walk` the element recursion and the shapes, `clip` the outlines of clip members,
+//! `text` the `<text>` element, `css` the styles and the cascade, `paint` the paints
+//! and gradients, `filter` the effect stacks.
 
+mod clip;
 mod css;
 mod filter;
 mod paint;
 mod text;
 mod walk;
 
+use clip::*;
 use css::*;
 use filter::*;
 use paint::*;
@@ -88,6 +90,13 @@ const MAX_SVG_NESTING: usize = 64;
 /// instantiating the next twice expands exponentially from a tiny file. 50,000 sits
 /// above real artwork.
 const MAX_SVG_NODES: usize = 50_000;
+
+/// How many XML nodes one import may walk, every copy counted, before the rest is
+/// skipped and reported.
+///
+/// [`MAX_SVG_NODES`] counts what is built, so a `<use>` of ten thousand `<desc/>`
+/// spends one of it and walks them all.
+const MAX_SVG_VISITS: usize = 1_000_000;
 
 /// How many bytes of path and text the import's nodes may carry, all copies counted,
 /// before the rest is skipped and reported.
@@ -652,7 +661,9 @@ pub fn import<'s>(
         ids,
         ops: Vec::new(),
         created: 0,
+        visited: 0,
         carried: 0,
+        clip_outlines: ClipOutlines::default(),
         heads: rustc_hash::FxHashMap::default(),
         child_counts: rustc_hash::FxHashMap::default(),
         shapes: 0,
@@ -1158,8 +1169,12 @@ struct Builder<'a, 'd, 'input> {
     ops: Vec<Operation>,
     /// Nodes emitted, against [`MAX_SVG_NODES`]; unlike [`Self::shapes`] it counts all.
     created: usize,
+    /// XML nodes walked, built from or not, against [`MAX_SVG_VISITS`].
+    visited: usize,
     /// Bytes of path and text the nodes carry, against [`MAX_SVG_CARRIED`].
     carried: usize,
+    /// How each clip member's outline clips, read once however many elements it clips.
+    clip_outlines: ClipOutlines,
     /// Each `<marker>`'s head and drawing span, read once however many strokes name it.
     heads: rustc_hash::FxHashMap<roxmltree::NodeId, Option<(crate::marker::Marker, f64)>>,
     /// Children given to each parent so far, so [`Self::index_in`] is a lookup.

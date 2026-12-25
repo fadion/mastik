@@ -54,7 +54,7 @@ const TIP: Point = Point::new(100.0, 40.0);
 /// A `clip-rule="evenodd"` clip member clips to the faces even-odd fills: the
 /// shape mask reads outlines non-zero, so the star's pentagon must come out a hole.
 ///
-/// flip: `shape` skipping `even_odd_outline` → fails at the centre.
+/// flip: `shape` not taking the outline `ClipOutlines::read` gives → fails at the centre.
 #[test]
 fn an_even_odd_clip_member_clips_its_holes() {
     let (doc, out) = imported(&format!(
@@ -67,6 +67,85 @@ fn an_even_odd_clip_member_clips_its_holes() {
         !FillRule::NonZero.contains(&clip, CENTRE),
         "the pentagon is clipped away"
     );
+}
+
+/// `n` bars crossing `n` others, as one path's subpaths.
+fn bars(n: usize) -> String {
+    (0..n)
+        .map(|i| i * 10 + 3)
+        .map(|at| format!("M0 {at}h1000v4h-1000zM{at} 0v1000h4v-1000z"))
+        .collect()
+}
+
+/// An even-odd clip past the work its faces may take keeps its own outline and is
+/// reported; one inside it is worked out once however many elements name it, and
+/// subpaths that do not overlap cost nothing worth counting.
+///
+/// flip: `ClipOutlines::spend` always answering `true` → the hundred bars never finish.
+/// flip: `ClipOutlines::read` not keeping what it read → fails at "once for all".
+#[test]
+fn an_even_odd_clip_has_a_bound() {
+    let clipped = |d: &str, uses: usize| {
+        let rect = "<rect width=\"200\" height=\"200\" clip-path=\"url(#c)\"/>".repeat(uses);
+        imported(&format!(
+            "<clipPath id=\"c\"><path clip-rule=\"evenodd\" d=\"{d}\"/></clipPath>{rect}"
+        ))
+        .1
+        .approximated
+    };
+    assert_eq!(
+        clipped(&bars(100), 50),
+        vec!["clip-rule (too many crossings)"]
+    );
+    assert!(clipped(&bars(12), 50).is_empty(), "once for all");
+    let squares: String = (0..2_000)
+        .map(|i| format!("M{} {}h5v5h-5z", i % 50 * 10, i / 50 * 10))
+        .collect();
+    assert!(clipped(&squares, 1).is_empty(), "disjoint squares");
+}
+
+/// A clip whose signed areas cancel still encloses something: subpaths wound
+/// against each other, and one crossing itself into two halves.
+///
+/// flip: `ClipOutlines::outline` not splitting a cancelling subpath → fails at the
+/// bow-tie, which has no outline.
+#[test]
+fn a_clip_whose_areas_cancel_still_clips() {
+    for (d, inside, outside) in [
+        ("M0 0h10v10h-10zM20 0v10h10v-10z", (25.0, 5.0), (15.0, 5.0)),
+        ("M0 0L10 10L10 0L0 10Z", (8.0, 5.0), (5.0, 8.0)),
+    ] {
+        let (doc, out) = imported(&format!(
+            "<clipPath id=\"c\"><path d=\"{d}\"/></clipPath>\
+             <rect id=\"target\" width=\"30\" height=\"10\" clip-path=\"url(#c)\"/>"
+        ));
+        let target = named(&doc, &out, "target");
+        assert!(doc.shown_through(target), "{d}: the rect is drawn");
+        let clip = clip_outline(&doc, &out);
+        let has = |p: (f64, f64)| FillRule::NonZero.contains(&clip, Point::new(p.0, p.1));
+        assert!(has(inside) && !has(outside), "{d}: clipped to its shape");
+    }
+}
+
+/// A walk that builds nothing is bounded as one that builds is: ten thousand
+/// `<desc/>` copied through doubling `<use>`s stop, and say so.
+///
+/// flip: `Builder::visit` charging nothing → fails at the note.
+#[test]
+fn a_walk_over_nothing_has_a_bound() {
+    let levels: String = (0..9)
+        .map(|i| {
+            format!(
+                "<g id=\"g{i}\">{}</g>",
+                format!("<use href=\"#g{}\"/>", i + 1).repeat(2)
+            )
+        })
+        .collect();
+    let (_, out) = imported(&format!(
+        "<defs>{levels}<g id=\"g9\">{}</g></defs><use href=\"#g0\"/>",
+        "<desc/>".repeat(10_000)
+    ));
+    assert_eq!(out.skipped, vec!["too many elements"]);
 }
 
 /// `clip-rule` inherits through the document tree, from the `<clipPath>` or a
@@ -120,9 +199,12 @@ fn a_clip_enclosing_nothing_hides_its_element() {
         format!("<g>{r}</g>"),
         "<use href=\"#s\"/>".to_string(),
         "<use href=\"#g\"/>".to_string(),
+        "<use href=\"#shape\" display=\"none\"/>".to_string(),
+        "<path clip-rule=\"evenodd\" d=\"M0 0h9v9h-9zM0 0h9v9h-9z\"/>".to_string(),
     ] {
         let (doc, out) = imported(&format!(
-            "<symbol id=\"s\">{r}</symbol><defs><g id=\"g\">{r}</g></defs>\
+            "<symbol id=\"s\">{r}</symbol><defs><g id=\"g\">{r}</g>\
+             <path id=\"shape\" d=\"{STAR}\"/></defs>\
              <clipPath id=\"c\">{members}</clipPath>\
              <rect id=\"target\" width=\"200\" height=\"200\" clip-path=\"url(#c)\"/>"
         ));
