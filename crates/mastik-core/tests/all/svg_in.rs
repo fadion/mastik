@@ -523,6 +523,25 @@ fn foreign_elements_and_languages() {
     );
 }
 
+/// Definitions written beside the shapes using them, outside `<defs>`, are read by id
+/// and not reported as skipped.
+///
+/// flip: `node_ignoring`'s `defines` without `linearGradient` → fails at the skips.
+#[test]
+fn definitions_outside_defs_are_not_skips() {
+    let (doc, out) = imported(
+        "<linearGradient id=\"l\"><stop offset=\"1\" stop-color=\"red\"/></linearGradient>\
+         <radialGradient id=\"r\"><stop offset=\"1\" stop-color=\"red\"/></radialGradient>\
+         <filter id=\"f\"><feGaussianBlur stdDeviation=\"2\"/></filter>\
+         <marker id=\"m\"><path d=\"M0 0L9 9\"/></marker>\
+         <rect id=\"a\" width=\"9\" height=\"9\" fill=\"url(#l)\" stroke=\"url(#r)\" filter=\"url(#f)\"/>",
+    );
+    assert!(out.skipped.is_empty(), "{:?}", out.skipped);
+    let a = doc.get(named(&doc, &out, "a")).expect("the rect");
+    let painted = (a.paint().fills.len(), a.paint().strokes.len());
+    assert_eq!((painted, a.effects().len()), ((1, 1), 1), "all three used");
+}
+
 /// A root whose namespace is mistyped draws its children, as HTML draws an inline
 /// `<svg>` whatever its `xmlns` says.
 ///

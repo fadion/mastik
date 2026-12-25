@@ -255,11 +255,24 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         let foreign =
             (el.tag_name().namespace()).is_some_and(|ns| ns != SVG_NS && self.root_ns != Some(ns));
         // Definitions are read by lookup, never walked: `<symbol>` is drawn only
-        // through a `<use>`, `clipPath` and `mask` are registered by id wherever they
-        // sit. Turned away before their style is resolved, which is the walk's cost.
+        // through a `<use>`, and the rest are found by id wherever they sit, and
+        // reported where they are used if at all. Turned away before their style is
+        // resolved, which is the walk's cost.
         let defines = matches!(
             el.tag_name().name(),
-            "defs" | "title" | "desc" | "metadata" | "symbol" | "style" | "clipPath" | "mask"
+            "defs"
+                | "title"
+                | "desc"
+                | "metadata"
+                | "symbol"
+                | "style"
+                | "clipPath"
+                | "mask"
+                | "linearGradient"
+                | "radialGradient"
+                | "filter"
+                | "marker"
+                | "pattern"
         );
         if foreign || defines || self.out_of_budget() || self.collapsed(el) {
             return None;
