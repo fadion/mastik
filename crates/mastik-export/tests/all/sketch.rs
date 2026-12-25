@@ -325,6 +325,49 @@ fn line_ends_go_out_as_marker_types_and_read_back() {
     assert_eq!(ends("Bars"), (Marker::Bar, Marker::Circle));
 }
 
+/// A stroke of no width is no border, which the format refuses at 0, on a layer
+/// and on a frame's border layer; the layer's other stroke gives the options.
+/// flip: `paint_into` writing every stroke → the schema refuses it.
+#[test]
+fn a_stroke_of_no_width_is_no_border() {
+    use mastik_core::{Operation, Stroke, Transaction, item::keyed_by_position};
+    let mut f = rich::line_ends();
+    let stroke = |width, dashes: &[f64]| Stroke {
+        width,
+        dashes: dashes.to_vec(),
+        ..Default::default()
+    };
+    let [board, arrows] = ["Board", "Arrows"].map(|n| named(&f.doc, n));
+    let set = |id, strokes: Vec<Stroke>| Operation::SetStrokes {
+        id,
+        strokes: keyed_by_position(strokes),
+    };
+    let edit = Transaction(vec![
+        set(board, vec![stroke(0.0, &[])]),
+        set(arrows, vec![stroke(0.0, &[]), stroke(3.0, &[4.0, 2.0])]),
+    ]);
+    f.doc.apply(&edit).unwrap();
+    f.res = mastik_core::Resolved::rebuild(&f.doc);
+    let out = crate::sketch_schema::export(&f.doc, &f.res, "Bare").unwrap();
+    let all = layers(&unzip(&out.bytes));
+    let style = |name: &str| {
+        let found = all.iter().find(|(_, l)| s(l, "name") == name);
+        found.map(|(_, l)| l["style"].clone())
+    };
+    let line = style("Arrows").expect("the line");
+    let borders = line["borders"].as_array().unwrap();
+    assert_eq!(borders.len(), 1);
+    assert_eq!(borders[0]["thickness"].as_f64(), Some(3.0));
+    let dashes = line["borderOptions"]["dashPattern"].as_array().unwrap();
+    assert_eq!(dashes.len(), 2, "its own dashes");
+    assert!(style("Border").is_none(), "the board draws no border");
+    assert!(
+        !out.approximated.iter().any(|a| a.contains("different")),
+        "{:?}",
+        out.approximated
+    );
+}
+
 /// An Oklab ramp, which Sketch mixes in sRGB, goes as the dense stops that draw
 /// it.
 /// flip: `gradient` writing the ramp's own stops → fails.

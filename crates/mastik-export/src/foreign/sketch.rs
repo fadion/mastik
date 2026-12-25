@@ -713,7 +713,7 @@ impl Writer<'_> {
             .is_some_and(|p| p.fills.iter().any(|f| f.visible));
         let borders = paint
             .as_ref()
-            .is_some_and(|p| p.strokes.iter().any(|s| s.visible));
+            .is_some_and(|p| p.strokes.iter().any(|s| s.visible && s.width > 0.0));
         let under = (fills || clip)
             .then(|| self.frame_rect(id, node, inner, size, "paint", node.name()))
             .flatten()
@@ -821,7 +821,7 @@ impl Writer<'_> {
         let radii = matches!(self.res.used_kind_of(node),
             NodeKind::Artboard { corner_radii, .. } if *corner_radii != Default::default());
         match fills.as_slice() {
-            [f] if paint.strokes.iter().all(|s| !s.visible)
+            [f] if !paint.strokes.iter().any(|s| s.visible && s.width > 0.0)
                 && !radii
                 && node.effects().is_empty() =>
             {
@@ -1046,7 +1046,10 @@ impl Writer<'_> {
             }
         }
         let mut borders = Vec::new();
-        for (i, st) in paint.strokes.iter().enumerate() {
+        // One of no width draws nothing, and Sketch's format takes no such border.
+        let strokes = paint.strokes.iter().enumerate();
+        let strokes: Vec<_> = strokes.filter(|(_, s)| s.width > 0.0).collect();
+        for &(i, st) in &strokes {
             let bound = own.strokes.get(i).and_then(|o| o.brush.var());
             if let Some(mut v) = self.paint(st.brush.drawn(), bound, to_frac, "border") {
                 v["isEnabled"] = json!(st.visible);
@@ -1061,8 +1064,9 @@ impl Writer<'_> {
         }
         st["fills"] = Value::Array(fills);
         st["borders"] = Value::Array(borders);
-        if let Some(first) = paint.strokes.first() {
-            st["borderOptions"] = self.border_options(first, &paint.strokes);
+        let strokes: Vec<&Stroke> = strokes.into_iter().map(|(_, s)| &s.value).collect();
+        if let Some(first) = strokes.first() {
+            st["borderOptions"] = self.border_options(first, &strokes);
             st["miterLimit"] = json!(first.miter_limit.round().max(1.0) as i64);
         }
         st["windingRule"] = json!(match node.fill_rule() {
@@ -1071,10 +1075,9 @@ impl Writer<'_> {
         });
         // Sketch keeps one pair for a layer: the first stroke's.
         if mastik_core::marker::applies(node.kind())
-            && let Some(first) = paint.strokes.first()
+            && let Some(first) = strokes.first()
         {
-            if paint
-                .strokes
+            if strokes
                 .iter()
                 .any(|s| (s.start, s.end) != (first.start, first.end))
             {
@@ -1089,7 +1092,7 @@ impl Writer<'_> {
     }
 
     /// The options every border of a layer shares in Sketch, from its first.
-    fn border_options(&mut self, first: &Stroke, all: &[mastik_core::Keyed<Stroke>]) -> Value {
+    fn border_options(&mut self, first: &Stroke, all: &[&Stroke]) -> Value {
         if all
             .iter()
             .any(|s| s.dashes != first.dashes || s.cap != first.cap || s.join != first.join)
@@ -1470,7 +1473,7 @@ impl Writer<'_> {
         }
         if paint
             .as_ref()
-            .is_some_and(|p| p.strokes.iter().any(|s| s.visible))
+            .is_some_and(|p| p.strokes.iter().any(|s| s.visible && s.width > 0.0))
         {
             self.approximate("Outlined text, drawn without its outline");
         }
