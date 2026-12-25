@@ -2127,7 +2127,11 @@ mod tests {
             s.send(Turn::default()).unwrap();
             let until = Instant::now() + Duration::from_secs(30);
             let mut evs = Vec::new();
-            while !evs.contains(&Event::Alive) && Instant::now() < until {
+            // The first line is told of before the name in it is kept.
+            let heard = |s: &Session, evs: &[Event]| {
+                evs.contains(&Event::Alive) && (!named || s.resumable())
+            };
+            while !heard(&s, &evs) && Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(20));
                 evs.extend(s.poll());
             }
