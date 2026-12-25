@@ -278,6 +278,7 @@ fn play(
     script: &mut Vec<String>,
     mut next: impl FnMut(&Driver, usize) -> Option<String>,
 ) -> Result<Did, String> {
+    note_panics();
     let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut d = Driver::new("monkey");
         let mut did = Did::default();
@@ -305,8 +306,40 @@ fn play(
         let said = panic.downcast_ref::<String>().map(String::as_str);
         let said = said.or(panic.downcast_ref::<&str>().copied());
         let line = said.and_then(|s| s.lines().next()).unwrap_or_default();
-        Err(format!("panicked: {line}"))
+        Err(format!("{PANICKED}{}: {line}", PANIC_PLACE.take()))
     })
+}
+
+/// How a panic's fault begins, before its place and message.
+const PANICKED: &str = "panicked at ";
+
+thread_local! {
+    /// Where this thread last panicked, as `file:line`.
+    static PANIC_PLACE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// Note where each panic is, beside what the hook in place does with it.
+fn note_panics() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let before = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let place = info.location();
+            let place = place.map(|l| format!("{}:{}", l.file(), l.line()));
+            PANIC_PLACE.set(place.unwrap_or_default());
+            before(info);
+        }));
+    });
+}
+
+/// What failed: a panic by its place, whatever it said; anything else by its
+/// words, without the line of the file it showed at or any count.
+fn kind(why: &str) -> String {
+    if let Some(panic) = why.strip_prefix(PANICKED) {
+        return panic.split(": ").next().unwrap_or_default().to_owned();
+    }
+    let what = why.split(", from line").next().unwrap_or_default();
+    what.replace(|c: char| c.is_ascii_digit(), "")
 }
 
 /// Run `acts` random commands from `seed`. Answers what they did, or the failure
@@ -339,11 +372,6 @@ fn run(seed: u64, acts: usize) -> Result<Did, String> {
 /// Leave out of `script` whatever it fails the same way without, for a minute at
 /// most: halves first, then smaller runs of commands, then each.
 fn shrink(mut script: Vec<String>, mut why: String) -> (Vec<String>, String) {
-    // What failed, without the place in the file it showed at or any count.
-    let kind = |why: &str| {
-        let what = why.split(", from line").next().unwrap_or_default();
-        what.replace(|c: char| c.is_ascii_digit(), "")
-    };
     let start = std::time::Instant::now();
     let mut size = script.len() / 2;
     while size > 0 {
@@ -364,6 +392,24 @@ fn shrink(mut script: Vec<String>, mut why: String) -> (Vec<String>, String) {
         size /= 2;
     }
     (script, why)
+}
+
+/// Shrinking takes a shorter script only for the same fault: another panic, or
+/// another field undone wrong, is another.
+/// flip: `kind` reading a panic by its message → fails at "two panics".
+#[test]
+fn two_faults_that_read_alike_are_told_apart() {
+    let fault = |at: &str, field: &str| {
+        let panic = format!("{PANICKED}src/{at}: called `Option::unwrap()` on a `None` value");
+        let undo = "undoing every step does not give the document back at";
+        [panic, format!("{undo} {field}, from line {at}:\n{{")]
+    };
+    let [panic, undo] = fault("a.rs:12", "\"fills\"");
+    let [other_panic, other_undo] = fault("a.rs:90", "\"name\"");
+    assert_ne!(kind(&panic), kind(&other_panic), "two panics");
+    assert_ne!(kind(&undo), kind(&other_undo), "two fields");
+    let [_, elsewhere] = fault("a.rs:90", "\"fills\"");
+    assert_eq!(kind(&undo), kind(&elsewhere), "one field, further down");
 }
 
 /// A short run from each start with every test run.

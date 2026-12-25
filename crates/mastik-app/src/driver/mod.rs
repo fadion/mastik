@@ -898,8 +898,11 @@ fn same(what: &str, want: &Document, got: &Document) -> Result<(), String> {
         let from = at.saturating_sub(8).min(lines.len());
         lines[from..(at + 8).min(lines.len())].join("\n")
     };
+    // What differs, which tells one fault from another (`monkey::kind`).
+    let line = want.get(at).or(got.get(at)).copied().unwrap_or_default();
+    let field = line.split(':').next().unwrap_or_default().trim();
     Err(format!(
-        "{what} does not give the document back, from line {}:\n{}\n--- but\n{}",
+        "{what} does not give the document back at {field}, from line {}:\n{}\n--- but\n{}",
         at + 1,
         near(&want),
         near(&got)
