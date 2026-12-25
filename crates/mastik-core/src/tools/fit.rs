@@ -251,9 +251,15 @@ fn unit(v: Vec2) -> Vec2 {
 fn fit_run(pts: &[Point], t1: Vec2, t2: Vec2, accuracy: f64, depth: u32, out: &mut BezPath) {
     let (first, last) = (pts[0], pts[pts.len() - 1]);
     let span = (last - first).hypot();
-    // Two points: the chord, as a cubic.
+    // Two points: a cubic along the tangents, or the chord itself where that bows
+    // out past the accuracy, there being no point left to split at.
     if pts.len() <= 2 {
-        out.curve_to(first + t1 * span / 3.0, last + t2 * span / 3.0, last);
+        let bowed = CubicBez::new(first, first + t1 * span / 3.0, last + t2 * span / 3.0, last);
+        let (a, b) = match max_error(pts, &[0.0, 1.0], &bowed).0 <= accuracy {
+            true => (bowed.p1, bowed.p2),
+            false => (first.lerp(last, 1.0 / 3.0), first.lerp(last, 2.0 / 3.0)),
+        };
+        out.curve_to(a, b, last);
         return;
     }
     // A recursion that is not converging, as on a trail a shake past the accuracy

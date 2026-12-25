@@ -3,7 +3,8 @@
 //! backtrack, pause, nearly close, are tiny, straight or very long, and seeded
 //! random ones. Each fit is checked against what it promises rather than a
 //! stored answer: every sample lies within the accuracy of the curve, the curve
-//! strays no more than a few accuracies from the trail, the corners are kept (the
+//! keeps to the trail between them (as closely for the fit alone, within a few
+//! accuracies once the pencil has straightened it), the corners are kept (the
 //! ones the stroke turns at and the ones it is told to keep), no cubic loops wider
 //! than the accuracy, and it is one subpath, open or closed as asked, from the
 //! stroke's first sample to its last.
@@ -333,8 +334,8 @@ fn to_trail(edges: &[(Point, Point)], p: Point) -> f64 {
 }
 
 /// Everything a fit of `s` promises and `fitted` breaks, the samples allowed
-/// `reach` of it.
-fn fit_case(s: &Stroke, fitted: &BezPath, reach: f64) -> Vec<String> {
+/// `reach` of it and the curve `stray` of the trail.
+fn fit_case(s: &Stroke, fitted: &BezPath, reach: f64, stray: f64) -> Vec<String> {
     let mut out = Vec::new();
     let pts = &s.points;
     let n = pts.len();
@@ -383,7 +384,7 @@ fn fit_case(s: &Stroke, fitted: &BezPath, reach: f64) -> Vec<String> {
             at.x, at.y
         ));
     }
-    // The curve strays no further from the trail.
+    // The curve keeps by the trail between them.
     let mut edges: Vec<(Point, Point)> = pts.windows(2).map(|w| (w[0], w[1])).collect();
     if closed {
         edges.push((pts[n - 1], pts[0]));
@@ -398,10 +399,13 @@ fn fit_case(s: &Stroke, fitted: &BezPath, reach: f64) -> Vec<String> {
             }
         }
     }
-    if far.0 > 2.5 * s.accuracy {
+    if far.0 > stray {
         out.push(format!(
-            "the curve strays {:.3} from the trail at ({:.1}, {:.1})",
-            far.0, far.1.x, far.1.y
+            "the curve strays {:.3} from the trail at ({:.1}, {:.1}), {:.2} accuracies",
+            far.0,
+            far.1.x,
+            far.1.y,
+            far.0 / s.accuracy
         ));
     }
     // Kept corners are anchors where the samples were; sharp turns keep one near.
@@ -462,13 +466,24 @@ fn self_crossing(c: &mastik_core::kurbo::CubicBez) -> Option<(Point, f64)> {
     None
 }
 
+/// [`fit_case`] for the fit alone: every sample within the accuracy, and the curve
+/// between two of them too, but for a peak between the three places it is checked at.
+fn alone_case(s: &Stroke, fitted: &BezPath) -> Vec<String> {
+    fit_case(s, fitted, s.accuracy + 1e-9, 1.1 * s.accuracy)
+}
+
+/// [`fit_case`] for the pencil, whose straightening moves a curve further.
+fn pencil_case(s: &Stroke, fitted: &BezPath) -> Vec<String> {
+    fit_case(s, fitted, 1.25 * s.accuracy + 1e-9, 2.5 * s.accuracy)
+}
+
 /// What the pencil draws keeps the fit's promises. Its lines are straightened
 /// after the fit, which may move them a quarter of the accuracy further.
 #[test]
 fn the_pencil_keeps_its_promises() {
     common::run_all(&inputs(), |s: &Stroke| {
         let fitted = freehand_outline(&s.points, s.closed, &s.corners, s.accuracy);
-        fit_case(s, &fitted, 1.25 * s.accuracy + 1e-9)
+        pencil_case(s, &fitted)
     });
 }
 
@@ -484,7 +499,7 @@ fn the_fit_keeps_its_promises() {
             true => fit_closed(&s.points, s.accuracy, FREEHAND_CORNER_DEG),
             false => fit_open(&s.points, s.accuracy, FREEHAND_CORNER_DEG),
         };
-        fit_case(s, &fitted, s.accuracy + 1e-9)
+        alone_case(s, &fitted)
     });
 }
 
@@ -516,7 +531,8 @@ fn the_pencil_reduces_strokes() {
 ///
 /// flip: `max_error` without `cubic_loop` → fails at "loops"; without its check
 /// between samples → "strays" (seeds 1970 and 2208); `fit_run` drawing the chord
-/// when its depth runs out → "the sample" (seed 14077); `straightened` taking a
+/// when its depth runs out → "the sample" (seed 14077), and curving between two
+/// points whatever the bow → "strays" (seed 1231); `straightened` taking a
 /// handle past an end as on the chord → "the sample", pencil only (seed 82).
 #[test]
 fn a_shake_past_the_accuracy_keeps_the_promises() {
@@ -531,9 +547,9 @@ fn a_shake_past_the_accuracy_keeps_the_promises() {
             false => fit_open(&s.points, s.accuracy, FREEHAND_CORNER_DEG),
         };
         let pencil = freehand_outline(&s.points, s.closed, &s.corners, s.accuracy);
-        let mut out = fit_case(s, &fitted, s.accuracy + 1e-9);
+        let mut out = alone_case(s, &fitted);
         out.extend(
-            fit_case(s, &pencil, 1.25 * s.accuracy + 1e-9)
+            pencil_case(s, &pencil)
                 .into_iter()
                 .map(|e| format!("pencil: {e}")),
         );
