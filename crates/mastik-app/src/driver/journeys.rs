@@ -240,7 +240,9 @@ fn text_being_typed_survives_a_tab_switch() {
     d.key("T");
     let end = d.on_canvas(Point::new(290.0, 460.0));
     d.click_at(end);
+    let tool = d.app.tool;
     d.type_text(" rocks");
+    assert_eq!(d.app.tool, tool, "typing R picks no tool");
     let text_tab = d.app.front_tab();
 
     // The tab strip's `+`; the other is the Pages pane's.
@@ -408,7 +410,9 @@ fn the_palette_runs_a_command_on_the_selection() {
     let mut d = Driver::new("palette");
     let id = draw_a_rect(&mut d, (20.0, 20.0), (120.0, 100.0));
     d.key("Ctrl+K");
+    let tool = d.app.tool;
     d.type_text("rename");
+    assert_eq!(d.app.tool, tool, "typing R picks no tool");
     d.key("Escape");
     assert_eq!(steps(&d), 1, "Escape runs nothing");
     d.key("Ctrl+K");

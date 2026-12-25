@@ -316,13 +316,7 @@ impl Driver {
     }
 
     pub(crate) fn press_key(&mut self, modifiers: Modifiers, key: Key) {
-        let event = |pressed| Event::Key {
-            key,
-            physical_key: None,
-            pressed,
-            repeat: false,
-            modifiers,
-        };
+        let event = |pressed| key_event(modifiers, key, pressed);
         let only_command = modifiers.command && !modifiers.alt && !modifiers.shift;
         // The clipboard's chords reach an app as these and never as a press; a
         // paste of nothing as its release alone.
@@ -355,10 +349,20 @@ impl Driver {
         self.settle();
     }
 
-    /// Type `text` into whatever holds the keyboard.
+    /// Type `text` into whatever holds the keyboard: each character with the press
+    /// that makes it, so typing that sets off a shortcut shows. One no key makes
+    /// comes alone, as an input method sends it.
     pub(crate) fn type_text(&mut self, text: &str) {
         for c in text.chars() {
-            self.frame(vec![Event::Text(c.to_string())]);
+            let typed = Event::Text(c.to_string());
+            let Some((modifiers, key)) = key_of(c) else {
+                self.frame(vec![typed]);
+                continue;
+            };
+            let before = std::mem::replace(&mut self.modifiers, modifiers);
+            self.frame(vec![key_event(modifiers, key, true), typed]);
+            self.frame(vec![key_event(modifiers, key, false)]);
+            self.modifiers = before;
         }
         self.settle();
     }
@@ -893,6 +897,52 @@ fn second_window(ctx: &egui::Context, mut window: egui::ImmediateViewport<'_>) {
         input.viewports.entry(id).or_default();
     }
     let _ = ctx.run_ui(input, |ui| (window.viewport_ui_cb)(ui));
+}
+
+fn key_event(modifiers: Modifiers, key: Key, pressed: bool) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers,
+    }
+}
+
+/// The press that types `c` on a US keyboard, as egui-winit reports it: by the
+/// character where egui has a key of that name, else by the key's place.
+fn key_of(c: char) -> Option<(Modifiers, Key)> {
+    let shifted = c.is_ascii_uppercase() || "~!@#$%^&*()_+{}|:\"<>?".contains(c);
+    let place = match c {
+        '~' => "`",
+        '@' => "2",
+        '#' => "3",
+        '$' => "4",
+        '%' => "5",
+        '^' => "6",
+        '&' => "7",
+        '*' => "8",
+        '(' => "9",
+        ')' => "0",
+        '_' => "-",
+        '"' => "'",
+        '<' => ",",
+        '>' => ".",
+        _ => {
+            return Some((
+                shift_if(shifted),
+                Key::from_name(c.encode_utf8(&mut [0; 4]))?,
+            ));
+        }
+    };
+    Some((shift_if(shifted), Key::from_name(place)?))
+}
+
+fn shift_if(on: bool) -> Modifiers {
+    match on {
+        true => Modifiers::SHIFT,
+        false => Modifiers::NONE,
+    }
 }
 
 /// `Ctrl+Shift+Z` as egui spells it.
