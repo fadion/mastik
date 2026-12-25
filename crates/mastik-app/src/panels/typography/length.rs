@@ -78,8 +78,8 @@ pub(super) fn length_field(
         // settled the number: a scrub's, or the frame a typed value loses focus,
         // when the caller reads it back through the preview unchanged. Pinned by
         // `a_scrub_reports_its_value_on_the_release_frame_and_a_click_reports_nothing`.
-        next: (shown != before || resp.drag_stopped() || resp.lost_focus()).then(
-            || match current {
+        next: (shown != before || resp.drag_stopped() || resp.lost_focus()).then_some(
+            match current {
                 Length::Em(_) => Length::Em(shown / 100.0),
                 Length::Px(_) => Length::Px(shown),
             },
@@ -172,12 +172,10 @@ pub(super) fn optional_length_field(
     OptionalLengthEdit {
         // Nothing to write while the field shows "auto"; otherwise `length_field`'s rule.
         next: (current.is_some() && (shown != before || resp.drag_stopped() || resp.lost_focus()))
-            .then(|| {
-                Some(match current {
-                    Some(Length::Em(_)) => Length::Em(shown / 100.0),
-                    _ => Length::Px(shown),
-                })
-            }),
+            .then_some(Some(match current {
+                Some(Length::Em(_)) => Length::Em(shown / 100.0),
+                _ => Length::Px(shown),
+            })),
         immediate: false,
         resp,
     }

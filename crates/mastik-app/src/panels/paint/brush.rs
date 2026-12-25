@@ -398,7 +398,7 @@ fn two_point_offset(from: (Point, f64), to: (Point, f64), q: Point) -> Option<f6
     let reaches = |t: f64| r0 + t * dr >= 0.0;
     if a.abs() < 1e-12 {
         return (b.abs() > 1e-12)
-            .then(|| c / (2.0 * b))
+            .then_some(c / (2.0 * b))
             .filter(|t| reaches(*t));
     }
     let disc = b * b - a * c;

@@ -303,7 +303,7 @@ impl CropShape {
         let r = match (self, self.terms()) {
             (CropShape::Original, _) => {
                 let (w, h) = picture;
-                (w > 0.0 && h > 0.0).then(|| w / h)?
+                (w > 0.0 && h > 0.0).then_some(w / h)?
             }
             (_, Some((a, b))) => f64::from(a) / f64::from(b),
             _ => return None,

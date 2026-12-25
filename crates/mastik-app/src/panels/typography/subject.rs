@@ -408,7 +408,7 @@ impl TypeSubject {
         let size = self.first_size();
         let (u, s) = self.decoration_sizes?;
         let px = if under { u } else { s };
-        (px > 0.0 && size > 0.0).then(|| px / size)
+        (px > 0.0 && size > 0.0).then_some(px / size)
     }
 
     // --- the paragraph scope, mirroring the four above ---------------------

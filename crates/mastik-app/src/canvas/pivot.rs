@@ -440,7 +440,7 @@ pub(crate) use mastik_core::geometry::MIN_EXTENT as ORIGIN_MIN_EXTENT;
 /// line), which the caller dims.
 fn origin_percent(at: Point, box_: KRect) -> (Option<f64>, Option<f64>) {
     let axis = |v: f64, min: f64, extent: f64| {
-        (extent > ORIGIN_MIN_EXTENT).then(|| (v - min) / extent * 100.0)
+        (extent > ORIGIN_MIN_EXTENT).then_some((v - min) / extent * 100.0)
     };
     (
         axis(at.x, box_.x0, box_.width()),

@@ -952,7 +952,7 @@ fn join_covers(prev: [f32; 2], v: [f32; 2], next: [f32; 2], half: f32, p: [f32; 
     let unit = |a: [f32; 2], b: [f32; 2]| {
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
         let l = (dx * dx + dy * dy).sqrt();
-        (l > 1e-6).then(|| [dx / l, dy / l])
+        (l > 1e-6).then_some([dx / l, dy / l])
     };
     let (Some(d1), Some(d2)) = (unit(prev, v), unit(v, next)) else {
         return false;
