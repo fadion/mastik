@@ -261,7 +261,10 @@ impl MastikApp {
         } else if resp.drag_started_by(egui::PointerButton::Primary)
             && let Some(p) = resp.interact_pointer_pos()
         {
-            let world = self.to_world(p, rect, ppp);
+            // egui calls a press a drag only once the pointer has left it, some
+            // letters along in small text.
+            let press = ui.input(|i| i.pointer.press_origin()).unwrap_or(p);
+            let world = self.to_world(press, rect, ppp);
             if let Some(local) = self.text_local(id, world)
                 && let Some(s) = self.doc_now.text.as_mut()
             {
@@ -1594,6 +1597,28 @@ mod begin_over_live_tests {
             Some(NodeKind::Text { content, .. }) => content.to_string(),
             other => panic!("not a text: {other:?}"),
         }
+    }
+
+    /// Dragging across a word selects it from the letter pressed, not from where
+    /// the pointer stood when egui called it a drag.
+    /// flip: `text_mode_input` clicking at the pointer's place → fails, the first
+    /// letters left out.
+    #[test]
+    fn a_text_drag_selects_from_the_press() {
+        let mut d = crate::driver::Driver::new("text-drag");
+        let text = d.layers_named("Text 1")[0];
+        let bounds = d.app.session.resolved.world_bounds(text);
+        let bounds = bounds.expect("the text is on the page");
+        d.app.begin_edit_text(Some(text), None);
+        d.settle();
+        let y = bounds.center().y;
+        // Far enough that its first step is some letters long.
+        d.drag_world(
+            Point::new(bounds.x0 + 1.0, y),
+            Point::new(bounds.x1 + 300.0, y),
+        );
+        let session = d.app.doc_now.text.as_ref().expect("still editing");
+        assert_eq!(session.editor.selected_text(), content(&d.app, text));
     }
 
     /// Opening an edit on another text, or on the same one again, commits the
