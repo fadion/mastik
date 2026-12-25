@@ -257,6 +257,19 @@ fn every_control_of_the_library() {
     });
 }
 
+/// The library folder's button asks for that folder, which under test opens no
+/// window on the machine.
+#[test]
+fn the_library_folder_button_opens_the_folder() {
+    let mut d = Driver::new("reveal");
+    crate::panels::REVEALED.take();
+    d.key("Ctrl+,");
+    d.click("Library");
+    d.click("icon:folder-open");
+    let root = d.root.to_path_buf();
+    assert_eq!(crate::panels::REVEALED.take(), Some(root));
+}
+
 /// Each tab's own controls, the card's title, tabs and buttons with the first.
 #[test]
 #[ignore = "slow, and a step of its own on CI: cargo test -p mastik-app --bin mastik -- driver::sweep --ignored"]

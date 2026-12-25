@@ -76,14 +76,27 @@ pub(crate) use variants::clash_text;
 /// Reveal a folder in the OS file browser; shared by the export card and the
 /// library's Settings card. It opens the folder, not a file, which would launch
 /// whatever program is registered for it. Failure is ignored: the path is still
-/// readable in the field beside the button.
+/// readable in the field beside the button. A test opens nothing and reads the
+/// folder from `REVEALED`.
 pub(crate) fn show_in_file_browser(dir: &std::path::Path) {
-    #[cfg(windows)]
-    let _ = std::process::Command::new("explorer").arg(dir).spawn();
-    #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("open").arg(dir).spawn();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+    #[cfg(test)]
+    REVEALED.set(Some(dir.to_path_buf()));
+    if cfg!(test) {
+        return;
+    }
+    let program = match std::env::consts::OS {
+        "windows" => "explorer",
+        "macos" => "open",
+        _ => "xdg-open",
+    };
+    let _ = std::process::Command::new(program).arg(dir).spawn();
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The folder [`show_in_file_browser`] was last asked for on this thread.
+    pub(crate) static REVEALED: std::cell::RefCell<Option<std::path::PathBuf>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 impl crate::app::MastikApp {
