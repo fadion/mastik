@@ -8,7 +8,7 @@
 
 use crate::session::EditorSession;
 use mastik_core::variant::{self, PropKind, PropValue, Property};
-use mastik_core::{Document, ExportFormat, ExportScale, ExportSpec, NodeId, NodeKind, Operation};
+use mastik_core::{Document, ExportFormat, ExportScale, ExportSpec, NodeId, Operation};
 
 /// What `mastik render` takes, for its refusals and `help render`.
 pub(crate) const USAGE: &str = "usage: mastik render <file.mastik> --component <name> --data <rows.csv> \
@@ -319,11 +319,7 @@ fn render_modes(
         .iter()
         .filter_map(|p| s.doc.get(*p))
         .flat_map(|p| p.children().iter().copied())
-        .filter(|id| {
-            s.doc
-                .get(*id)
-                .is_some_and(|n| matches!(n.kind(), NodeKind::Artboard { .. }))
-        })
+        .filter(|id| mastik_core::query::is_page_frame(&s.doc, *id))
         .collect();
     let base = s.history.undo_depth();
     let mut taken = Vec::new();
@@ -707,7 +703,9 @@ mod tests {
     use mastik_core::kurbo::Size;
     use mastik_core::peniko::Color;
     use mastik_core::variant::{VariantProp, VariantSet};
-    use mastik_core::{Brush, Fill, IdSource, Keyed, Transaction, item::keyed_by_position};
+    use mastik_core::{
+        Brush, Fill, IdSource, Keyed, NodeKind, Transaction, item::keyed_by_position,
+    };
 
     fn args(s: &[&str]) -> Vec<String> {
         s.iter().map(|a| a.to_string()).collect()

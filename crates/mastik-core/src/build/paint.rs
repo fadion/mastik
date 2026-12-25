@@ -1309,11 +1309,12 @@ pub struct Properties {
 
 /// A layer's appearance, or `None` for a kind that has none to give.
 ///
-/// A group is refused: an empty list would arrive at the paste as an instruction
-/// to clear whatever it landed on.
+/// A group is refused, and an unpainted icon frame with it ([`hands_paint_on`]): an
+/// empty list would arrive at the paste as an instruction to clear whatever it
+/// landed on.
 pub fn properties_of(doc: &Document, id: NodeId) -> Option<Properties> {
     let node = doc.get(id)?;
-    if !node.kind().takes_paint() {
+    if !node.kind().takes_paint() || hands_paint_on(doc, id) {
         return None;
     }
     let fills = crate::item::values(&node.paint().fills);

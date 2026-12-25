@@ -233,6 +233,52 @@ fn a_paint_edit_over_an_icons_frame_reaches_its_art() {
     assert!(!mastik_core::query::is_icon_frame(&f.doc, icon), "a main");
 }
 
+fn frame(side: f64) -> NodeKind {
+    NodeKind::Artboard {
+        size: Size::new(side, side),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    }
+}
+
+/// An icon's credit makes a frame an icon only while it holds the art alone: a
+/// card detached from a main an icon grew into, or a frame let out of an icon's
+/// group, is the person's own and stays a page's frame. The credit is still owed
+/// by the art either way.
+/// flip: `is_icon_frame` without its lone-child test → fails at "the art alone"
+/// and "grew"; `ungroup` crediting the frame itself → fails at "what it holds".
+#[test]
+fn an_icons_credit_does_not_make_a_built_frame_an_icon() {
+    use mastik_core::query::{is_icon_frame, is_page_frame};
+    let mut f = F::new();
+    let icon = credit(CreditKind::Icon);
+    let card = f.add(f.root, frame(200.0));
+    f.set_credit(card, icon.clone());
+    assert!(!is_icon_frame(&f.doc, card), "the art alone");
+    let art = f.add(card, rect());
+    assert!(is_icon_frame(&f.doc, card) && !is_page_frame(&f.doc, card));
+    f.add(card, rect());
+    assert!(is_page_frame(&f.doc, card), "grew");
+    assert!(f.doc.get(art).is_some());
+
+    let shape = f.add(f.root, rect());
+    let (tx, g) = build::group(&f.doc, &Resolved::rebuild(&f.doc), &mut f.ids, &[shape]).unwrap();
+    f.commit(tx);
+    f.set_credit(g, icon.clone());
+    let screen = f.add(g, frame(300.0));
+    let held = f.add(screen, rect());
+    let tx = build::ungroup(&f.doc, &Resolved::rebuild(&f.doc), g).unwrap();
+    f.commit(tx);
+    assert!(is_page_frame(&f.doc, screen), "let out as a frame");
+    assert_eq!(f.doc.get(screen).unwrap().credit(), None);
+    assert_eq!(
+        f.doc.get(held).unwrap().credit(),
+        Some(&icon),
+        "what it holds"
+    );
+    assert_eq!(f.doc.get(shape).unwrap().credit(), Some(&icon));
+}
+
 /// A main `m` holding a rect, and an instance of it made by the copy path; the
 /// rect and its copy.
 fn main_and_instance(f: &mut F) -> (NodeId, NodeId) {

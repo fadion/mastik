@@ -571,15 +571,23 @@ fn is_frame(kind: &crate::node::NodeKind) -> bool {
 /// frame or a group is picked as a group is. Never an icon's frame
 /// ([`is_icon_frame`]).
 pub fn is_page_frame(doc: &Document, id: NodeId) -> bool {
+    is_top_frame(doc, id) && !is_icon_frame(doc, id)
+}
+
+/// Whether `id` is any frame sitting directly on its page, an icon's included: what
+/// owns a timeline, which a layer moved onto the page still plays on.
+pub fn is_top_frame(doc: &Document, id: NodeId) -> bool {
     doc.get(id)
         .is_some_and(|n| is_frame(n.kind()) && n.parent().is_some_and(|p| doc.is_page(p)))
-        && !is_icon_frame(doc, id)
 }
 
 /// Whether `id` is the size box an inserted icon came in: a frame carrying the
-/// icon's credit. A layer, not a container: it picks as a group wherever it sits,
-/// and nothing drawn, dropped or pasted lands in it. Made a main or placed as an
-/// instance, it is a component like any other.
+/// icon's credit and holding its art alone. A layer, not a container: it picks as a
+/// group wherever it sits, and nothing drawn, dropped or pasted lands in it. Made a
+/// main or placed as an instance, it is a component like any other.
+///
+/// The credit alone does not say so: it follows the art through *Detach* and
+/// *Ungroup* onto frames a person built, which stay frames.
 pub fn is_icon_frame(doc: &Document, id: NodeId) -> bool {
     doc.get(id).is_some_and(|n| {
         is_frame(n.kind())
@@ -587,6 +595,9 @@ pub fn is_icon_frame(doc: &Document, id: NodeId) -> bool {
                 .is_some_and(|c| c.kind == crate::credit::CreditKind::Icon)
             && !n.component()
             && !crate::component::is_instance_root(doc.node_map(), n)
+            && matches!(n.children(), [art] if doc.get(*art).is_some_and(|a| {
+                !is_frame(a.kind()) && !matches!(a.kind(), crate::node::NodeKind::Text { .. })
+            }))
     })
 }
 

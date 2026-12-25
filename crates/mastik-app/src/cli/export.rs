@@ -515,7 +515,7 @@ pub(crate) fn run_export(e: &OneOff) -> Result<(), String> {
                 .into_iter()
                 .filter_map(|id| {
                     let n = doc.get(id)?;
-                    (doc.shown(id) && matches!(n.kind(), mastik_core::NodeKind::Artboard { .. }))
+                    (doc.shown(id) && mastik_core::query::is_page_frame(&doc, id))
                         .then(|| (n.name().to_string(), vec![id]))
                 })
                 .collect();

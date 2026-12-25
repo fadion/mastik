@@ -1123,7 +1123,7 @@ impl Walk<'_> {
         }
         self.doc
             .self_and_ancestors(id)
-            .find(|x| mastik_core::query::is_page_frame(self.doc, *x))
+            .find(|x| mastik_core::query::is_top_frame(self.doc, *x))
             .unwrap_or(id)
     }
 

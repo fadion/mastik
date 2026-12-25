@@ -333,7 +333,7 @@ pub(crate) fn scope<'a>(doc: &Document, node: &'a Node, shown: Option<NodeId>) -
             out.tracks = mine;
             return out;
         }
-        if mastik_core::query::is_page_frame(doc, n.id()) {
+        if mastik_core::query::is_top_frame(doc, n.id()) {
             out.screen = Some(n.id());
             out.tracks = mine;
             return out;

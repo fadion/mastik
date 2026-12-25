@@ -112,7 +112,7 @@ impl Player {
         }
     }
 
-    /// The copy's first frame, in page order.
+    /// The copy's first screen, in page order; an icon's frame is none.
     fn first_frame(&self) -> Option<NodeId> {
         self.doc.page_ids().find_map(|p| {
             self.doc
@@ -120,7 +120,7 @@ impl Player {
                 .children()
                 .iter()
                 .copied()
-                .find(|c| self.is_frame(*c))
+                .find(|c| mastik_core::query::is_page_frame(&self.doc, *c))
         })
     }
 

@@ -288,10 +288,7 @@ impl MastikApp {
             .map(|p| p.children().to_vec())
             .unwrap_or_default()
             .into_iter()
-            .filter(|id| {
-                doc.get(*id)
-                    .is_some_and(|n| matches!(n.kind(), mastik_core::NodeKind::Artboard { .. }))
-            })
+            .filter(|id| mastik_core::query::is_page_frame(doc, *id))
             .filter_map(|id| Some((id, res.world_bounds(id)?)))
             .collect();
         let view = self.session.camera.viewport(self.canvas_px).view;

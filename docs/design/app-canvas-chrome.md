@@ -1139,14 +1139,17 @@ Open-source icons and stock photos, inserted with their credit (`Node::credit`, 
   fill and no clip, holding the SVG importer's group pinned to scale (`container::scale_pins`), so
   icons of one size line up in a row whatever each one draws. Straight on the page, where a frame is
   a screen, and under a boolean or a mask, which refuse one, it is the group alone.
-  An icon frame (`query::is_icon_frame`: a frame carrying an icon's credit, neither a main nor an
-  instance) is a layer, not a container: it picks as a group does wherever it sits and wears no tag;
+  An icon frame (`query::is_icon_frame`: a frame carrying an icon's credit and holding its art alone,
+  neither a main nor an instance) is a layer, not a container: it picks as a group does wherever it sits and wears no tag;
   nothing drawn, dropped, moved or pasted on the canvas lands in it, nor a guide, but in what holds
   it; its art does not leave it when dragged; and while it has no paint of its own a Fill or Stroke
   edit is its art's (`build::hands_paint_on`). The Scale tool scales its art's strokes with it. Straight
   on the page it is no screen: Present, *Play*'s start, a flow's start, the screen actions'
-  targets and *Export all frames…* leave it out (`query::is_page_frame`), though a link or flow already naming it still plays. *Ungroup* lets the group out with the credit. The
-  layers panel may still put a layer in it. A photo is fetched at Settings' *Photo size* (Openverse serves only the original) and
+  targets and *Export all frames…* leave it out (`query::is_page_frame`), though a link or flow already naming it still plays. It
+  still owns the timeline its keys play on (`query::is_top_frame`), in the exports too. *Ungroup* lets
+  the group out with the credit. The layers panel may still put a layer in it, which makes it an
+  ordinary frame, as is one *Detach* or *Ungroup* left the credit on: the credit follows the art, and
+  a frame someone built with it is theirs. A photo is fetched at Settings' *Photo size* (Openverse serves only the original) and
   embedded. With unlocked shapes or frames selected (not text, a line, a spiral or an arc, nor a
   layer inside an inserted icon, whose one credit is the icon's), a photo's
   click fills them instead (the picture fill or top fill replaced, else a new fill), each a

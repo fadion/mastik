@@ -2365,10 +2365,21 @@ mod paste_target_tests {
         );
         let spec = crate::assets::sets::SetSpec::by_key("lucide").unwrap();
         let credit = crate::assets::place::icon_credit(spec, "2026-11-08");
-        assert!(app.session.commit(Transaction(vec![Operation::SetCredit {
-            id: b,
-            credit: Some(Box::new(credit)),
-        }])));
+        let art = app.session.ids.mint();
+        assert!(app.session.commit(Transaction(vec![
+            Operation::CreateNode {
+                id: art,
+                parent: b,
+                index: 0,
+                kind: NodeKind::Group,
+                transform: None,
+                name: None,
+            },
+            Operation::SetCredit {
+                id: b,
+                credit: Some(Box::new(credit)),
+            },
+        ])));
         assert_ne!(app.move_destination(q, over), Some(b), "a move");
         app.session.selection.set_one(b);
         assert!(

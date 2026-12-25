@@ -1191,6 +1191,43 @@ fn a_group_has_no_properties_to_copy_and_a_frame_does() {
     assert_eq!(props.fills[0].brush, Brush::Solid(GREEN).into());
 }
 
+/// An inserted icon's frame has no paint of its own to copy, as a group has none;
+/// painted, it is copied as a frame is.
+/// flip: `properties_of` without `hands_paint_on` → fails at "its art's".
+#[test]
+fn an_unpainted_icon_frame_has_no_properties_to_copy() {
+    let mut f = Fixture::new();
+    let icon = f.add(
+        f.artboard,
+        NodeKind::Artboard {
+            size: Size::new(24.0, 24.0),
+            corner_radii: RoundedRectRadii::default(),
+            corner_smoothing: 0.0,
+        },
+    );
+    f.add(icon, rect());
+    assert!(build::properties_of(&f.doc, icon).is_some(), "a frame");
+    f.commit(Transaction(vec![Operation::SetCredit {
+        id: icon,
+        credit: Some(Box::new(mastik_core::Credit {
+            kind: mastik_core::CreditKind::Icon,
+            text: "Icons by Lucide, ISC".into(),
+            author: "Lucide".into(),
+            author_url: String::new(),
+            provider: "Lucide".into(),
+            provider_url: String::new(),
+            source_url: String::new(),
+            licence: "ISC".into(),
+            licence_url: String::new(),
+            required: false,
+            inserted: "2026-11-08".into(),
+        })),
+    }]));
+    assert!(build::properties_of(&f.doc, icon).is_none(), "its art's");
+    f.paint(icon, vec![solid_fill(RED)], vec![]);
+    assert!(build::properties_of(&f.doc, icon).is_some(), "painted");
+}
+
 /// **Pasting properties uses the scope each property already has, and the two
 /// scopes differ** — paint reaches *through* a group to the shapes inside, opacity
 /// stops at the outermost member.

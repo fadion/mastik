@@ -1062,6 +1062,108 @@ fn a_nested_root_setting_its_clock_reads_the_one_around_it() {
         rule(&css, ".dot").contains("--m-delay: 0ms;"),
         "the dot sets its own: {css}"
     );
+
+    // The timeline around it starting on entering the view, the row passes its
+    // start too, and the dot waits on that one.
+    f.doc
+        .apply(&Transaction(vec![Operation::SetTimeline {
+            id: outer,
+            timeline: Some(Timeline {
+                length_ms: 2000,
+                start: mastik_core::motion::Start::InView,
+                ..Timeline::default()
+            }),
+        }]))
+        .unwrap();
+    f.res = Resolved::rebuild(&f.doc);
+    let css = file(
+        &Target::Html.export(&f.doc, &f.res, &[f.board]),
+        "styles.css",
+    );
+    let enters = format!(
+        "--m-enter-row-{} play-once",
+        outer.to_wire().replace(':', "-")
+    );
+    let row = rule(&css, ".row");
+    assert!(
+        row.contains(&format!("--p-start: var(--m-start, {enters});")),
+        "the row's start, passed down: {row}"
+    );
+    let dot = rule(&css, "  .dot");
+    assert!(
+        dot.contains(&format!("animation-trigger: var(--p-start, {enters});")),
+        "the row's start: {dot}"
+    );
+}
+
+/// An inserted icon moved out onto the page owns its keys, as the editor and the
+/// player have it, though it is no screen.
+/// flip: `scope` asking `is_page_frame` → fails at "its keys".
+#[test]
+fn an_icon_on_the_page_plays_its_own_keys() {
+    let mut f = fixture(false);
+    let mut ids = IdSource::new(0x47);
+    let (icon, art) = (ids.mint(), ids.mint());
+    let turn = track(
+        Property::Rotation,
+        &[
+            (0, Value::Number(0.0), Ease::default()),
+            (1000, Value::Number(360.0), Ease::default()),
+        ],
+    );
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: icon,
+                parent: f.doc.first_page(),
+                index: 1,
+                kind: NodeKind::Artboard {
+                    size: Size::new(24.0, 24.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: Some(Affine::translate((600.0, 0.0))),
+                name: Some("Spinner".into()),
+            },
+            Operation::CreateNode {
+                id: art,
+                parent: icon,
+                index: 0,
+                kind: rect(20.0, 20.0),
+                transform: None,
+                name: None,
+            },
+            Operation::SetFills {
+                id: art,
+                fills: keyed_by_position([solid(0, 0, 0)]),
+            },
+            Operation::SetCredit {
+                id: icon,
+                credit: Some(Box::new(mastik_core::Credit {
+                    kind: mastik_core::CreditKind::Icon,
+                    text: "Icons by Lucide, ISC".into(),
+                    author: "Lucide".into(),
+                    author_url: String::new(),
+                    provider: "Lucide".into(),
+                    provider_url: String::new(),
+                    source_url: String::new(),
+                    licence: "ISC".into(),
+                    licence_url: String::new(),
+                    required: false,
+                    inserted: "2026-11-08".into(),
+                })),
+            },
+            Operation::SetTracks {
+                id: icon,
+                tracks: keyed_by_position([turn]),
+            },
+        ]))
+        .unwrap();
+    assert!(mastik_core::query::is_icon_frame(&f.doc, icon));
+    f.res = Resolved::rebuild(&f.doc);
+    let out = Target::Html.export(&f.doc, &f.res, &[icon]);
+    let css = file(&out, "styles.css");
+    assert_eq!(css.matches("@keyframes").count(), 1, "its keys: {css}");
 }
 
 /// Three levels of roots that each set their own clock, the middle one keyed

@@ -4974,7 +4974,7 @@ mod export_all_scope_tests {
         crate::theme::install(&ctx);
         let mut app = crate::app::MastikApp::headless(&ctx);
         let root = app.session.doc.first_page();
-        let ids: Vec<_> = (0..5).map(|_| app.session.ids.mint()).collect();
+        let ids: Vec<_> = (0..6).map(|_| app.session.ids.mint()).collect();
         let lucide = crate::assets::sets::SetSpec::by_key("lucide").unwrap();
         let credit = crate::assets::place::icon_credit(lucide, "2026-11-08");
         let frame = |id, parent, index, name: &str| mastik_core::Operation::CreateNode {
@@ -4995,6 +4995,14 @@ mod export_all_scope_tests {
             frame(ids[2], root, 2, "Icons"),
             frame(ids[3], ids[0], 0, "Nested"),
             frame(ids[4], root, 3, "bell"),
+            mastik_core::Operation::CreateNode {
+                id: ids[5],
+                parent: ids[4],
+                index: 0,
+                kind: mastik_core::NodeKind::Group,
+                transform: None,
+                name: None,
+            },
             mastik_core::Operation::SetCredit {
                 id: ids[4],
                 credit: Some(Box::new(credit)),
@@ -5016,6 +5024,31 @@ mod export_all_scope_tests {
         let paths: Vec<String> = app.frames_plan().into_iter().map(|f| f.path).collect();
         // `Frame 1` is the new document's own frame, now last.
         assert_eq!(paths, ["Home.png", "Icons.svg", "Frame 1.png"]);
+
+        // The CLI's `--pdf --frames` writes a page for each of the same frames.
+        let dir =
+            std::env::temp_dir().join(format!("mastik-cli-frames-{}", crate::library::ids::mint()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (src, out) = (dir.join("doc.mastik"), dir.join("out.pdf"));
+        std::fs::write(&src, mastik_core::io::save(&app.session.doc).unwrap()).unwrap();
+        let args = [
+            "export",
+            &src.to_string_lossy(),
+            "--pdf",
+            "--frames",
+            "-o",
+            &out.to_string_lossy(),
+        ]
+        .map(str::to_owned);
+        let crate::Command::Export(one) = crate::parse(&args).unwrap() else {
+            panic!("a one-off export");
+        };
+        crate::cli::export::run_export(&one).expect("it exports");
+        let pdf = std::fs::read(&out).unwrap();
+        let text = String::from_utf8_lossy(&pdf);
+        let pages = text.matches("/Type/Page").count() - text.matches("/Type/Pages").count();
+        assert_eq!(pages, 3, "the CLI's pages");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// *Export frames as one PDF…* takes the frames *Export all frames…* takes, a

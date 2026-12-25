@@ -960,8 +960,9 @@ mod tests {
 
     /// An icon's frame straight on the page is a layer, not a screen: nothing
     /// offers it to link to, start on, present or play, selected or not.
-    /// flip: any of `screens`, `flow_starts`, `presentable_on`, `selected_frame`
-    /// and `start_for` taking every frame → fails at the assertion naming it.
+    /// flip: any of `screens`, `flow_starts`, `presentable_on`, `selected_frame`,
+    /// `start_for` and `flow_start_row` taking every frame → fails at the assertion
+    /// naming it.
     #[test]
     fn an_icons_frame_on_the_page_is_no_screen() {
         use crate::modes::player::start_for;
@@ -992,12 +993,32 @@ mod tests {
             Some(mastik_play::Start::Frame(icon)),
             "fixture: a plain frame there is the first screen"
         );
+        let offers = |app: &mut MastikApp| {
+            let out = ctx.run_ui(Default::default(), |ui| app.flow_start_row(ui, icon));
+            out.shapes.iter().any(|s| match &s.shape {
+                egui::Shape::Text(t) => t.galley.text().contains("Start a flow here"),
+                _ => false,
+            })
+        };
+        assert!(offers(&mut f.app), "fixture: a plain frame offers a flow");
         let spec = crate::assets::sets::SetSpec::by_key("lucide").unwrap();
         let credit = crate::assets::place::icon_credit(spec, "2026-11-08");
-        assert!(f.app.session.commit(Transaction(vec![Operation::SetCredit {
-            id: icon,
-            credit: Some(Box::new(credit)),
-        }])));
+        let art = f.app.session.ids.mint();
+        assert!(f.app.session.commit(Transaction(vec![
+            Operation::CreateNode {
+                id: art,
+                parent: icon,
+                index: 0,
+                kind: NodeKind::Group,
+                transform: None,
+                name: None,
+            },
+            Operation::SetCredit {
+                id: icon,
+                credit: Some(Box::new(credit)),
+            },
+        ])));
+        assert!(!offers(&mut f.app), "`flow_start_row`");
         f.app.session.selection.set(vec![icon]);
 
         let doc = &f.app.session.doc;
