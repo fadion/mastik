@@ -806,6 +806,39 @@ fn removing_from_a_same_wound_source_keeps_its_middle() {
     assert!(!covers(&left, at(115.0, 115.0)), "the face is gone");
 }
 
+/// Removing a face from a bowtie takes it out of the lobe it is in and leaves the
+/// rest of the bowtie as it was.
+/// flip: `uncrossed` answering the outline as it came → `arrange` finds no overlap.
+#[test]
+fn removing_from_a_source_that_crosses_itself_keeps_the_rest() {
+    let mut f = Fixture::new();
+    let path = f.ids.mint();
+    f.commit(Transaction(vec![Operation::CreateNode {
+        id: path,
+        parent: f.frame,
+        index: 0,
+        kind: NodeKind::Path {
+            path: BezPath::from_svg("M0,0 L200,60 L200,0 L0,60 Z").unwrap(),
+            corner_radii: Vec::new(),
+            corner_smoothing: 0.0,
+            mirror: Default::default(),
+        },
+        transform: None,
+        name: Some("Bowtie".into()),
+    }]));
+    let c = f.circle(f.frame, 200.0, 30.0, BLUE, "C");
+    let arr = f.arrange(&[path, c]);
+    let face = arr.region_at(at(190.0, 30.0)).expect("the lobe under C");
+    let res = f.resolved();
+    let (tx, _) = arr.remove(&f.doc, &res, &mut f.ids, &[face]).unwrap();
+    f.commit(tx);
+    let left = f.world(path);
+    assert!(!covers(&left, at(190.0, 30.0)), "the face is gone");
+    assert!(covers(&left, at(10.0, 30.0)), "the other lobe is kept");
+    assert!(covers(&left, at(115.0, 30.0)), "and this one's rest");
+    assert!(!covers(&left, at(100.0, 10.0)), "with nothing between");
+}
+
 /// A circle and a copy of it turned about its centre trace one outline with
 /// other control points: either the arrangement refuses, or its faces are few and
 /// none overlaps another.

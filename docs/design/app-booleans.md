@@ -228,7 +228,10 @@ plain `Path` layers.
   cross. A source whose own fill rule reads them otherwise (same-way nested subpaths under
   non-zero, crossing ones under even-odd; `boolean::filled_faces`) enters the arrangement as its
   subpaths, and a face keeps it only where its rule fills (`filled_regions`); a face nothing fills
-  is no face. Such a solid can come back as more than one face.
+  is no face. Such a solid can come back as more than one face. A source with a subpath that crosses
+  itself (a pentagram, a bowtie) is first restated as the edge of what its rule fills
+  (`shape_builder::uncrossed`, the knife's own reading), since the arithmetic never resolves a
+  subpath's own crossings; what is left of it after an edit is cut from that outline.
 - **Sources** (`shape_builder::arrange`): visible with every ancestor, not effectively locked, not
   picture-filled, not a mask (it paints nothing, and a face cut from it would paint its fill and stop
   clipping), outside any boolean, any instance and any layout (a new or reshaped layer there would
@@ -328,7 +331,9 @@ armed after each cut.
   against their ring); where the layer's fill rule reads its subpaths otherwise
   (`boolean::filled_faces`), or two subpaths fill the same place (`overlapping_faces`: a
   single-operand union leaves such rings crossing), the union of the faces it fills is cut instead
-  (`parted`), so the cut follows only the edges the layer draws. A subpath crossing itself is
+  (`parted`), so the cut follows only the edges the layer draws; those faces keep the thin ones the
+  shape builder drops (`boolean::regions_and_slivers`), since rings overlapping by a hair cross
+  all the same. A subpath crossing itself is
   first split at its crossings into loops that do not (`boolean::untangled`, every point keeping
   its winding), and its outline is then always cut as the faces its rule fills: the union of the
   loops themselves would leave an even-odd pentagram's hole touching its outline at the

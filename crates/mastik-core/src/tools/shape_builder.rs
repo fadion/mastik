@@ -23,7 +23,8 @@ use crate::{Document, IdSource, NodeId, OpError, Operation, Resolved, Transactio
 pub struct Arrangement {
     /// The layers whose outlines were cut, bottom of the stack first.
     pub sources: Vec<NodeId>,
-    /// Each source's outline in world space, in [`Self::sources`]' order.
+    /// Each source's outline in world space, [`uncrossed`], in [`Self::sources`]'
+    /// order.
     outlines: Vec<BezPath>,
     /// Whether each source's fill rule reads its subpaths otherwise than a boolean
     /// operand is read, so what it fills is only the faces it covers.
@@ -251,6 +252,20 @@ pub(crate) fn world_outline(doc: &Document, res: &Resolved, id: NodeId) -> Optio
     Some(res.world_transform(id)? * res.local_path(doc, id)?)
 }
 
+/// `outline` as the edge of what `rule` fills, when a subpath of it crosses itself:
+/// the arithmetic reads an outline even-odd and never resolves a subpath's own
+/// crossings. One that does not cross itself, or cannot be read, is left as it is.
+fn uncrossed(outline: BezPath, rule: crate::FillRule) -> BezPath {
+    let loops = boolean::untangled(&outline);
+    let count = |p: &BezPath| crate::geometry::subpaths(p).len();
+    if count(&loops) == count(&outline) {
+        return outline;
+    }
+    crate::knife::overlapping_faces(&loops, rule, true)
+        .and_then(|faces| boolean::evaluate(BoolOp::Union, &faces))
+        .unwrap_or(outline)
+}
+
 /// Whether `selection` holds two or more closed shapes the arrangement would cut,
 /// or one and an open path or line to cut it — the cheap test a menu row dims on,
 /// with no arithmetic.
@@ -267,9 +282,10 @@ pub fn arrange(
     selection: &[NodeId],
 ) -> Result<Arrangement, Refusal> {
     let (candidates, cutters, left_out) = sources_of(doc, selection);
+    let rule = |id: NodeId| doc.get(id).map(crate::Node::fill_rule).unwrap_or_default();
     let (sources, outlines): (Vec<NodeId>, Vec<BezPath>) = candidates
         .into_iter()
-        .filter_map(|id| Some((id, world_outline(doc, res, id)?)))
+        .filter_map(|id| Some((id, uncrossed(world_outline(doc, res, id)?, rule(id)))))
         .filter(|(id, _)| {
             res.world_transform(*id)
                 .is_some_and(|w| w.determinant() != 0.0)
@@ -300,9 +316,8 @@ pub fn arrange(
         .zip(&sources)
         .zip(&expanded)
         .flat_map(|((outline, id), e)| {
-            let rule = doc.get(*id).map(crate::Node::fill_rule).unwrap_or_default();
             match *e {
-                true => boolean::filled_faces(outline, rule),
+                true => boolean::filled_faces(outline, rule(*id)),
                 false => None,
             }
             .unwrap_or_else(|| vec![outline.clone()])

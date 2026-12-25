@@ -93,6 +93,17 @@ fn shapes() -> Vec<(String, BezPath, FillRule)> {
     };
     let pentagram = common::polygon(&(0..5).map(|k| at(4 * k)).collect::<Vec<_>>());
     let bowtie = common::polygon(&[(0.0, 0.0), (100.0, 60.0), (100.0, 0.0), (0.0, 60.0)]);
+    // An anchor where it crosses itself.
+    let anchored = common::polygon(&[
+        (0.0, 0.0),
+        (50.0, 30.0),
+        (100.0, 60.0),
+        (100.0, 0.0),
+        (0.0, 60.0),
+    ]);
+    // Two squares sharing a band far thinner than any face the shape builder keeps.
+    let mut hair = square(0.0, 0.0, 100.0);
+    hair.extend(square(99.96, 0.0, 100.0).iter());
     let eight = BezPath::from_svg(
         "M0,50 C0,-10 100,110 100,50 C100,-10 0,110 0,50 Z M150,0 C330,120 70,120 250,0 Z",
     )
@@ -117,6 +128,8 @@ fn shapes() -> Vec<(String, BezPath, FillRule)> {
         ("pentagram".into(), pentagram.clone(), FillRule::NonZero),
         ("pentagram even-odd".into(), pentagram, FillRule::EvenOdd),
         ("bowtie".into(), bowtie, FillRule::NonZero),
+        ("bowtie anchored".into(), anchored, FillRule::NonZero),
+        ("overlap by a hair".into(), hair, FillRule::NonZero),
         ("curved eights".into(), eight.clone(), FillRule::NonZero),
         ("curved eights even-odd".into(), eight, FillRule::EvenOdd),
     ]);
@@ -321,7 +334,8 @@ type Case = (BezPath, FillRule, Vec<Point>);
 /// without `overlapping_faces` → the overlapping squares; `cut_piece` sending each
 /// hole to the other loop → the donut; `parted` without `boolean::untangled` →
 /// the bowtie and the curved eights; `overlapping_faces` ignoring `untangled` →
-/// "pentagram even-odd".
+/// "pentagram even-odd", and reading `regions` without the slivers → "overlap by a
+/// hair".
 #[test]
 fn knife_cuts_match_the_oracle() {
     let mut cases: Vec<(String, Case)> = Vec::new();

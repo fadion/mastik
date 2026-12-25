@@ -491,7 +491,7 @@ fn parted(doc: &Document, res: &Resolved, id: NodeId, trail: &[Point]) -> Option
 /// leaves the rings crossing, and the surgery in [`pieces`] needs rings that do not.
 /// A crossing subpath's loops meet at its crossings, where the union of what they
 /// fill can leave a hole touching its outline.
-fn overlapping_faces(
+pub(crate) fn overlapping_faces(
     outline: &BezPath,
     rule: crate::node::FillRule,
     untangled: bool,
@@ -502,7 +502,8 @@ fn overlapping_faces(
     }
     let mut overlap = untangled;
     let mut kept = Vec::new();
-    for face in boolean::regions(&subs)? {
+    // Thin faces too: rings that overlap by a hair cross all the same.
+    for face in boolean::regions_and_slivers(&subs)? {
         let Some(p) = boolean::point_inside(&face.path) else {
             continue;
         };

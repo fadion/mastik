@@ -67,6 +67,13 @@ fn sets() -> Vec<(String, Set)> {
     overlapping.extend(rect(50.0, 50.0, 150.0, 150.0).iter());
     let mut nested = rect(0.0, 0.0, 100.0, 100.0);
     nested.extend(rect(30.0, 30.0, 70.0, 70.0).iter());
+    let at = |k: usize| {
+        let a = k as f64 / 10.0 * std::f64::consts::TAU - std::f64::consts::TAU / 4.0;
+        (100.0 * a.cos(), 100.0 * a.sin())
+    };
+    let pentagram = polygon(&(0..5).map(|k| at(4 * k)).collect::<Vec<_>>());
+    let eights =
+        path("M0,50 C0,-10 100,110 100,50 C100,-10 0,110 0,50 Z M150,0 C330,120 70,120 250,0 Z");
     let mut out = vec![
         plain(
             "venn",
@@ -161,6 +168,47 @@ fn sets() -> Vec<(String, Set)> {
             vec![
                 (nested, FillRule::EvenOdd),
                 (circle((50.0, 50.0), 30.0), FillRule::NonZero),
+            ],
+            Vec::new(),
+        ),
+        // Sources that cross themselves.
+        cut(
+            "pentagram and a circle",
+            vec![
+                (pentagram.clone(), FillRule::NonZero),
+                (circle((0.0, -100.0), 60.0), FillRule::NonZero),
+            ],
+            Vec::new(),
+        ),
+        cut(
+            "pentagram even-odd and a circle",
+            vec![
+                (pentagram.clone(), FillRule::EvenOdd),
+                (circle((0.0, -100.0), 60.0), FillRule::NonZero),
+            ],
+            Vec::new(),
+        ),
+        cut(
+            "a line across a pentagram",
+            vec![(pentagram, FillRule::NonZero)],
+            vec![path("M-150,13 L150,-22")],
+        ),
+        plain(
+            "bowtie and a circle",
+            vec![
+                polygon(&[(0.0, 0.0), (100.0, 60.0), (100.0, 0.0), (0.0, 60.0)]),
+                circle((50.0, 30.0), 20.0),
+            ],
+        ),
+        plain(
+            "curved eights and a square",
+            vec![eights.clone(), rect(60.0, 20.0, 180.0, 60.0)],
+        ),
+        cut(
+            "curved eights even-odd and a square",
+            vec![
+                (eights, FillRule::EvenOdd),
+                (rect(60.0, 20.0, 180.0, 60.0), FillRule::NonZero),
             ],
             Vec::new(),
         ),
@@ -498,7 +546,9 @@ fn builder_case(set: &Set) -> Vec<String> {
 ///
 /// flip: `cut_regions` keeping every face whole → fails at the cutter sets;
 /// `filled_regions` keeping every cover of an expanded source → "even-odd squares
-/// and a circle"; `Arrangement::top_source` taking the bottom cover → divide's paint.
+/// and a circle"; `Arrangement::top_source` taking the bottom cover → divide's paint;
+/// `uncrossed` answering the outline as it came → the even-odd pentagram, the bowtie
+/// and the curved eights.
 #[test]
 fn arrangements_match_the_oracle() {
     let cases = sets();

@@ -649,13 +649,21 @@ fn is_sliver(path: &BezPath) -> bool {
 /// `None` when an outline is out of range or the arithmetic unwound, which bumps
 /// [`failures`] as a boolean does; an empty list when nothing is covered.
 pub fn regions(outlines: &[BezPath]) -> Option<Vec<Region>> {
+    let mut faces = regions_and_slivers(outlines)?;
+    faces.retain(|r| !is_sliver(&r.path));
+    Some(faces)
+}
+
+/// [`regions`] with the faces it drops for being thin, though not those of next to
+/// no area: for a caller that puts the faces together again.
+pub(crate) fn regions_and_slivers(outlines: &[BezPath]) -> Option<Vec<Region>> {
     if outlines.iter().any(|p| !within_bool_range(p)) {
         return None;
     }
     unwind_guard(|| Some(arrange(outlines)))
 }
 
-/// [`regions`] without its guard.
+/// [`regions_and_slivers`] without its guard.
 fn arrange(outlines: &[BezPath]) -> Vec<Region> {
     use flo_curves::bezier::path::{PathCut, path_cut};
     struct Face {
@@ -714,7 +722,7 @@ fn arrange(outlines: &[BezPath]) -> Vec<Region> {
                 covers: covers.clone(),
             })
         })
-        .filter(|r| !is_sliver(&r.path))
+        .filter(|r| <BezPath as kurbo::Shape>::area(&r.path).abs() >= REGION_MIN_AREA)
         .collect()
 }
 
@@ -938,8 +946,11 @@ fn loops_of(sub: &BezPath) -> Option<Vec<BezPath>> {
     Some(paths)
 }
 
-/// Where segment `l` crosses segment `m`, as the parameters on each.
+/// Where segment `l` crosses segment `m`, as the parameters on each. A crossing on
+/// an end counts though rounding puts it just past: at an anchor on a crossing, both
+/// segments that meet there would else miss it.
 fn line_hit(l: kurbo::Line, m: kurbo::Line) -> Option<(f64, f64)> {
+    const PAST_END: f64 = 1e-9;
     let (r, s) = (l.p1 - l.p0, m.p1 - m.p0);
     let den = r.cross(s);
     if den.abs() < 1e-12 {
@@ -947,7 +958,8 @@ fn line_hit(l: kurbo::Line, m: kurbo::Line) -> Option<(f64, f64)> {
     }
     let t = (m.p0 - l.p0).cross(s) / den;
     let u = (m.p0 - l.p0).cross(r) / den;
-    ((0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u)).then_some((t, u))
+    let on = |v: f64| (-PAST_END..=1.0 + PAST_END).contains(&v);
+    (on(t) && on(u)).then(|| (t.clamp(0.0, 1.0), u.clamp(0.0, 1.0)))
 }
 
 /// `seg` with its ends moved to `a` and `b`, its handles kept.
@@ -2339,6 +2351,22 @@ mod tests {
         poison_next(1);
         assert!(regions(&[circle(0.0, 0.0)]).is_none());
         assert_eq!(failures(), before + 1);
+    }
+
+    /// A bowtie with an anchor on its crossing comes apart there however it is turned
+    /// and wherever it stands.
+    /// flip: `line_hit` taking no crossing past an end → fails at some angle.
+    #[test]
+    fn untangled_finds_a_crossing_on_an_anchor_at_any_angle() {
+        let bowtie = BezPath::from_svg("M0,0 L50,30 L100,60 L100,0 L0,60 Z").expect("a path");
+        for k in 0..2000 {
+            let k = f64::from(k);
+            let placed = kurbo::Affine::translate((k * 1.37, -k * 0.73))
+                * kurbo::Affine::rotate(k * 0.01)
+                * bowtie.clone();
+            let loops = crate::geometry::subpaths(&untangled(&placed)).len();
+            assert_eq!(loops, 2, "at {k}");
+        }
     }
 
     /// `untangled` splits a pentagram, a figure eight and a cubic that loops
