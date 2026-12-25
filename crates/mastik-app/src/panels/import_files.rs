@@ -557,6 +557,17 @@ fn adopt(
     };
 }
 
+/// A fetched file with the families' optical sizes beside it
+/// (`FontService::optical_sizes`), which the reading process has no faces to ask.
+fn with_optical_sizes(
+    mut files: std::collections::BTreeMap<String, Vec<u8>>,
+    optical: &std::collections::BTreeMap<String, f64>,
+) -> std::collections::BTreeMap<String, Vec<u8>> {
+    let sizes = serde_json::to_vec(optical).unwrap_or_default();
+    files.insert(mastik_core::figma_in::OPTICAL_SIZES.to_owned(), sizes);
+    files
+}
+
 /// A fetched file, `bytes` long with its pictures, read into a document.
 fn read_figma(
     files: std::collections::BTreeMap<String, Vec<u8>>,
@@ -775,10 +786,13 @@ impl MastikApp {
         }
         let (url, key) = (url.clone(), key.clone());
         let (from, with) = (key.clone(), token.clone());
+        // Asked for on the frame, where the fonts are.
+        let optical = self.fonts.optical_sizes();
         card.fetch_error = None;
         card.field = Field::Fetching {
             job: Job::spawn("figma-fetch", ctx, move || {
-                fetch_figma(&from, &with).and_then(|(files, used)| read_figma(files, used))
+                let (files, used) = fetch_figma(&from, &with)?;
+                read_figma(with_optical_sizes(files, &optical), used)
             }),
             url,
             key,
@@ -3277,6 +3291,35 @@ mod tests {
             }]},
         });
         [("file.json".to_owned(), file.to_string().into_bytes())].into()
+    }
+
+    /// Text in a family the reading process holds no face of is pinned to the
+    /// default optical size the app knows for it.
+    /// flip: `with_optical_sizes` adding nothing → fails.
+    #[test]
+    fn a_figma_text_is_pinned_to_its_familys_optical_size() {
+        let file = serde_json::json!({
+            "name": "Type",
+            "document": { "id": "0:0", "type": "DOCUMENT", "children": [{
+                "id": "0:1", "name": "Page", "type": "CANVAS", "children": [{
+                    "id": "1:2", "name": "Heading", "type": "TEXT", "characters": "Hello",
+                    "relativeTransform": [[1, 0, 0], [0, 1, 0]], "size": { "x": 200, "y": 50 },
+                    "style": { "fontFamily": "DM Sans", "fontSize": 40, "fontWeight": 400 },
+                }],
+            }]},
+        });
+        let files = [("file.json".to_owned(), file.to_string().into_bytes())].into();
+        let files = with_optical_sizes(files, &[("dm sans".to_owned(), 14.0)].into());
+        let source = read_figma(files, 10).expect("the file reads");
+        let doc = &source.doc;
+        let mut kinds = doc.node_ids().filter_map(|id| Some(doc.get(id)?.kind()));
+        let style = kinds.find_map(|k| match k {
+            mastik_core::NodeKind::Text { style, .. } => Some(style),
+            _ => None,
+        });
+        let axes = &style.expect("the heading").variations;
+        let opsz = axes.iter().find(|a| a.tag == mastik_core::OPSZ);
+        assert_eq!(opsz.map(|a| a.value), Some(14.0));
     }
 
     /// A pasted Figma link waits for *Fetch*, with the token row under it and

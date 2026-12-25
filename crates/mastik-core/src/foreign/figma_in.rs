@@ -83,6 +83,11 @@ pub fn file_key(link: &str) -> Option<String> {
     valid.then(|| key.to_owned())
 }
 
+/// The entry the app adds beside what it fetched: a JSON object of the default
+/// optical size (`opsz`) of each family it knows of, by lowercased name. The file
+/// is read in a process that holds no face but Inter's.
+pub const OPTICAL_SIZES: &str = "optical-sizes.json";
+
 /// Read a fetched Figma file into a new document, minting from `ids` and handing
 /// pictures to `images`.
 pub fn read(
@@ -100,6 +105,10 @@ pub fn read(
     if pages.is_empty() {
         return Err(FigmaError::NoPages);
     }
+    let optical = archive
+        .entry(OPTICAL_SIZES)
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
     let first = ids.mint();
     let mut b = Builder {
         session: Session::new(first, ids, archive, images),
@@ -122,6 +131,7 @@ pub fn read(
         pending_type: None,
         links: Vec::new(),
         barred: false,
+        optical,
     };
     let mut flows = Vec::new();
     for (i, page) in pages.iter().enumerate() {
@@ -228,6 +238,7 @@ struct Builder<'a> {
     /// Whether the node being read sits under a boolean or a mask, where a
     /// frame may not go.
     barred: bool,
+    optical: OpticalSizes,
 }
 
 impl Builder<'_> {
@@ -1160,7 +1171,7 @@ impl Builder<'_> {
     fn text(&mut self, n: &Value) -> NodeKind {
         let content = str_of(n, "characters").to_owned();
         let base = n.get("style").cloned().unwrap_or(Value::Null);
-        let default = type_style(&base, &TextStyle::default());
+        let default = type_style(&base, &TextStyle::default(), &self.optical);
         let ink = text_ink(arr(n, "fills"));
         let overrides: Vec<i64> = arr(n, "characterStyleOverrides")
             .iter()
@@ -1182,7 +1193,10 @@ impl Builder<'_> {
         }
         for (start, end, key) in runs {
             let over = table.and_then(|t| t.get(key.to_string()));
-            let style = over.map_or_else(|| default.clone(), |o| type_style(o, &default));
+            let style = over.map_or_else(
+                || default.clone(),
+                |o| type_style(o, &default, &self.optical),
+            );
             *self
                 .session
                 .families
@@ -1199,6 +1213,7 @@ impl Builder<'_> {
                 CharAttr::Underline(style.underline),
                 CharAttr::Strikethrough(style.strikethrough),
                 CharAttr::Case(style.case),
+                CharAttr::Variations(style.variations.clone()),
             ] {
                 spans.set(range.clone(), attr, &default);
             }
@@ -1679,8 +1694,9 @@ fn colour(c: &Value) -> Color {
     ])
 }
 
-/// A Figma type style laid over `base`: what it states replaces what `base` has.
-fn type_style(s: &Value, base: &TextStyle) -> TextStyle {
+/// A Figma type style laid over `base`: what it states replaces what `base` has,
+/// its optical size pinned ([`pinned_optical_size`]).
+fn type_style(s: &Value, base: &TextStyle, optical: &OpticalSizes) -> TextStyle {
     let f = |k: &str| s.get(k).and_then(Value::as_f64);
     let line_height = match str_of(s, "lineHeightUnit") {
         "PIXELS" => f("lineHeightPx").map(|h| Some(Length::Px(h))),
@@ -1689,7 +1705,7 @@ fn type_style(s: &Value, base: &TextStyle) -> TextStyle {
         _ => None,
     };
     let decoration = str_of(s, "textDecoration");
-    crate::foreign::canonical_style(pinned_optical_size(TextStyle {
+    let style = TextStyle {
         font_family: s
             .get("fontFamily")
             .and_then(Value::as_str)
@@ -1720,22 +1736,30 @@ fn type_style(s: &Value, base: &TextStyle) -> TextStyle {
             _ => base.case,
         },
         ..base.clone()
-    }))
+    };
+    crate::foreign::canonical_style(pinned_optical_size(style, optical))
 }
+
+/// The default optical size of families this thread may hold no face of, by their
+/// lowercased name: what [`OPTICAL_SIZES`] holds.
+type OpticalSizes = std::collections::HashMap<String, f64>;
 
 /// `style` with `opsz` stored at its face's default. Figma draws a variable face
 /// at its default instance whatever the size, where a style storing no `opsz`
 /// tracks the size as CSS's `font-optical-sizing: auto` does, which sets Inter
-/// several percent narrower from 20 px up. A family core cannot find keeps auto.
-fn pinned_optical_size(mut style: TextStyle) -> TextStyle {
+/// several percent narrower from 20 px up. A family neither core nor `optical`
+/// knows keeps auto.
+fn pinned_optical_size(mut style: TextStyle, optical: &OpticalSizes) -> TextStyle {
     style.variations.retain(|a| a.tag != crate::OPSZ);
-    if let Some(axis) = crate::text::family_axes(&style.font_family)
+    let default = crate::text::family_axes(&style.font_family)
         .into_iter()
         .find(|a| a.tag == crate::OPSZ)
-    {
+        .map(|a| a.default)
+        .or_else(|| optical.get(&style.font_family.to_lowercase()).copied());
+    if let Some(default) = default.filter(|d| d.is_finite()) {
         style
             .variations
-            .push(crate::AxisSetting::new(crate::OPSZ, axis.default));
+            .push(crate::AxisSetting::new(crate::OPSZ, default));
     }
     style
 }

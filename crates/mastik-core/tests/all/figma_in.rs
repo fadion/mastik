@@ -1595,6 +1595,64 @@ fn a_group_with_a_singular_placement_stands_at_its_box() {
     );
 }
 
+/// A run in another family than its node keeps its own face's optical size, and
+/// one in a family nothing knows none, whatever the node's is.
+/// flip: `Builder::text` writing no `CharAttr::Variations` → fails at "Inter in
+/// another family's node".
+#[test]
+fn a_run_keeps_its_own_familys_optical_size() {
+    let text = |id: &str, family: &str, run: &str| {
+        node(
+            id,
+            "TEXT",
+            (0.0, 0.0, 200.0, 40.0),
+            json!({ "characters": "Pay now",
+                    "style": { "fontFamily": family, "fontSize": 40, "fontWeight": 400,
+                               "textAutoResize": "WIDTH_AND_HEIGHT" },
+                    "characterStyleOverrides": [7, 7, 7],
+                    "styleOverrideTable": { "7": { "fontFamily": run } } }),
+        )
+    };
+    let children = vec![
+        text("T", "No Such Family", "Inter"),
+        text("U", "Inter", "No Such Family"),
+        text("V", "Inter", "DM Sans"),
+    ];
+    let mut f = fetched(children, json!({}), &[]);
+    f.0.insert(
+        mastik_core::figma_in::OPTICAL_SIZES.into(),
+        br#"{ "dm sans": 14.5 }"#.to_vec(),
+    );
+    let r = import(f);
+    // The first run's optical size and the rest's.
+    let opsz = |name: &str| {
+        let kind = r.doc.get(one(&r.doc, name)).unwrap().kind();
+        let NodeKind::Text {
+            style,
+            spans,
+            content,
+            ..
+        } = kind
+        else {
+            panic!("{name} is text");
+        };
+        let of = |style: &mastik_core::TextStyle| {
+            let mut axes = style.variations.iter();
+            axes.find(|a| a.tag == mastik_core::OPSZ).map(|a| a.value)
+        };
+        let runs = spans.runs(style, content.len());
+        assert_eq!(runs.len(), 2, "the fixture: {name} has two runs");
+        [of(&runs[0].1), of(&runs[1].1)]
+    };
+    let [inter, none] = opsz("T");
+    assert!(
+        inter.is_some() && none.is_none(),
+        "Inter in another family's node"
+    );
+    assert_eq!(opsz("U"), [None, inter], "and the other way round");
+    assert_eq!(opsz("V"), [Some(14.5), inter], "a family the app named");
+}
+
 /// Text in a variable face keeps `opsz` at the face's default, as Figma draws it,
 /// so large Inter sets as wide as in Figma rather than in its narrower display
 /// cut; a family core cannot find keeps optical size on auto.

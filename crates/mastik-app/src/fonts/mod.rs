@@ -287,6 +287,10 @@ struct CatalogEntry {
     /// family that slants through `slnt` does not: the one file covers both.
     #[serde(default)]
     vf_italic: bool,
+    /// The variable file's default optical size, when it has that axis. `None`
+    /// too in a catalog written before it was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    opsz: Option<f64>,
 }
 
 /// Where one face's bytes come from.
@@ -1108,6 +1112,20 @@ impl FontService {
         })
     }
 
+    /// The default optical size of every family known to have that axis, by
+    /// lowercased name: the catalog's, and what the loaded faces themselves say.
+    pub fn optical_sizes(&self) -> std::collections::BTreeMap<String, f64> {
+        let listed = self.catalog.values();
+        let listed = listed.filter_map(|e| Some((e.family.to_lowercase(), e.opsz?)));
+        let loaded = self.state.iter().filter(|(_, s)| !s.faces.is_empty());
+        let loaded = loaded.filter_map(|(family, _)| {
+            let mut axes = mastik_core::text::family_axes(family).into_iter();
+            let opsz = axes.find(|a| a.tag == mastik_core::OPSZ)?;
+            Some((family.to_lowercase(), opsz.default))
+        });
+        listed.chain(loaded).collect()
+    }
+
     /// Note that a picker row drew `family`, which is what keeps it from being
     /// evicted while it is on screen.
     pub fn touch(&mut self, family: &str) {
@@ -1677,7 +1695,8 @@ impl Drop for FontService {
 mod tests {
     use super::cache::files_over_budget;
     use super::catalog::{
-        fetch_catalog, is_catalog_token, is_fresh, read_catalog, variable_cut, write_catalog,
+        axis_default, fetch_catalog, is_catalog_token, is_fresh, read_catalog, variable_cut,
+        write_catalog,
     };
     use super::faces::{is_sfnt, load_face, nearest, sfnt_from};
     use super::*;
@@ -1942,6 +1961,27 @@ mod tests {
         assert_eq!(variable_cut([].into_iter()), None);
     }
 
+    /// A listed family's default optical size is known before any face of it is
+    /// loaded, read as the endpoint writes it.
+    /// flip: `axis_default` taking a JSON number alone → fails at "a string".
+    #[test]
+    fn a_listed_familys_optical_size_is_known() {
+        let opsz = axis_default(&serde_json::json!({ "min": "9", "default": "14" }));
+        assert_eq!(opsz, Some(14.0), "a string");
+        assert_eq!(axis_default(&serde_json::json!({ "min": "9" })), None);
+        let mut service = FontService::inert();
+        for (family, opsz) in [("DM Sans", opsz), ("Roboto", None)] {
+            let listed = CatalogEntry {
+                opsz,
+                ..entry(family)
+            };
+            service.catalog.insert(family.into(), listed);
+        }
+        let sizes = service.optical_sizes();
+        assert_eq!(sizes.get("dm sans"), Some(&14.0));
+        assert!(!sizes.contains_key("roboto"));
+    }
+
     /// Web fonts off closes both doors: the picker's list and `faces_of`, which a
     /// document-named family reaches without the picker.
     /// flip: drop the `web_fonts` guard from `rebuild_families` → fails at the
@@ -1962,6 +2002,7 @@ mod tests {
                 subsets: Vec::new(),
                 cut: None,
                 vf_italic: false,
+                opsz: None,
             },
         );
         service.rebuild_families();
@@ -2030,6 +2071,7 @@ mod tests {
                 subsets: Vec::new(),
                 cut: None,
                 vf_italic: false,
+                opsz: None,
             },
         );
         assert!(
@@ -2067,6 +2109,7 @@ mod tests {
             subsets: Vec::new(),
             cut: None,
             vf_italic: false,
+            opsz: None,
         };
         let dir = Path::new("/cache");
         let preview = web_faces(&entry, dir, Want::Preview);
@@ -2119,6 +2162,7 @@ mod tests {
             subsets: Vec::new(),
             cut: Some("standard".into()),
             vf_italic: true,
+            opsz: None,
         };
         let dir = Path::new("/cache");
         let full = web_faces(&entry, dir, Want::Full);
@@ -2475,6 +2519,7 @@ mod tests {
             subsets: Vec::new(),
             cut: None,
             vf_italic: false,
+            opsz: None,
         }
     }
 
@@ -2921,6 +2966,7 @@ mod tests {
                 subsets: Vec::new(),
                 cut: Some("standard".to_string()),
                 vf_italic: false,
+                opsz: None,
             },
         );
         (svc, tx)

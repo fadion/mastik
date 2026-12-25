@@ -91,11 +91,12 @@ pub(super) fn fetch_catalog(agent: &ureq::Agent) -> Option<Vec<CatalogEntry>> {
         #[serde(rename = "type")]
         kind: String,
     }
-    /// Raw item from the variable-fonts endpoint. Only the axis names are taken;
-    /// the ranges are read from the face's own `fvar`.
+    /// Raw item from the variable-fonts endpoint. The axis names are taken, and
+    /// `opsz`'s default ([`axis_default`]); the ranges are read from the face's
+    /// own `fvar`.
     #[derive(serde::Deserialize)]
     struct Variable {
-        axes: HashMap<String, serde::de::IgnoredAny>,
+        axes: HashMap<String, serde_json::Value>,
     }
 
     let list: Vec<Item> = serde_json::from_slice(&fetch(agent, FONTSOURCE_LIST)?).ok()?;
@@ -116,6 +117,7 @@ pub(super) fn fetch_catalog(agent: &ureq::Agent) -> Option<Vec<CatalogEntry>> {
                 CatalogEntry {
                     cut: axes.and_then(|a| variable_cut(a.keys().map(String::as_str))),
                     vf_italic: axes.is_some_and(|a| a.contains_key("ital")),
+                    opsz: axes.and_then(|a| axis_default(a.get("opsz")?)),
                     id: i.id,
                     family: i.family,
                     weights: i.weights,
@@ -127,6 +129,14 @@ pub(super) fn fetch_catalog(agent: &ureq::Agent) -> Option<Vec<CatalogEntry>> {
             })
             .collect(),
     )
+}
+
+/// An axis's default as the variable-fonts endpoint writes it: `"default": "14"`.
+pub(super) fn axis_default(axis: &serde_json::Value) -> Option<f64> {
+    let default = axis.get("default")?;
+    let number = default.as_f64();
+    let number = number.or_else(|| default.as_str()?.parse().ok());
+    number.filter(|n| n.is_finite())
 }
 
 /// Which variable file a family with these axes publishes.
