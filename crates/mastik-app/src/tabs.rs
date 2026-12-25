@@ -1056,6 +1056,12 @@ pub(crate) enum TabKey {
 /// or `Control+Tab` on macOS, whose ⌘Tab is the app switcher
 /// (`input::tab_step_chords`).
 pub(crate) fn read_keys(ctx: &egui::Context) -> Option<TabKey> {
+    // egui's test for a bare `Shift+Tab` overlooks a Mac's Control, so
+    // `Control+Shift+Tab` would move the focus into a field too, and the field
+    // would take the keys that follow.
+    if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::Tab)) {
+        ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+    }
     ctx.input(|i| {
         let m = i.modifiers;
         let step = if crate::input::on_mac() {
@@ -2929,6 +2935,26 @@ mod tests {
             ..Default::default()
         };
         let _ = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame));
+    }
+
+    /// A Mac's `Control+Shift+Tab` leaves the keyboard where it was, where a bare
+    /// `Shift+Tab` moves it into a control.
+    /// flip: `read_keys` without its `move_focus` → fails at "left alone".
+    #[test]
+    fn a_macs_previous_tab_chord_moves_no_focus() {
+        use egui::Modifiers;
+        for (held, moves) in [
+            (Modifiers::SHIFT, true),
+            (Modifiers::CTRL | Modifiers::SHIFT, false),
+        ] {
+            let mut d = crate::driver::Driver::new("mac-tab");
+            d.press_key(held, egui::Key::Tab);
+            let focused = d.app.egui_ctx.memory(|m| m.focused()).is_some();
+            match moves {
+                true => assert!(focused, "fixture: Shift+Tab takes a control"),
+                false => assert!(!focused, "left alone"),
+            }
+        }
     }
 
     /// A click with `button` at `at`: the pointer moved there first, then pressed
