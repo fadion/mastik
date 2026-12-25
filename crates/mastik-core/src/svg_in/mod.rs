@@ -688,15 +688,27 @@ pub fn import<'s>(
     );
 
     let group = out.ids.mint();
+    // The `viewBox` is a transform only; with no `width`/`height` it is the identity.
+    let view = view_transform(root);
+    let own = out.root_transform(root, size);
+    let transform = out.compose(own, view);
     out.push(Operation::CreateNode {
         id: group,
         parent,
         index,
         kind: NodeKind::Group,
-        // The `viewBox` is a transform only; with no `width`/`height` it is the identity.
-        transform: Some(view_transform(root)),
+        transform: Some(transform),
         name: element_name(root),
     });
+    if view_box(root).is_some() && declared_pair(root).is_some() && aspect_ratio(root).slice {
+        // The page is no frame, so what `slice` leaves past the viewport shows.
+        out.approximate("preserveAspectRatio slice (not clipped)");
+    }
+    out.background(
+        root,
+        group,
+        size.map(|s| view.inverse().transform_rect_bbox(s.to_rect())),
+    );
 
     // The root's own presentation attributes count: Figma writes `<svg fill="none">`,
     // and starting from SVG's initial values would fill every child black.
@@ -716,7 +728,7 @@ pub fn import<'s>(
     }
     // The root's own opacity, display, effects, clip and mask, as a `<g>`'s.
     out.chrome(root, group, inherited.current, false, None);
-    let mut clipped_away = false;
+    let mut clipped_away = out.collapsed(root);
     let mut masked = false;
     for (attr, mode) in [
         ("clip-path", MaskMode::Shape),
@@ -1026,14 +1038,43 @@ fn view_box(root: roxmltree::Node<'_, '_>) -> Option<kurbo::Rect> {
 }
 
 /// The `viewBox` → `width`/`height` mapping, as one affine.
-///
-/// `preserveAspectRatio` is not read; the default `xMidYMid meet` (fit, centred) is
-/// what this computes, so only markup that deliberately distorts itself differs.
 fn view_transform(root: roxmltree::Node<'_, '_>) -> Affine {
     fit_view(root, declared_pair(root))
 }
 
-/// `el`'s `viewBox` fitted into a viewport `size` wide and high, as one affine.
+/// A `preserveAspectRatio`: how much of the space left over on each axis goes before
+/// the `viewBox`, or `None` to stretch it over the viewport; and whether it covers the
+/// viewport (`slice`) rather than fits inside.
+struct AspectRatio {
+    align: Option<(f64, f64)>,
+    slice: bool,
+}
+
+/// `el`'s `preserveAspectRatio`, `xMidYMid meet` where it is missing or does not read.
+fn aspect_ratio(el: roxmltree::Node<'_, '_>) -> AspectRatio {
+    let mut words = el
+        .attribute("preserveAspectRatio")
+        .unwrap_or_default()
+        .split_whitespace();
+    let word = words.next().unwrap_or_default();
+    let share = |v: &str| match v {
+        "Min" => Some(0.0),
+        "Mid" => Some(0.5),
+        "Max" => Some(1.0),
+        _ => None,
+    };
+    let align = word
+        .strip_prefix('x')
+        .and_then(|w| w.split_once('Y'))
+        .and_then(|(x, y)| share(x).zip(share(y)));
+    AspectRatio {
+        align: (word != "none").then(|| align.unwrap_or((0.5, 0.5))),
+        slice: align.is_some() && words.next() == Some("slice"),
+    }
+}
+
+/// `el`'s `viewBox` fitted into a viewport `size` wide and high as its
+/// `preserveAspectRatio` says, as one affine.
 fn fit_view(el: roxmltree::Node<'_, '_>, size: Option<Size>) -> Affine {
     let Some(vb) = view_box(el) else {
         return Affine::IDENTITY;
@@ -1044,10 +1085,17 @@ fn fit_view(el: roxmltree::Node<'_, '_>, size: Option<Size>) -> Affine {
         return Affine::translate((-vb.x0, -vb.y0));
     };
     let (w, h) = (size.width, size.height);
-    let s = (w / vb.width()).min(h / vb.height());
-    let dx = (w - vb.width() * s) * 0.5;
-    let dy = (h - vb.height() * s) * 0.5;
-    let fit = Affine::translate((dx, dy)) * Affine::scale(s) * Affine::translate((-vb.x0, -vb.y0));
+    let (sx, sy) = (w / vb.width(), h / vb.height());
+    let AspectRatio { align, slice } = aspect_ratio(el);
+    let placed = match align {
+        None => Affine::scale_non_uniform(sx, sy),
+        Some((ax, ay)) => {
+            let s = if slice { sx.max(sy) } else { sx.min(sy) };
+            let left = ((w - vb.width() * s) * ax, (h - vb.height() * s) * ay);
+            Affine::translate(left) * Affine::scale(s)
+        }
+    };
+    let fit = placed * Affine::translate((-vb.x0, -vb.y0));
     // A viewBox too small to divide by fits nothing: its origin only, as above.
     match crate::limits::affine_is_invertible(fit) {
         true => fit,

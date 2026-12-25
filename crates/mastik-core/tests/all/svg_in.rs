@@ -611,6 +611,83 @@ fn a_transform_box_is_the_shapes_own() {
     assert_eq!(out.approximated, vec!["transform-box"]);
 }
 
+/// `preserveAspectRatio` places, covers or stretches a `viewBox`, on a `<symbol>` and
+/// on the root alike, and a `<use>` with a side of zero draws nothing.
+///
+/// flip: `fit_view` centring whatever `aspect_ratio` answers → fails at "xMinYMin".
+#[test]
+fn a_view_box_fits_as_its_aspect_ratio_says() {
+    for (aspect, want) in [
+        ("", [50.0, 0.0, 100.0, 100.0]),
+        ("xMinYMin meet", [0.0, 0.0, 100.0, 100.0]),
+        ("xMaxYMid", [100.0, 0.0, 100.0, 100.0]),
+        ("xMidYMax slice", [0.0, -100.0, 200.0, 200.0]),
+        ("none", [0.0, 0.0, 200.0, 100.0]),
+        ("nonsense slice", [50.0, 0.0, 100.0, 100.0]),
+    ] {
+        let view = format!("viewBox=\"0 0 10 10\" preserveAspectRatio=\"{aspect}\"");
+        let r = "<rect id=\"r\" width=\"10\" height=\"10\"/>";
+        let (doc, out) = imported(&format!(
+            "<symbol id=\"s\" {view}>{r}</symbol><use href=\"#s\" width=\"200\" height=\"100\"/>"
+        ));
+        assert_eq!(boxed(&doc, &out, "r"), want, "{aspect:?} on a symbol");
+        let (doc, out) = imported_whole(&format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"200\" height=\"100\" {view}>{r}</svg>"
+        ));
+        assert_eq!(boxed(&doc, &out, "r"), want, "{aspect:?} on the root");
+        let cut = aspect == "xMidYMax slice";
+        assert_eq!(out.approximated.len(), usize::from(cut), "{aspect:?}");
+    }
+    let (_, out) = imported(
+        "<symbol id=\"s\"><rect width=\"9\" height=\"9\"/></symbol><use href=\"#s\" width=\"0\"/>",
+    );
+    assert_eq!(out.shapes, 0, "a zero width");
+}
+
+/// The root's `transform` turns the drawing about the centre of its viewport, or
+/// about its `transform-origin`.
+///
+/// flip: `root_transform` defaulting the origin to the corner → fails at the centre.
+#[test]
+fn the_root_svg_turns_about_its_centre() {
+    let root = |style: &str| {
+        let (doc, out) = imported_whole(&format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"48\" height=\"48\" \
+             viewBox=\"0 0 24 24\" transform=\"rotate(90)\" style=\"{style}\">\
+             <rect id=\"r\" width=\"12\" height=\"6\"/></svg>"
+        ));
+        boxed(&doc, &out, "r")
+    };
+    assert_eq!(root(""), [36.0, 0.0, 12.0, 24.0], "the centre");
+    assert_eq!(root("transform-origin: 0 0"), [-12.0, 0.0, 12.0, 24.0]);
+}
+
+/// The root's CSS background is a rect over its viewport, beneath everything; one that
+/// is no plain colour is reported, and an attribute of that name is not CSS.
+///
+/// flip: `background` reading `property` → fails at the attribute.
+#[test]
+fn the_root_svgs_background_is_drawn() {
+    let root = |attrs: &str| {
+        imported_whole(&format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"20\" \
+             viewBox=\"-10 -10 20 10\" {attrs}><rect id=\"r\" width=\"9\" height=\"9\"/></svg>"
+        ))
+    };
+    let (doc, out) = root("style=\"background-color: rgb(0, 128, 0)\"");
+    assert_eq!(boxed(&doc, &out, "Background"), [0.0, 0.0, 40.0, 20.0]);
+    assert_eq!(fill_rgba(&doc, &out, "Background"), [0, 128, 0, 255]);
+    let bottom = doc.get(out.root).expect("the root").children()[0];
+    assert_eq!(bottom, named(&doc, &out, "Background"));
+    assert_eq!(out.shapes, 1, "a ground is no shape of the drawing's");
+    assert_eq!(
+        root("style=\"background: url(a.png)\"").1.skipped,
+        vec!["background"]
+    );
+    let (doc, out) = root("background=\"red\"");
+    assert_eq!(doc.get(out.root).expect("the root").children().len(), 1);
+}
+
 /// `!important` wins inside its own block too, however it is spaced or cased.
 ///
 /// flip: `ranked_declaration` answering the last declaration → fails at "own".
@@ -624,6 +701,35 @@ fn important_wins_inside_its_own_block() {
     for name in ["own", "spaced", "last"] {
         assert_eq!(fill_rgba(&doc, &out, name), [0, 128, 0, 255], "{name}");
     }
+}
+
+/// A `<mask>`'s own region clips its contents when it cuts any, and adds nothing when
+/// it holds them; a share of a group's box, which is not known, is reported.
+///
+/// flip: `mask_region` never clipping → fails at the user-space half.
+#[test]
+fn a_mask_is_cut_to_its_region() {
+    let clip = |region: &str, el: &str| {
+        let (doc, out) = imported(&format!(
+            "<mask id=\"m\" {region}><rect width=\"100\" height=\"100\" fill=\"white\"/></mask>{el}"
+        ));
+        let clip = subtree(&doc, out.root)
+            .into_iter()
+            .find(|id| doc.get(*id).is_some_and(|n| n.name() == "Clip"))
+            .map(|_| boxed(&doc, &out, "Clip"));
+        (clip, out.approximated)
+    };
+    let user = "maskUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" height=\"100\"";
+    let rect = "<rect width=\"100\" height=\"50\" mask=\"url(#m)\"/>";
+    let half = clip(&format!("{user} width=\"50\""), rect);
+    assert_eq!(half, (Some([0.0, 0.0, 50.0, 100.0]), vec![]), "user space");
+    let whole = clip(&format!("{user} width=\"100\""), rect);
+    assert_eq!(whole, (None, vec![]), "a region that holds the contents");
+    let share = clip("x=\"25%\" width=\"0.5\"", rect);
+    assert_eq!(share.0, Some([25.0, -5.0, 50.0, 60.0]), "of the box");
+    let inside = "<g mask=\"url(#m)\"><rect width=\"100\" height=\"50\"/></g>";
+    let group = clip("width=\"0.5\"", inside);
+    assert_eq!(group, (None, vec!["mask (region)".to_string()]));
 }
 
 /// A ramp whose stops change colour and opacity together mixes the two apart, as SVG

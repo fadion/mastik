@@ -186,9 +186,155 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         {
             self.skip("clip-path on a clipPath");
         }
+        let from = self.ops.len();
         self.children(def, clip, &seed);
         self.in_clip = was;
+        if mode != MaskMode::Shape {
+            self.mask_region(el, def, clip, from);
+        }
         mode == MaskMode::Shape && self.clip_ink == ink
+    }
+
+    /// Clip the mask group `clip`, whose contents are the operations past `from`, to
+    /// the region its `<mask>` states on `el`, when that cuts any of them.
+    ///
+    /// The region is a share of the element's box unless `maskUnits` says otherwise;
+    /// one that holds that whole box cuts nothing the element draws in it, the default
+    /// among them. One that does not needs the box, known for a shape alone.
+    fn mask_region(
+        &mut self,
+        el: roxmltree::Node<'_, '_>,
+        def: roxmltree::Node<'_, '_>,
+        clip: NodeId,
+        from: usize,
+    ) {
+        let user = def.attribute("maskUnits").map(str::trim) == Some("userSpaceOnUse");
+        let of = match user {
+            true => self.gradients.viewport.get(),
+            false => Some(Size::new(1.0, 1.0)),
+        };
+        // A default is a percentage of the viewport, which a file may not declare.
+        if of.is_none()
+            || !["x", "y", "width", "height"]
+                .iter()
+                .any(|a| def.has_attribute(*a))
+        {
+            return;
+        }
+        let em = font_size_of(def, &self.gradients.css);
+        let read = |name: &str, axis: Axis, default: &str| {
+            let v = def.attribute(name).unwrap_or(default);
+            length(v, em, of, axis).or_else(|| length(default, em, of, axis))
+        };
+        let (Some(x), Some(y), Some(w), Some(h)) = (
+            read("x", Axis::X, "-10%"),
+            read("y", Axis::Y, "-10%"),
+            read("width", Axis::X, "120%"),
+            read("height", Axis::Y, "120%"),
+        ) else {
+            return;
+        };
+        let region = kurbo::Rect::from_origin_size((x, y), Size::new(w.max(0.0), h.max(0.0)));
+        let holds = |b: kurbo::Rect| region.union(b) == region;
+        let region = match (user, self.own_boxes.get(&el.id())) {
+            (true, _) => region,
+            (false, _) if holds(kurbo::Rect::new(0.0, 0.0, 1.0, 1.0)) => return,
+            (false, Some(b)) => kurbo::Rect::new(
+                b.x0 + region.x0 * b.width(),
+                b.y0 + region.y0 * b.height(),
+                b.x0 + region.x1 * b.width(),
+                b.y0 + region.y1 * b.height(),
+            ),
+            (false, None) => {
+                self.approximate("mask (region)");
+                return;
+            }
+        };
+        let drawn = self.drawn_box(clip, from);
+        if drawn.is_some_and(|b| region.union(b) == region) || !region.is_finite() {
+            return;
+        }
+        self.clip_to(clip, region);
+    }
+
+    /// The box the operations past `from` draw in `group`'s own space, read off a
+    /// document of their own; `None` when they draw nothing or do not apply there.
+    fn drawn_box(&self, group: NodeId, from: usize) -> Option<kurbo::Rect> {
+        let mut doc = crate::Document::new(group);
+        let ops = self.ops.get(from..)?.to_vec();
+        doc.apply(&crate::op::Transaction(ops)).ok()?;
+        let res = crate::Resolved::rebuild(&doc);
+        let children = doc.get(group)?.children().iter();
+        children
+            .filter_map(|id| res.ink_bounds(*id))
+            .reduce(|a, b| a.union(b))
+    }
+
+    /// The root's CSS background, as a rect over its viewport `area` at the bottom of
+    /// `group`. Any but a plain colour, or one with no viewport to fill, is reported.
+    pub(super) fn background(
+        &mut self,
+        root: roxmltree::Node<'_, '_>,
+        group: NodeId,
+        area: Option<kurbo::Rect>,
+    ) {
+        let css = &self.gradients.css;
+        let Some(v) = declared(root, "background-color", css)
+            .or_else(|| declared(root, "background", css))
+            .filter(|v| !matches!(v.trim(), "none" | "transparent" | "inherit" | "initial"))
+        else {
+            return;
+        };
+        let current = is_current_color(v).then(|| {
+            property(root, "color", css)
+                .and_then(parse_paint_color)
+                .unwrap_or(Color::BLACK)
+        });
+        let (Some(color), Some(area)) = (current.or_else(|| parse_paint_color(v)), area) else {
+            self.skip("background");
+            return;
+        };
+        let id = self.ids.mint();
+        self.push(Operation::CreateNode {
+            id,
+            parent: group,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: area.size(),
+                corner_radii: kurbo::RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate(area.origin().to_vec2())),
+            name: Some("Background".to_string()),
+        });
+        self.push(Operation::SetFills {
+            id,
+            fills: crate::item::keyed_by_position([Fill {
+                brush: crate::image::Brush::Solid(color).into(),
+                visible: true,
+            }]),
+        });
+    }
+
+    /// Clip `group`'s contents to `rect`, as a shape mask at its bottom.
+    fn clip_to(&mut self, group: NodeId, rect: kurbo::Rect) {
+        let clip = self.ids.mint();
+        self.push(Operation::CreateNode {
+            id: clip,
+            parent: group,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: rect.size(),
+                corner_radii: kurbo::RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate(rect.origin().to_vec2())),
+            name: Some("Clip".to_string()),
+        });
+        self.push(Operation::SetMask {
+            id: clip,
+            mask: true,
+        });
     }
 
     /// The one way an operation joins the transaction, so [`Self::child_counts`]
@@ -685,6 +831,14 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             self.skip("use (unresolved)");
             return None;
         };
+        // A side of zero draws nothing of what takes its size from the use.
+        let em = style.font_size;
+        let empty = |name, axis| self.len(el, name, em, axis) == Some(0.0);
+        if matches!(target.tag_name().name(), "symbol" | "svg")
+            && (empty("width", Axis::X) || empty("height", Axis::Y))
+        {
+            return None;
+        }
         // In a clip, a `<use>` counts only as the shape or text it copies.
         if self.in_clip && target.tag_name().name() != "text" && !is_shape(target) {
             return None;
@@ -699,7 +853,6 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         {
             self.approximate("use (sized)");
         }
-        let em = style.font_size;
         let x = self.len(el, "x", em, Axis::X).unwrap_or(0.0);
         let y = self.len(el, "y", em, Axis::Y).unwrap_or(0.0);
         let own = self.transform_of(el);
@@ -761,23 +914,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         let overflows = property(target, "overflow", &self.gradients.css)
             .is_some_and(|v| matches!(v.trim(), "visible" | "auto"));
         if let Some(size) = size.filter(|_| (sized || view_box.is_some()) && !overflows) {
-            let clip = self.ids.mint();
-            self.push(Operation::CreateNode {
-                id: clip,
-                parent: group,
-                index: 0,
-                kind: NodeKind::Rect {
-                    size,
-                    corner_radii: kurbo::RoundedRectRadii::default(),
-                    corner_smoothing: 0.0,
-                },
-                transform: None,
-                name: Some("Clip".to_string()),
-            });
-            self.push(Operation::SetMask {
-                id: clip,
-                mask: true,
-            });
+            self.clip_to(group, size.to_rect());
         }
         let inner = resolve(target, style, &self.gradients);
         let css = &self.gradients.css;
