@@ -928,15 +928,26 @@ fn put_icon(
         .len();
     let mut out = place::icon_layers(&s.doc, &mut s.ids, parent, index, art)?;
     let root = out.root;
-    if let Some(Operation::CreateNode { transform, .. }) =
-        crate::import::vector::root_op(&mut out.tx, root)
+    let mut framed = false;
+    if let Some(Operation::CreateNode {
+        transform, kind, ..
+    }) = crate::import::vector::root_op(&mut out.tx, root)
     {
+        framed = matches!(kind, mastik_core::NodeKind::Artboard { .. });
+        // A bare group's box is its ink, not the icon's square, so its place is
+        // carried into `parent` here: `placed_past_groups` would put the ink at `at`.
+        let at = match framed {
+            true => at,
+            false => mastik_core::edit::reference_in(&s.doc, &s.resolved, parent) * at,
+        };
         *transform = Some(Affine::translate(at.to_vec2()) * transform.unwrap_or(Affine::IDENTITY));
     }
     if let Some(var) = var {
         mastik_core::svg_in::bind_ink(&mut out.tx, var);
     }
-    mastik_core::build::placed_past_groups(&s.doc, &s.resolved, &mut out.tx, root, parent, at);
+    if framed {
+        mastik_core::build::placed_past_groups(&s.doc, &s.resolved, &mut out.tx, root, parent, at);
+    }
     s.name_mcp_step_as(client, "place_asset", "Insert icon", icon::ASSETS);
     commit_named(s, out.tx)?;
     let mut answer = json!({ "created": [root.to_wire()] });
@@ -1383,6 +1394,58 @@ mod tests {
         assert!(
             (at.x - 10.0).abs() < 1e-6 && (at.y - 20.0).abs() < 1e-6,
             "past the group: {at:?}"
+        );
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
+    }
+
+    /// Under a boolean, which takes no frame, an icon lands as its bare group, and
+    /// its square's corner, not its ink's, is what `x`, `y` name.
+    /// flip: `put_icon` running `placed_past_groups` over the bare group → fails at
+    /// "its padding kept".
+    #[test]
+    fn an_icon_in_an_offset_boolean_keeps_its_padding() {
+        let (mut app, mut engine, file, _, rect, _) = fixture("icon-boolean");
+        let spec = bell_set(&mut app);
+        let set = Arc::new(IconSet {
+            icons: vec![sets::Icon {
+                name: "bell".into(),
+                variant: 0,
+                body: r#"<path fill="currentColor" d="M4 4h24v24H4z"/>"#.into(),
+                view: [0.0, 0.0, 32.0, 32.0],
+                aliases: Vec::new(),
+            }],
+            grid: 32.0,
+            variant_grids: Vec::new(),
+        });
+        app.assets.sets.insert(spec.key, SetState::Ready(set));
+        let made = ok(
+            &mut engine,
+            &mut app,
+            "duplicate",
+            json!({ "nodes": [rect.to_wire()] }),
+        );
+        let nodes = json!([rect.to_wire(), made["created"][0]]);
+        let args = json!({ "nodes": nodes, "op": "union" });
+        let made = ok(&mut engine, &mut app, "boolean", args);
+        let boolean = made["created"][0].clone();
+        let to = json!({ "nodes": [boolean], "props": { "at": [50, 50] } });
+        ok(&mut engine, &mut app, "set", to);
+        let made = ok(
+            &mut engine,
+            &mut app,
+            "place_asset",
+            json!({ "asset": "icon:font-awesome/bell/Solid", "parent": boolean, "x": 10, "y": 20, "size": 32 }),
+        );
+        let root = NodeId::from_wire(made["created"][0].as_str().unwrap()).unwrap();
+        let s = Documents::session(&mut app, &file).unwrap();
+        assert!(
+            matches!(s.doc.get(root).unwrap().kind(), NodeKind::Group),
+            "fixture: a bare group"
+        );
+        let at = mastik_core::edit::position_of(&s.doc, &s.resolved, root).unwrap();
+        assert!(
+            (at.x - 14.0).abs() < 1e-6 && (at.y - 24.0).abs() < 1e-6,
+            "its padding kept: {at:?}"
         );
         let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }

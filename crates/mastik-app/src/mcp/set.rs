@@ -298,11 +298,20 @@ pub(super) fn set(
             }
         }
         if let Some([x, y]) = at {
-            let steps = ids
-                .iter()
-                .map(|id| placed_at(s, *id, x, y))
-                .collect::<Result<Vec<_>, _>>()?;
-            batch(conn, s, client, &batched(steps))?;
+            // A layer inside another being placed is measured once that one has
+            // landed, since moving a container carries what it holds.
+            let mut waves: std::collections::BTreeMap<usize, Vec<NodeId>> = Default::default();
+            for id in &ids {
+                let above = s.doc.ancestors(*id).filter(|a| ids.contains(a)).count();
+                waves.entry(above).or_default().push(*id);
+            }
+            for wave in waves.into_values() {
+                let steps = wave
+                    .iter()
+                    .map(|id| placed_at(s, *id, x, y))
+                    .collect::<Result<Vec<_>, _>>()?;
+                batch(conn, s, client, &batched(steps))?;
+            }
         }
         Ok::<(), String>(())
     })();
@@ -1172,6 +1181,44 @@ mod tests {
             "the box's corner moved to [10, 20]"
         );
         assert_eq!(box_of(&docs), (10.0, 20.0).into());
+    }
+
+    /// `set` places a group and a layer in it both where asked, whichever is named
+    /// first: the inner one is measured once the outer has carried it.
+    /// flip: `set` measuring every layer before any lands → fails at "the inner".
+    #[test]
+    fn set_places_a_group_and_a_layer_inside_it() {
+        for inner_first in [false, true] {
+            let (mut engine, mut docs) = (Engine::default(), One::new());
+            open(&mut engine, &mut docs, 1);
+            let a = rect(&mut engine, &mut docs, 1, "A");
+            let mut run = |docs: &mut One, tool: &str, args: Value| {
+                ok(&call(&mut engine, docs, 1, tool, args)).clone()
+            };
+            run(
+                &mut docs,
+                "set",
+                json!({ "nodes": [a], "props": { "at": [40.0, 10.0] } }),
+            );
+            let made = run(&mut docs, "group", json!({ "nodes": [a] }));
+            let group = made["created"][0].as_str().unwrap().to_owned();
+            let nodes = match inner_first {
+                true => [&a, &group],
+                false => [&group, &a],
+            };
+            run(
+                &mut docs,
+                "set",
+                json!({ "nodes": nodes, "props": { "x": 100.0 } }),
+            );
+            let at = |id: &str| {
+                let s = &docs.session;
+                let id = NodeId::from_wire(id).unwrap();
+                mastik_core::edit::position_of(&s.doc, &s.resolved, id).unwrap()
+            };
+            assert_eq!((at(&a).x, at(&a).y), (100.0, 10.0), "the inner");
+            assert_eq!(at(&group).x, 100.0, "the group");
+        }
     }
 
     /// `set` takes the names agents guess: one side of `at` or `size` keeps the
