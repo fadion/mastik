@@ -3327,6 +3327,49 @@ mod origin_tests {
         assert_eq!(app.ruler_origin(), origin, "two layers in the frame");
     }
 
+    /// A group with a layout has edges a layer in it is measured from, so the
+    /// rulers count from the group's corner, not the frame's or the page's.
+    /// flip: `ruler_origin`'s other-kind arm answering `None` → fails at "the
+    /// group's corner".
+    #[test]
+    fn the_rulers_count_from_a_group_with_a_layout() {
+        let ctx = crate::theme::test_context();
+        let at = Affine::translate((100.0, 60.0));
+        let (mut app, frame) = app_with_a_frame(&ctx, Size::new(480.0, 320.0), Some(at));
+        let (group, item) = (app.session.ids.mint(), app.session.ids.mint());
+        app.session
+            .try_commit(Transaction(vec![
+                Operation::CreateNode {
+                    id: group,
+                    parent: frame,
+                    index: 0,
+                    kind: NodeKind::Group,
+                    transform: Some(Affine::translate((30.0, 20.0))),
+                    name: None,
+                },
+                Operation::CreateNode {
+                    id: item,
+                    parent: group,
+                    index: 0,
+                    kind: NodeKind::Rect {
+                        size: Size::new(40.0, 40.0),
+                        corner_radii: Default::default(),
+                        corner_smoothing: 0.0,
+                    },
+                    transform: None,
+                    name: None,
+                },
+                Operation::SetDisplay {
+                    id: group,
+                    display: Some(mastik_core::container::Display::Flex(Default::default())),
+                },
+            ]))
+            .expect("a laid-out group");
+        app.session.selection.set(vec![item]);
+        let origin = app.ruler_origin();
+        assert_eq!((origin.x, origin.y), (130.0, 80.0), "the group's corner");
+    }
+
     /// The rulers' band spans where a flex item is drawn, not where it is stored:
     /// a 40 × 30 rect stored at (300, 150) is the first item of a padded row in a
     /// frame at (100, 60), so it is drawn at (120, 80)–(160, 110).
