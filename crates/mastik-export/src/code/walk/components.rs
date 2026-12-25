@@ -35,6 +35,13 @@ impl Walk<'_> {
     pub(super) fn why_inline_uncached(&self, root: NodeId) -> Option<String> {
         let doc = self.doc;
         let main = component::main_of(doc, root)?;
+        // Asked first: `unwritable` reads what the main holds, so without it a set
+        // whose variants hold each other would be asked about without end.
+        if self.holds_what_holds_it(root, main) {
+            return Some(
+                "its component holds the one it sits in, so neither file can come first".into(),
+            );
+        }
         if let Some(why) = self.unwritable(main) {
             return Some(why);
         }
@@ -137,6 +144,41 @@ impl Walk<'_> {
             }
             at = src;
         }
+    }
+
+    /// Whether the component of `main`, shown by the instance at `root`, is the one
+    /// `root` sits in or holds a use of it, through any depth of others. Mains never
+    /// hold themselves, but a set is one component and its variants may hold each
+    /// other.
+    fn holds_what_holds_it(&self, root: NodeId, main: NodeId) -> bool {
+        let doc = self.doc;
+        let owner = |m: NodeId| variant::owner_of_main(doc, m).unwrap_or(m);
+        let Some(around) = doc
+            .ancestors(root)
+            .find(|a| doc.get(*a).is_some_and(Node::component))
+            .map(owner)
+        else {
+            return false;
+        };
+        let mut seen = HashSet::new();
+        let mut todo = vec![owner(main)];
+        while let Some(at) = todo.pop() {
+            if at == around {
+                return true;
+            }
+            if !seen.insert(at) {
+                continue;
+            }
+            let inside = mastik_core::build::subtree_nodes(doc, &[at]);
+            todo.extend(
+                inside
+                    .into_iter()
+                    .filter(|x| component::instance_root(doc, *x) == Some(*x))
+                    .filter_map(|x| component::main_of(doc, x))
+                    .map(owner),
+            );
+        }
+        false
     }
 
     /// Whether the instance root `at` keys only what its main's root keys, apart
