@@ -74,9 +74,9 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         // container, where a blur or shadow would spill past the clip.
         let filtered =
             property(el, "filter", &self.gradients.css).is_some_and(|v| v.trim() != "none");
-        let hoist = matches!(el.tag_name().name(), "g" | "a" | "svg")
-            && !(el.has_attribute(other) && !ignore.contains(&other))
-            && !filtered;
+        let pending = !ignore.contains(&other)
+            && property(el, other, &self.gradients.css).is_some_and(|v| v.trim() != "none");
+        let hoist = matches!(el.tag_name().name(), "g" | "a" | "svg") && !pending && !filtered;
 
         let mut ig: Vec<&str> = ignore.to_vec();
         ig.push(attr);
@@ -918,15 +918,9 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         }
         let inner = resolve(target, style, &self.gradients);
         let css = &self.gradients.css;
-        let own_chrome = [
-            "opacity",
-            "filter",
-            "mix-blend-mode",
-            "isolation",
-            "display",
-        ]
-        .iter()
-        .any(|p| property(target, p, css).is_some());
+        let own_chrome = ["opacity", "filter", "mix-blend-mode", "isolation"]
+            .iter()
+            .any(|p| property(target, p, css).is_some());
         let parent = if view_box.is_some() || own_chrome {
             let id = self.ids.mint();
             let index = self.index_in(group);
@@ -1094,6 +1088,8 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             if read.ink && !self.hides(el, style) {
                 self.clip_ink += 1;
             }
+        } else if style.stroke.is_some() && style.stroke_cap != kurbo::Cap::Butt {
+            kind = with_dots(kind, style.stroke_width * crate::geometry::ROUND_DOT_LENGTH);
         }
         // `rotate(45)` on a `<rect x="10">` turns about the user origin, not the corner.
         let bounds = crate::geometry::local_path(&kind)
@@ -1301,7 +1297,10 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             (None, None) => None,
             (a, b) => Some(a.unwrap_or(1.0) * b.unwrap_or(1.0)),
         };
-        let hidden = invisible || hides(prop("display")) || hides(outer("display"));
+        // A `<symbol>` reached here is one a `<use>` copies, which SVG displays whatever
+        // the symbol's own `display`.
+        let displayed = el.has_tag_name("symbol") || !hides(prop("display"));
+        let hidden = invisible || !displayed || hides(outer("display"));
         // The run's own `filter` wins over the outer element's: the model holds one
         // effect stack per node.
         let mut primitives = 0;
@@ -1394,6 +1393,40 @@ fn is_shape(el: roxmltree::Node<'_, '_>) -> bool {
         el.tag_name().name(),
         "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon"
     )
+}
+
+/// `kind` with each subpath of no length given `length` along x, so its caps draw:
+/// SVG caps such a subpath into a dot, and the strokers drop it.
+fn with_dots(kind: NodeKind, length: f64) -> NodeKind {
+    let to = |p: Point| Point::new(p.x + length, p.y);
+    match kind {
+        NodeKind::Line { end } if end == Point::ORIGIN => NodeKind::Line { end: to(end) },
+        NodeKind::Path {
+            path,
+            corner_radii,
+            corner_smoothing,
+            mirror,
+        } => {
+            let mut out = BezPath::new();
+            for sub in crate::geometry::subpaths(&path) {
+                // A lone `M` draws nothing, caps or not.
+                let span = sub.control_box();
+                if sub.elements().len() > 1 && span.size() == Size::ZERO {
+                    out.move_to(span.origin());
+                    out.line_to(to(span.origin()));
+                } else {
+                    out.extend(sub.iter());
+                }
+            }
+            NodeKind::Path {
+                path: out,
+                corner_radii,
+                corner_smoothing,
+                mirror,
+            }
+        }
+        other => other,
+    }
 }
 
 /// An opacity: a number, or a percentage (CSS Color 4).

@@ -688,6 +688,45 @@ fn the_root_svgs_background_is_drawn() {
     assert_eq!(doc.get(out.root).expect("the root").children().len(), 1);
 }
 
+/// A `<symbol>`'s own `display: none` does not hide what a `<use>` copies of it.
+///
+/// flip: `chrome` reading a symbol's `display` → fails at the opacity one.
+#[test]
+fn a_used_symbol_is_displayed() {
+    for style in ["display:none", "display:none;opacity:0.5"] {
+        let (doc, out) = imported(&format!(
+            "<symbol id=\"s\" style=\"{style}\"><rect id=\"r\" width=\"9\" height=\"9\"/></symbol>\
+             <use href=\"#s\"/>"
+        ));
+        assert!(doc.shown_through(named(&doc, &out, "r")), "{style}");
+    }
+}
+
+/// A group clipped and masked is wrapped for one of them wherever they are named: two
+/// masks in one group would be two runs, the first unmasking nothing.
+///
+/// flip: `masked` asking `has_attribute` for the other → fails at the style.
+#[test]
+fn a_clip_and_a_mask_in_css_both_apply() {
+    for both in [
+        "clip-path=\"url(#c)\" mask=\"url(#m)\"",
+        "style=\"clip-path:url(#c);mask:url(#m)\"",
+    ] {
+        let (doc, out) = imported(&format!(
+            "<clipPath id=\"c\"><rect width=\"9\" height=\"9\"/></clipPath>\
+             <mask id=\"m\"><rect width=\"9\" height=\"9\" fill=\"white\"/></mask>\
+             <g {both}><rect width=\"20\" height=\"20\"/></g>"
+        ));
+        for id in subtree(&doc, out.root) {
+            let children = doc.get(id).expect("a node").children();
+            let masks = children
+                .iter()
+                .filter(|c| doc.get(**c).is_some_and(|n| n.mask()));
+            assert!(masks.count() <= 1, "{both}: one mask a group");
+        }
+    }
+}
+
 /// `!important` wins inside its own block too, however it is spaced or cased.
 ///
 /// flip: `ranked_declaration` answering the last declaration → fails at "own".
@@ -700,6 +739,35 @@ fn important_wins_inside_its_own_block() {
     );
     for name in ["own", "spaced", "last"] {
         assert_eq!(fill_rgba(&doc, &out, name), [0, 128, 0, 255], "{name}");
+    }
+}
+
+/// A subpath of no length draws the dot its round or square caps make, whichever
+/// element spells it; under butt caps it draws nothing and is left alone.
+///
+/// flip: `shape` not calling `with_dots` → fails at the first.
+#[test]
+fn a_line_of_no_length_draws_its_caps() {
+    let width = |shape: &str, cap: &str| {
+        let (doc, out) = imported(&format!(
+            "<g stroke=\"black\" stroke-width=\"2\" stroke-linecap=\"{cap}\">{shape}</g>"
+        ));
+        let dot = subtree(&doc, out.root)
+            .into_iter()
+            .last()
+            .expect("the shape");
+        let path = mastik_core::geometry::local_path(doc.get(dot).expect("a node").kind());
+        path.map_or(0.0, |p| p.control_box().width())
+    };
+    for shape in [
+        "<path d=\"M12 17L12 17\"/>",
+        "<path d=\"M12 17h0z\"/>",
+        "<polyline points=\"12,17 12,17\"/>",
+        "<line x1=\"12\" y1=\"17\" x2=\"12\" y2=\"17\"/>",
+    ] {
+        assert!((width(shape, "round") - 0.02).abs() < 1e-9, "{shape}");
+        assert!((width(shape, "square") - 0.02).abs() < 1e-9, "{shape}");
+        assert_eq!(width(shape, "butt"), 0.0, "{shape}");
     }
 }
 
