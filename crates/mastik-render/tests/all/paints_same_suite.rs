@@ -183,8 +183,34 @@ fn fixture() -> &'static Fixture {
                 text("Framed text", "Clip me", [1.0, 0.0, 0.0, 1.0, 10.0, 56.0]),
             ],
         });
+        // A half-opaque group of a mask and the picture it cuts, in a group of its
+        // own, since only the topmost in its parent ungroups; a mode each.
+        let masked = |name: &str, mode: &str, inverted: bool, x: f64| {
+            let mut m = rect(&format!("{name} mask"), 30.0, 50.0, "#000000a0", [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+            m["mask"] = json!(true);
+            m["mask_mode"] = json!(mode);
+            m["mask_inverted"] = json!(inverted);
+            json!({
+                "kind": "Group", "name": format!("{name} holder"),
+                "transform": [1, 0, 0, 1, x, 560],
+                "children": [{
+                    "kind": "Group", "name": name, "opacity": 0.5,
+                    "children": [m, rect(&format!("{name} picture"), 50.0, 40.0, "#2266aa", [1.0, 0.0, 0.0, 1.0, 0.0, 5.0])],
+                }],
+            })
+        };
+        // Children with an opacity and a blend of their own under a group with both.
+        let mut dressed = pair("Dressed", half(), ("Sheer", "#118844"), ("Lit", "#884411"), 40.0, 640.0, 60.0);
+        dressed["blend"] = json!("Multiply");
+        dressed["children"][0]["opacity"] = json!(0.6);
+        dressed["children"][1]["blend"] = json!("Screen");
         let mut ids_doc = (doc, ids);
         for tree in [
+            masked("Shaped", "shape", false, 40.0),
+            masked("Alpha", "alpha", false, 140.0),
+            masked("Alpha out", "alpha", true, 240.0),
+            masked("Bright", "luminance", false, 340.0),
+            dressed,
             shapes,
             skewed,
             mirrored,
@@ -278,10 +304,29 @@ fn premul(p: &[u8]) -> [i32; 4] {
     ]
 }
 
+/// Whether every pixel round the `i`th of a `w`-wide render is the same as it,
+/// within `SLACK`: no edge passes there.
+fn flat(px: &[u8], w: usize, i: usize) -> bool {
+    let all = px.as_chunks::<4>().0;
+    let here = premul(&all[i]);
+    let (x, y) = (i % w, i / w);
+    (y.saturating_sub(1)..=y + 1)
+        .flat_map(|ny| (x.saturating_sub(1)..=(x + 1).min(w - 1)).map(move |nx| ny * w + nx))
+        .filter_map(|j| all.get(j))
+        .all(|p| {
+            premul(p)
+                .iter()
+                .zip(here)
+                .all(|(p, h)| (p - h).abs() <= SLACK)
+        })
+}
+
 /// Where two renders of `w`-wide pixels disagree: pixels past `SLACK`, beyond
-/// `EDGE_SHARE` of those either render draws, or any one past what an edge
-/// `REACH` off would change.
+/// `EDGE_SHARE` of those either render draws, any one past what an edge `REACH`
+/// off would change, or any one where neither render has an edge, which a small
+/// layer painted at another strength is.
 fn differ(a: &[u8], b: &[u8], w: usize) -> Option<String> {
+    let mut inside = None;
     let mut past = 0usize;
     let mut drawn = 0usize;
     let mut worst = (0i32, 0usize);
@@ -303,6 +348,9 @@ fn differ(a: &[u8], b: &[u8], w: usize) -> Option<String> {
             .unwrap();
         if d > SLACK {
             past += 1;
+            if inside.is_none() && flat(a, w, i) && flat(b, w, i) {
+                inside = Some((d, i));
+            }
         }
         if d > worst.0 {
             worst = (d, i);
@@ -310,6 +358,12 @@ fn differ(a: &[u8], b: &[u8], w: usize) -> Option<String> {
     }
     let at = |i: usize| (i % w, i / w);
     let share = past as f64 / drawn.max(1) as f64;
+    if let Some((d, i)) = inside {
+        let (x, y) = at(i);
+        return Some(format!(
+            "{past} of {drawn} pixels differ, one by {d} at ({x}, {y}) with no edge near"
+        ));
+    }
     let edge = (REACH * SCALE * 255.0) as i32;
     if share > EDGE_SHARE || worst.0 > edge {
         let (x, y) = at(worst.1);
@@ -347,6 +401,11 @@ fn cases(fx: &Fixture) -> Vec<(String, &'static str, Value)> {
         "Multiplied overlap",
         "Outer",
         "Inner",
+        "Shaped",
+        "Alpha",
+        "Alpha out",
+        "Bright",
+        "Dressed",
     ];
     for n in leaves.iter().chain(&texts) {
         v.push((format!("group {n}"), "group", json!({ "nodes": [w(n)] })));

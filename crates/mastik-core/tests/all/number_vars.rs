@@ -204,6 +204,117 @@ fn ungroup_carries_a_bound_group_opacity_and_its_blend() {
     );
 }
 
+/// *Ungroup* binds a child to a bound group's opacity only where the binding draws
+/// what the group drew: a variable at 100% in this mode still binds, while a keyed
+/// child keeps its fade, ending at the group's number, and a frame that sets its
+/// own mode keeps the number it drew at.
+/// flip: `lent_to_child` asking `g < 1.0` before it binds → fails at "bound at
+/// 100%"; without its track test → fails at "its fade"; without comparing the
+/// drawn number → fails at "in its own mode".
+#[test]
+fn ungroup_binds_an_opacity_only_where_it_draws_the_same() {
+    use mastik_core::motion::{Ease, Key, Property, Track, Value};
+    let grouped = |f: &mut F, id: NodeId| {
+        let res = mastik_core::Resolved::rebuild(&f.doc);
+        let (tx, group) = mastik_core::build::group(&f.doc, &res, &mut f.ids, &[id]).unwrap();
+        f.doc.apply(&tx).unwrap();
+        let ops = mastik_core::build::bind_opacity_ops(&f.doc, group, f.muted);
+        f.doc.apply(&Transaction(ops)).unwrap();
+        group
+    };
+    let let_go = |f: &mut F, group: NodeId| {
+        let res = mastik_core::Resolved::rebuild(&f.doc);
+        let mut tx = mastik_core::build::ungroup(&f.doc, &res, group).unwrap();
+        mastik_core::propagate::owed(&f.doc, &mut tx, &mut f.ids);
+        f.doc.apply(&tx).unwrap();
+    };
+
+    // Light, the mode in force, reads 100.
+    let mut f = fixture();
+    let light = f.doc.variables().default_mode().unwrap();
+    f.doc
+        .apply(&Transaction(vec![Operation::SetVariableCell {
+            id: f.muted,
+            mode: light,
+            cell: Cell::Number(100.0),
+        }]))
+        .unwrap();
+    let rect = f.rect;
+    let group = grouped(&mut f, rect);
+    let_go(&mut f, group);
+    assert_eq!(
+        f.doc.get(rect).unwrap().opacity_var(),
+        Some(f.muted),
+        "bound at 100%"
+    );
+
+    // Keyed 0 → 1, at rest on the last key.
+    let mut f = fixture();
+    let rect = f.rect;
+    let key = |ms, v| Key {
+        ms,
+        value: Value::Number(v),
+        ease: Ease::default(),
+    };
+    let track = mastik_core::Keyed::new(
+        f.ids.mint_item(),
+        Track {
+            property: Property::Opacity,
+            keys: vec![key(0, 0.0), key(500, 1.0)],
+            by_parent: false,
+        },
+    );
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::SetTimeline {
+                id: f.frame,
+                timeline: Some(mastik_core::motion::Timeline {
+                    design_ms: 500,
+                    ..Default::default()
+                }),
+            },
+            Operation::SetTracks {
+                id: rect,
+                tracks: vec![track],
+            },
+        ]))
+        .unwrap();
+    let group = grouped(&mut f, rect);
+    let_go(&mut f, group);
+    let n = f.doc.get(rect).unwrap();
+    assert_eq!(n.opacity_var(), None);
+    let ends = n.tracks()[0].key_at(500).unwrap().value.number().unwrap();
+    assert!((ends - 0.4).abs() < 1e-6, "its fade ends at 40%: {ends}");
+
+    // A frame in Dark, under a group in Light.
+    let mut f = fixture();
+    let inner = f.ids.mint();
+    f.doc
+        .apply(&Transaction(vec![
+            Operation::CreateNode {
+                id: inner,
+                parent: f.frame,
+                index: 1,
+                kind: NodeKind::Artboard {
+                    size: Size::new(10.0, 10.0),
+                    corner_radii: RoundedRectRadii::default(),
+                    corner_smoothing: 0.0,
+                },
+                transform: None,
+                name: None,
+            },
+            Operation::SetModes {
+                id: inner,
+                modes: vec![f.dark],
+            },
+        ]))
+        .unwrap();
+    let group = grouped(&mut f, inner);
+    let_go(&mut f, group);
+    let drawn = f.doc.drawn_opacity(inner);
+    assert!((drawn - 0.4).abs() < 1e-6, "in its own mode: {drawn}");
+}
+
 /// **A bound opacity draws its variable's number as a percentage, in the mode in
 /// force** (§15 D1072): 40 in Light draws 0.4, Dark's 70 draws 0.7, the literal
 /// 0 throughout. (The SVG writer's reading is `mastik-export`'s

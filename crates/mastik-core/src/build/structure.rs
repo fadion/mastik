@@ -2764,14 +2764,26 @@ pub fn ungroup(doc: &Document, res: &Resolved, id: NodeId) -> Result<Transaction
             new_parent: parent,
             index: at + i,
         });
-        // An ungrouped icon's parts each keep its credit; a child's own wins.
+        // An ungrouped icon's parts each keep its credit; a child's own wins. A
+        // frame among them was put there by hand, so what it holds takes the credit
+        // and the frame stays a frame ([`crate::query::is_icon_frame`]).
         if let Some(credit) = &node.credit
-            && doc.get(*child).is_some_and(|c| c.credit.is_none())
+            && let Some(c) = doc.get(*child)
+            && c.credit.is_none()
         {
-            ops.push(Operation::SetCredit {
-                id: *child,
-                credit: Some(credit.clone()),
-            });
+            let owing = match c.kind() {
+                NodeKind::Artboard { .. } => c.children(),
+                _ => std::slice::from_ref(child),
+            };
+            ops.extend(
+                owing
+                    .iter()
+                    .filter(|x| doc.get(**x).is_some_and(|n| n.credit.is_none()))
+                    .map(|x| Operation::SetCredit {
+                        id: *x,
+                        credit: Some(credit.clone()),
+                    }),
+            );
         }
     }
     ops.push(Operation::DeleteNode { id });
@@ -2781,34 +2793,44 @@ pub fn ungroup(doc: &Document, res: &Resolved, id: NodeId) -> Result<Transaction
 /// What `group` lends `child` of its look as [`ungroup`] lets it go. Its opacity
 /// multiplies the child's; a fully opaque, unbound child under a bound group is
 /// bound to the same variable, and otherwise the product is written and the
-/// child's own binding dropped. Its blend goes to a child still on its kind's
-/// default; one with a blend of its own keeps it. Overlapping children differ
-/// from the group's flattened composite, which no per-layer value can match.
+/// child's own binding dropped. A child whose opacity is keyed, or whose own mode
+/// reads another number, takes the product: a binding would flatten the keys, or
+/// draw that number. Its blend goes to a child still on its kind's
+/// default; one with a blend of its own keeps it. A mask takes nothing: the layers
+/// it masks carry the look, and an ink mask's own opacity would dim them again.
+/// Overlapping children differ from the group's flattened composite, which no
+/// per-layer value can match.
 fn lent_to_child(doc: &Document, group: &Node, child: NodeId) -> Vec<Operation> {
-    let Some(c) = doc.get(child) else {
+    let Some(c) = doc.get(child).filter(|c| !c.mask()) else {
         return Vec::new();
     };
     let mut ops = Vec::new();
     let g = doc.drawn_opacity_of(group);
-    if g < 1.0 {
-        let own = doc.drawn_opacity_of(c);
-        match group.opacity_var() {
-            Some(var) if own >= 1.0 && c.opacity_var().is_none() => {
-                ops.extend(super::bind_opacity_ops(doc, child, var));
-            }
-            _ => {
-                if c.opacity_var().is_some() {
-                    ops.push(Operation::SetOpacityVar {
-                        id: child,
-                        var: None,
-                    });
-                }
-                ops.push(Operation::SetOpacity {
-                    id: child,
-                    opacity: own * g,
-                });
-            }
+    let own = doc.drawn_opacity_of(c);
+    // Asked before the group's value: a variable at 100% here may be less in
+    // another mode.
+    let binds = group.opacity_var().filter(|var| {
+        own >= 1.0
+            && c.opacity_var().is_none()
+            && !c
+                .tracks()
+                .iter()
+                .any(|t| t.property == crate::motion::Property::Opacity)
+            && doc.opacity_drawn_in(doc.variables(), child, 1.0, Some(*var)) == g
+    });
+    if let Some(var) = binds {
+        ops.extend(super::bind_opacity_ops(doc, child, var));
+    } else if g < 1.0 {
+        if c.opacity_var().is_some() {
+            ops.push(Operation::SetOpacityVar {
+                id: child,
+                var: None,
+            });
         }
+        ops.push(Operation::SetOpacity {
+            id: child,
+            opacity: own * g,
+        });
     }
     let blend = group.blend();
     let lends = !matches!(blend, BlendMode::PassThrough | BlendMode::Normal);

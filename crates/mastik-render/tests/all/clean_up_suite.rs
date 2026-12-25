@@ -358,7 +358,8 @@ fn documents() -> Vec<(String, Doc)> {
     }
     out.push(("patterns tiling groups".to_string(), d));
 
-    // A mask that paints nothing, and a group holding only a mask.
+    // A mask that paints nothing, and a group holding only a mask, which let go
+    // would cut the layer above the group.
     let mut d = Doc::new();
     let f = d.frame;
     let m = d.rect(f, 20.0, 20.0, 100.0, 100.0);
@@ -367,6 +368,34 @@ fn documents() -> Vec<(String, Doc)> {
     let over = d.rect(f, 0.0, 0.0, 200.0, 200.0);
     d.fills(over, &[(RED, true)]);
     out.push(("a mask with hidden paint".to_string(), d));
+
+    let mut d = Doc::new();
+    let f = d.frame;
+    let g = d.group(f);
+    let m = d.rect(g, 20.0, 20.0, 100.0, 100.0);
+    d.fills(m, &[(Color::BLACK, true)]);
+    d.apply(vec![Operation::SetMask { id: m, mask: true }]);
+    let over = d.rect(f, 0.0, 0.0, 200.0, 200.0);
+    d.fills(over, &[(RED, true)]);
+    out.push(("a group holding only a mask".to_string(), d));
+
+    // Locked layers every rule would otherwise take: a group of one, an empty
+    // group and a hidden layer.
+    let mut d = Doc::new();
+    let f = d.frame;
+    let one = d.group(f);
+    let held = d.rect(one, 20.0, 20.0, 60.0, 60.0);
+    d.fills(held, &[(BLUE, true), (RED, true)]);
+    let empty = d.group(f);
+    let hidden = d.rect(f, 90.0, 20.0, 40.0, 40.0);
+    d.fills(hidden, &[(GREEN, true)]);
+    d.hide(hidden);
+    d.apply(
+        [one, held, empty, hidden]
+            .map(|id| Operation::SetLocked { id, locked: true })
+            .to_vec(),
+    );
+    out.push(("locked layers".to_string(), d));
 
     out.extend((0..24).map(|k| (format!("random {k}"), random(0xC1EA_0000 + k))));
     out
