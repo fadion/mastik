@@ -1,2 +1,3 @@
 # The Figma corpus as Mastik imports it: every frame that does not pass,
-# with its grade (`tests/all/corpus.rs`).
+# with its grade, the shares of its pixels that differ visibly and
+# faintly, and what the import reported (`tests/all/corpus.rs`).

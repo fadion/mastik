@@ -1,4 +1,5 @@
 # The PDF corpus as Mastik imports it: every file that does not pass,
-# with its grade (`tests/all/corpus.rs`).
-noted chrome-gradients.pdf
-noted qpdf-uncompressed.pdf
+# with its grade, the shares of its pixels that differ visibly and
+# faintly, and what the import reported (`tests/all/corpus.rs`).
+noted 10% 10% chrome-gradients.pdf | pattern (image fill)
+noted 10% 10% qpdf-uncompressed.pdf | pattern (image fill)

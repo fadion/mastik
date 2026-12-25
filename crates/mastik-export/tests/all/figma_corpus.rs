@@ -7,7 +7,7 @@
 //! A frame is noted when the read reported anything, or when its file asks for a
 //! font other than the bundled Inter, which is the only one the core shapes with.
 
-use crate::corpus::{Grade, Pictures, hold_to_list, visible_share};
+use crate::corpus::{Difference, Grade, Graded, Pictures, hold_to_list};
 use crate::report::Pair;
 use mastik_core::foreign::Archive;
 use mastik_core::kurbo::Rect;
@@ -59,7 +59,7 @@ fn shared(a: &[u8], aw: usize, b: &[u8], bw: usize) -> (Vec<u8>, Vec<u8>, usize)
 /// and, for a frame that was drawn, its two pictures.
 fn grade_case(
     dir: &Path,
-    grades: &mut BTreeMap<String, (Grade, f64)>,
+    grades: &mut BTreeMap<String, Graded>,
     pairs: &mut BTreeMap<String, Pair>,
 ) {
     let case = dir.file_name().unwrap().to_string_lossy().into_owned();
@@ -80,13 +80,13 @@ fn grade_case(
         let Some(render) = frame["render"].as_str() else {
             continue;
         };
-        let (grade, share, pair) = match &read {
-            Err(_) => (Grade::Crashed, 1.0, None),
-            Ok(None) => (Grade::Refused, 1.0, None),
+        let (graded, pair) = match &read {
+            Err(_) => (Graded::undrawn(Grade::Crashed), None),
+            Ok(None) => (Graded::undrawn(Grade::Refused), None),
             Ok(Some(read)) => grade_frame(dir, read, frame, render),
         };
         pairs.extend(pair.map(|p| (key.clone(), p)));
-        grades.insert(key, (grade, share));
+        grades.insert(key, graded);
     }
 }
 
@@ -96,12 +96,12 @@ fn grade_frame(
     read: &mastik_core::figma_in::Read,
     frame: &Value,
     render: &str,
-) -> (Grade, f64, Option<Pair>) {
+) -> (Graded, Option<Pair>) {
     let reference = image::open(dir.join(render))
         .expect("Figma's picture")
         .to_rgba8();
     let Some(id) = frame_of(&read.doc, frame) else {
-        return (Grade::Silent, 1.0, None);
+        return (Graded::undrawn(Grade::Silent), None);
     };
     let b = &frame["box"];
     let view = Rect::from_origin_size(
@@ -128,11 +128,15 @@ fn grade_frame(
         reference.as_raw(),
         reference.width() as usize,
     );
-    let share = visible_share(&a, &b, w);
-    let other_fonts = read.families.keys().any(|f| f != "Inter");
-    let drawn_rows = read.report.iter().any(|u| !NOT_DRAWN.contains(&u.what));
-    let grade = Grade::of(share, drawn_rows || other_fonts);
-    (grade, share, Some(Pair::of(&b, &a, w)))
+    let fonts = read.families.keys().filter(|f| *f != "Inter");
+    let rows = read.report.iter().map(|u| u.what);
+    let notes = rows
+        .filter(|what| !NOT_DRAWN.contains(what))
+        .map(str::to_owned)
+        .chain(fonts.map(|f| format!("{f} (drawn in Inter)")))
+        .collect();
+    let difference = Difference::between(&a, &b, w);
+    (Graded::drawn(difference, notes), Some(Pair::of(&b, &a, w)))
 }
 
 /// Report rows about what a frame does not draw: names, exports, prototype
@@ -166,7 +170,8 @@ fn every_figma_frame_grades_as_listed() {
         &grades,
         &folder().join("grades.txt"),
         "# The Figma corpus as Mastik imports it: every frame that does not pass,\n\
-         # with its grade (`tests/all/corpus.rs`).\n",
+         # with its grade, the shares of its pixels that differ visibly and\n\
+         # faintly, and what the import reported (`tests/all/corpus.rs`).\n",
         "figma-corpus",
         |case| pairs.get(case).cloned(),
     );

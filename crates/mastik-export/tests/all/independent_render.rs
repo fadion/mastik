@@ -8,7 +8,7 @@
 //! Text goes out as outlines here: live text is shaped again by whoever reads
 //! the file, so its placement along a line is the reader's by design.
 
-use crate::corpus::{PASS_SHARE, visible, visible_share};
+use crate::corpus::{Difference, visible};
 use crate::report::{Pair, Report};
 use mastik_core::kurbo::Rect;
 use mastik_core::{Document, ExportText, NodeId, Resolved};
@@ -118,18 +118,22 @@ fn every_layer_draws_alike_or_says_it_does_not() {
             r.svg.len(),
             "{name}: one frame for every renderer"
         );
-        let svg = visible_share(&r.ours, &r.svg, r.width);
-        if svg > PASS_SHARE && r.svg_notes.is_empty() {
-            let why = format!("SVG differs on {:.1}% of pixels", svg * 100.0);
+        let differs = |d: Difference| {
+            let [visible, faint] = [d.visible, d.faint].map(|s| s * 100.0);
+            format!("differs on {visible:.1}% of pixels, {faint:.1}% faintly")
+        };
+        let svg = Difference::between(&r.ours, &r.svg, r.width);
+        if !svg.passes() && r.svg_notes.is_empty() {
+            let why = format!("SVG {}", differs(svg));
             let pair = Pair::of(&r.ours, &r.svg, r.width);
             report.add(&name, &why, &pair, visible);
             silent.push(format!("{name}: {why}"));
         }
         match &r.pdf {
             Some(pdf) => {
-                let share = visible_share(&r.ours, pdf, r.width);
-                if share > PASS_SHARE && r.pdf_notes.is_empty() {
-                    let why = format!("PDF differs on {:.1}% of pixels", share * 100.0);
+                let pdf_differs = Difference::between(&r.ours, pdf, r.width);
+                if !pdf_differs.passes() && r.pdf_notes.is_empty() {
+                    let why = format!("PDF {}", differs(pdf_differs));
                     let pair = Pair::of(&r.ours, pdf, r.width);
                     report.add(&name, &why, &pair, visible);
                     silent.push(format!("{name}: {why}"));
