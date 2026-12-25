@@ -412,15 +412,19 @@ impl Driver {
         let c = found
             .get(n)
             .unwrap_or_else(|| panic!("no {name:?} number {n}\n{}", self.describe()));
+        assert!(c.enabled, "{name:?} number {n} is disabled");
         self.click_at(c.at);
     }
 
     /// Run the command the palette finds first for `words`.
     pub(crate) fn command(&mut self, words: &str) {
         // Open already, the palette would close on its chord.
-        while self.app.palette.is_some() {
-            self.key("Escape");
+        for _ in 0..4 {
+            if self.app.palette.is_some() {
+                self.key("Escape");
+            }
         }
+        assert!(self.app.palette.is_none(), "the palette stays up");
         self.key("Ctrl+K");
         self.type_text(words);
         self.key("Enter");
@@ -442,7 +446,14 @@ impl Driver {
     pub(crate) fn try_fill(&mut self, name: &str, value: &str) -> Result<(), String> {
         let field = self.seen().field(name);
         let field = field.ok_or_else(|| format!("no field is labelled {name:?}"))?;
+        if !field.enabled {
+            return Err(format!("the field {name:?} is disabled"));
+        }
         self.click_at(field.at);
+        // Or the keys below would go to the canvas.
+        if !self.ctx.egui_wants_keyboard_input() {
+            return Err(format!("the field {name:?} does not take the keyboard"));
+        }
         self.key("Ctrl+A");
         self.type_text(value);
         self.key("Enter");

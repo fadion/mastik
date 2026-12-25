@@ -126,19 +126,20 @@ fn run(d: &mut Driver, line: &str) -> Result<String, String> {
         "layers" => return Ok(layers(d)),
         "status" => return Ok(status(d)),
         "click" => {
-            let at = place(d, rest)?;
+            let at = target(d, rest)?;
             d.click_at(at);
         }
         "rclick" => {
-            let at = place(d, rest)?;
+            let at = target(d, rest)?;
             d.right_click_at(at);
         }
         "dblclick" => {
-            let at = place(d, rest)?;
+            let at = target(d, rest)?;
             d.double_click_at(at);
         }
         "hover" => {
-            let at = place(d, rest)?;
+            // A disabled control's tooltip gives its reason.
+            let (at, _) = place(d, rest)?;
             d.move_to(at);
             // A tooltip waits for a still pointer.
             d.pass(1.0);
@@ -175,9 +176,16 @@ fn run(d: &mut Driver, line: &str) -> Result<String, String> {
         "open" => {
             // The app writes the file it has open: never the caller's own.
             let from = std::path::Path::new(rest);
-            let to = d.root.join(from.file_name().ok_or("open PATH")?);
+            // In a folder of its own: a file of a name opened before is another
+            // document, not that one's tab.
+            let folder = (1..)
+                .map(|n| d.root.join(format!("opened-{n}")))
+                .find(|folder| !folder.exists())
+                .expect("a free number");
+            let to = folder.join(from.file_name().ok_or("open PATH")?);
+            std::fs::create_dir(&folder).map_err(|e| format!("{rest}: {e}"))?;
             std::fs::copy(from, &to).map_err(|e| format!("{rest}: {e}"))?;
-            d.open(&to);
+            d.try_open(&to)?;
         }
         "theme" => {
             d.app.prefs.theme = match rest {
@@ -248,10 +256,19 @@ fn point(d: &Driver, s: &str) -> Option<Pos2> {
     }
 }
 
-/// A point, or the control that shows `s`: with ` #N`, the Nth that does.
-fn place(d: &Driver, s: &str) -> Result<Pos2, String> {
+/// Where to press for `s`: `place`, refused for a control that is disabled.
+fn target(d: &Driver, s: &str) -> Result<Pos2, String> {
+    match place(d, s)? {
+        (_, false) => Err(format!("{s:?} is disabled")),
+        (at, true) => Ok(at),
+    }
+}
+
+/// A point, or the control that shows `s`, and whether it is enabled: with ` #N`,
+/// the Nth that does.
+fn place(d: &Driver, s: &str) -> Result<(Pos2, bool), String> {
     if let Some(at) = point(d, s) {
-        return Ok(at);
+        return Ok((at, true));
     }
     let nth = s
         .rsplit_once(" #")
@@ -265,7 +282,7 @@ fn place(d: &Driver, s: &str) -> Result<Pos2, String> {
             .ok_or_else(|| format!("fewer than {n} controls show {name:?}"))?,
         None => d.control(s)?,
     };
-    Ok(control.at)
+    Ok((control.at, control.enabled))
 }
 
 fn layers(d: &Driver) -> String {
@@ -390,7 +407,9 @@ fn a_command_that_leaves_something_wrong_is_a_fault() {
 }
 
 /// The commands reach the app: a layer drawn, sized and named in the tree, and a
-/// command that cannot be carried out says why.
+/// command that cannot be carried out says why, a disabled control's among them.
+/// flip: `target` passing a disabled control → fails at the click; `try_fill` not
+/// reading `enabled` → at what the refusal says.
 #[test]
 fn commands_drive_the_app() {
     let mut d = Driver::new("commands");
@@ -411,4 +430,49 @@ fn commands_drive_the_app() {
         let refused = run(&mut d, line).expect_err(line);
         assert!(refused.contains(why), "{line}: {refused}");
     }
+
+    // A path's points with none picked, whose X and Y wait for one.
+    super::draw_a_path(&mut d);
+    d.key("Enter");
+    let before = d.bytes();
+    let refused = run(&mut d, "fill X = 5").expect_err("a disabled field");
+    assert!(refused.contains("is disabled"), "{refused}");
+    let seen = d.seen();
+    let mut names = seen.controls.iter().map(|c| c.name());
+    let dead = |name: &String| !name.is_empty() && seen.named(name).iter().all(|c| !c.enabled);
+    let name = names.find(dead).expect("a disabled control");
+    let line = format!("click {name} #1");
+    let refused = run(&mut d, &line).expect_err(&line);
+    assert!(refused.contains("is disabled"), "{line}: {refused}");
+    assert!(d.bytes() == before && d.app.session.selection.single().is_some());
+}
+
+/// `open` shows a file as it is now, whatever was opened under its name before,
+/// and gives the app's reason for one it will not open.
+/// flip: `open` copying to `root` itself → fails at "the second".
+#[test]
+fn a_file_opened_again_is_read_again() {
+    let mut d = Driver::new("open");
+    let from = std::env::temp_dir().join(format!("mastik-drive-open-{}", std::process::id()));
+    std::fs::create_dir_all(&from).unwrap();
+    let file = from.join("card.mastik");
+    let open = format!("open {}", file.display());
+    let layers = |d: &Driver| d.layers_named("Rectangle 2").len();
+
+    std::fs::write(&file, d.bytes()).unwrap();
+    assert_eq!(run(&mut d, &open), Ok(String::new()));
+    assert_eq!(layers(&d), 0, "the first");
+    for line in ["key R", "drag @20,20 @120,100"] {
+        run(&mut d, line).unwrap();
+    }
+    std::fs::write(&file, d.bytes()).unwrap();
+    d.key("Ctrl+Z");
+    assert_eq!(run(&mut d, &open), Ok(String::new()));
+    assert_eq!(layers(&d), 1, "the second");
+
+    std::fs::write(&file, "no document").unwrap();
+    let refused = run(&mut d, &open).expect_err("not a document");
+    assert!(!refused.is_empty() && layers(&d) == 1, "{refused}");
+    println!("{refused}");
+    let _ = std::fs::remove_dir_all(&from);
 }

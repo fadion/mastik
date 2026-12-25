@@ -206,7 +206,8 @@ fn act(d: &Driver, dice: &mut Dice) -> Vec<String> {
         }
         14 => {
             let seen = d.seen();
-            let here = FIELDS.iter().filter(|name| seen.field(name).is_some());
+            let takes = |name: &str| seen.field(name).is_some_and(|c| c.enabled);
+            let here = FIELDS.iter().filter(|name| takes(name));
             match here.collect::<Vec<_>>()[..] {
                 [] => select(d, dice),
                 ref here => format!("fill {} = {}", dice.pick(here), dice.pick(TYPED)),
