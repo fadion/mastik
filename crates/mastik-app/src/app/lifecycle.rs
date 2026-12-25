@@ -517,9 +517,13 @@ impl MastikApp {
         if self.session.is_dirty() && self.session.path.is_some() {
             self.save_file(false);
         }
-        // Gated on clean: a never-filed document was not saved above and its snapshot
-        // is all it has.
-        if !self.session.is_dirty() {
+        // A never-filed document was not saved above and its snapshot is all it has.
+        // No tick runs while the library is in front, so it is brought up to date now.
+        if self.session.is_dirty() {
+            let ctx = self.egui_ctx.clone();
+            self.recovery.last = None;
+            self.recovery_tick(&ctx);
+        } else {
             self.drop_recovery();
         }
         self.view = View::Dashboard;

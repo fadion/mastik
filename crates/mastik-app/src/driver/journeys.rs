@@ -617,6 +617,13 @@ fn each_unsaved_tab_is_answered_for() {
 fn a_crash_gives_back_every_tabs_work() {
     let mut d = Driver::new("crash-two");
     draw_a_rect(&mut d, (20.0, 20.0), (120.0, 100.0));
+    // The first edit is snapshotted at once; one so soon after it waits for the
+    // tab to be left.
+    draw_a_rect(&mut d, (140.0, 20.0), (240.0, 100.0));
+    assert!(
+        d.app.recovery.at != Some(d.app.session.revision()),
+        "fixture: the second is in no snapshot yet"
+    );
     let behind = d.bytes();
     new_document(&mut d);
     draw_a_rect(&mut d, (30.0, 30.0), (90.0, 90.0));
@@ -634,6 +641,25 @@ fn a_crash_gives_back_every_tabs_work() {
     }
     assert!(back.contains(&behind), "the one behind");
     assert!(back.contains(&front), "the one in front");
+}
+
+/// Edits made just before going to the library are in the snapshot a crash there
+/// gives back, though no frame of the editor is drawn after them.
+/// flip: `go_to_dashboard` leaving the snapshot as it is → fails at "both".
+#[test]
+fn a_crash_in_the_library_gives_back_the_last_edits() {
+    let mut d = Driver::new("crash-library");
+    draw_a_rect(&mut d, (20.0, 20.0), (120.0, 100.0));
+    draw_a_rect(&mut d, (140.0, 20.0), (240.0, 100.0));
+    assert!(
+        d.app.recovery.at != Some(d.app.session.revision()),
+        "fixture: the second is in no snapshot yet"
+    );
+    let left = d.bytes();
+    d.key("Ctrl+O");
+    d.crash();
+    d.click("Recover");
+    assert!(d.bytes() == left, "both");
 }
 
 /// An agent's edit to the document in front lands beside the text being typed,
