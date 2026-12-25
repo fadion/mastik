@@ -3,7 +3,6 @@
 # visibly and faintly, and what the import reported (`tests/all/corpus.rs`).
 noted 18% 18% filters/enable-background/filter-on-shape.svg | filter
 noted 18% 18% filters/enable-background/with-filter-on-the-same-element.svg | filter
-noted 6% 9% filters/enable-background/with-mask.svg | filter
 noted 92% 92% filters/feBlend/mode=color-burn.svg | filter
 noted 28% 28% filters/feBlend/mode=darken.svg | filter
 noted 92% 92% filters/feBlend/mode=hue.svg | filter
@@ -67,29 +66,29 @@ noted 31% 31% filters/feConvolveMatrix/unset-order.svg | pattern (image fill); f
 noted 46% 46% filters/feDiffuseLighting/complex-transform.svg | filter
 noted 92% 92% filters/feDiffuseLighting/diffuseConstant=-1.svg | filter
 noted 92% 92% filters/feDiffuseLighting/diffuseConstant=0.svg | filter
-noted 74% 79% filters/feDiffuseLighting/diffuseConstant=5.svg | filter
+noted 77% 77% filters/feDiffuseLighting/diffuseConstant=5.svg | filter
 noted 92% 92% filters/feDiffuseLighting/lighting-color=currentColor-without-color.svg | filter
 noted 92% 92% filters/feDiffuseLighting/lighting-color=currentColor.svg | filter
 noted 92% 92% filters/feDiffuseLighting/lighting-color=hsla.svg | filter
-noted 90% 92% filters/feDiffuseLighting/lighting-color=inherit.svg | filter
+noted 89% 89% filters/feDiffuseLighting/lighting-color=inherit.svg | filter
 noted 92% 92% filters/feDiffuseLighting/lighting-color=seagreen.svg | filter
-noted 75% 91% filters/feDiffuseLighting/linearRGB-color-interpolation.svg | filter
-noted 90% 92% filters/feDiffuseLighting/multiple-light-sources.svg | filter
+noted 75% 87% filters/feDiffuseLighting/linearRGB-color-interpolation.svg | filter
+noted 89% 89% filters/feDiffuseLighting/multiple-light-sources.svg | filter
 noted 64% 64% filters/feDiffuseLighting/no-light-source.svg | filter
-noted 90% 92% filters/feDiffuseLighting/single-light-source-with-comment.svg | filter
-noted 90% 92% filters/feDiffuseLighting/single-light-source-with-desc.svg | filter
-noted 90% 92% filters/feDiffuseLighting/single-light-source-with-invalid-child.svg | filter
-noted 90% 92% filters/feDiffuseLighting/single-light-source-with-title-and-desc.svg | filter
-noted 90% 92% filters/feDiffuseLighting/single-light-source-with-title.svg | filter
-noted 90% 92% filters/feDiffuseLighting/single-light-source.svg | filter
-noted 90% 92% filters/feDiffuseLighting/surfaceScale=-10.svg | filter
-noted 90% 92% filters/feDiffuseLighting/surfaceScale=0.svg | filter
-noted 90% 92% filters/feDiffuseLighting/surfaceScale=1.33.svg | filter
-noted 90% 92% filters/feDiffuseLighting/surfaceScale=5.svg | filter
+noted 89% 89% filters/feDiffuseLighting/single-light-source-with-comment.svg | filter
+noted 89% 89% filters/feDiffuseLighting/single-light-source-with-desc.svg | filter
+noted 89% 89% filters/feDiffuseLighting/single-light-source-with-invalid-child.svg | filter
+noted 89% 89% filters/feDiffuseLighting/single-light-source-with-title-and-desc.svg | filter
+noted 89% 89% filters/feDiffuseLighting/single-light-source-with-title.svg | filter
+noted 89% 89% filters/feDiffuseLighting/single-light-source.svg | filter
+noted 89% 89% filters/feDiffuseLighting/surfaceScale=-10.svg | filter
+noted 88% 89% filters/feDiffuseLighting/surfaceScale=0.svg | filter
+noted 88% 89% filters/feDiffuseLighting/surfaceScale=1.33.svg | filter
+noted 88% 89% filters/feDiffuseLighting/surfaceScale=5.svg | filter
 noted 92% 92% filters/feDistantLight/default-attributes.svg | filter
 noted 92% 92% filters/feDistantLight/negative-azimuth-and-elevation.svg | filter
 noted 92% 92% filters/feDistantLight/only-azimuth.svg | filter
-noted 90% 92% filters/feDistantLight/only-elevation.svg | filter
+noted 88% 89% filters/feDistantLight/only-elevation.svg | filter
 silent 6% 8% filters/feDropShadow/with-offset-clipped.svg
 noted 47% 47% filters/feFlood/complex-transform.svg | filter
 noted 28% 28% filters/feFlood/default-values.svg | filter
@@ -156,12 +155,12 @@ noted 57% 57% filters/fePointLight/complex-transform.svg | filter
 noted 92% 92% filters/fePointLight/custom-attributes.svg | filter
 noted 92% 92% filters/fePointLight/default-attributes.svg | filter
 noted 92% 92% filters/fePointLight/primitiveUnits=objectBoundingBox.svg | filter
-noted 78% 91% filters/feSpecularLighting/lighting-color=hsla.svg | filter
+noted 70% 91% filters/feSpecularLighting/lighting-color=hsla.svg | filter
 noted 41% 49% filters/feSpecularLighting/specularExponent=0.svg | filter
 noted 41% 49% filters/feSpecularLighting/specularExponent=256.svg | filter
-noted 88% 92% filters/feSpecularLighting/with-feDistantLight.svg | filter
-noted 80% 91% filters/feSpecularLighting/with-fePointLight.svg | filter
-noted 40% 76% filters/feSpecularLighting/with-feSpotLight-and-specular-and-exponent.svg | filter
+noted 89% 92% filters/feSpecularLighting/with-feDistantLight.svg | filter
+noted 74% 91% filters/feSpecularLighting/with-fePointLight.svg | filter
+noted 37% 76% filters/feSpecularLighting/with-feSpotLight-and-specular-and-exponent.svg | filter
 noted 74% 78% filters/feSpecularLighting/with-feSpotLight-and-specularConstant=5.svg | filter
 noted 61% 77% filters/feSpecularLighting/with-feSpotLight.svg | filter
 noted 57% 57% filters/feSpotLight/complex-transform.svg | filter
@@ -286,7 +285,7 @@ noted 3% 3% masking/clipPath/clip-path-on-child.svg | clip-path inside a clipPat
 noted 3% 3% masking/clipPath/clip-path-on-children.svg | clip-path inside a clipPath
 noted 3% 3% masking/clipPath/clip-path-on-self-2.svg | clip-path on a clipPath
 noted 3% 3% masking/clipPath/clip-path-on-self.svg | clip-path on a clipPath
-noted 4% 4% masking/clipPath/clip-path-with-transform-on-text.svg | clip-path; text (font substituted)
+noted 4% 4% masking/clipPath/clip-path-with-transform-on-text.svg | text (font substituted); clip-path
 noted 35% 35% masking/clipPath/clip-path-with-transform.svg | clip-path
 noted 35% 35% masking/clipPath/clipPathUnits=objectBoundingBox.svg | clip-path
 noted 4% 4% masking/clipPath/clipping-with-complex-text-1.svg | text (font substituted)
@@ -298,35 +297,17 @@ noted 15% 15% masking/clipPath/invalid-clip-path-on-self.svg | clip-path on a cl
 noted 9% 9% masking/clipPath/recursive-on-child.svg | clip-path inside a clipPath
 noted 9% 9% masking/clipPath/recursive-on-self.svg | clip-path on a clipPath
 noted 35% 35% masking/clipPath/transform-on-clipPath.svg | clip-path
-silent 32% 60% masking/mask/color-interpolation=linearRGB.svg
-silent 18% 18% masking/mask/half-width-region-with-rotation.svg
-silent 0% 51% masking/mask/mask-on-child.svg
+noted 18% 18% masking/mask/half-width-region-with-rotation.svg | mask (region)
 silent 57% 63% masking/mask/mask-on-self-with-mask-type=alpha.svg
 silent 52% 61% masking/mask/mask-on-self-with-mixed-mask-type.svg
 silent 64% 64% masking/mask/mask-on-self.svg
-silent 32% 60% masking/mask/mask-type=invalid.svg
-silent 32% 60% masking/mask/mask-type=luminance.svg
 noted 64% 64% masking/mask/maskContentUnits=objectBoundingBox.svg | mask
-silent 32% 32% masking/mask/maskUnits=objectBoundingBox-with-percent.svg
-silent 32% 32% masking/mask/maskUnits=userSpaceOnUse-with-percent.svg
-silent 21% 30% masking/mask/maskUnits=userSpaceOnUse-with-rect.svg
-silent 16% 30% masking/mask/maskUnits=userSpaceOnUse-with-width-only.svg
-silent 32% 60% masking/mask/maskUnits=userSpaceOnUse-without-rect.svg
 noted 18% 33% masking/mask/nested-objectBoundingBox.svg | mask
 silent 2% 2% masking/mask/on-a-horizontal-line.svg
 noted 20% 20% masking/mask/on-a-small-object.svg | mask
 noted 14% 41% masking/mask/recursive-on-child.svg | deeply nested elements
-silent 32% 60% masking/mask/recursive-on-self.svg
-silent 32% 60% masking/mask/recursive.svg
 noted 32% 60% masking/mask/self-recursive.svg | deeply nested elements
-silent 32% 60% masking/mask/simple-case.svg
-silent 32% 60% masking/mask/transform-has-no-effect.svg
-silent 18% 33% masking/mask/transform-on-shape.svg
-silent 0% 55% masking/mask/with-opacity-1.svg
-silent 0% 55% masking/mask/with-opacity-2.svg
-silent 0% 44% masking/mask/with-opacity-3.svg
 silent 32% 57% paint-servers/linearGradient/attributes-via-xlink-href-from-radialGradient.svg
-silent 0% 44% paint-servers/linearGradient/hsla-color.svg
 noted 27% 27% paint-servers/pattern/attributes-via-xlink-href.svg | pattern (image fill)
 noted 27% 27% paint-servers/pattern/children-via-xlink-href.svg | pattern (image fill)
 noted 16% 16% paint-servers/pattern/display=none-on-child.svg | pattern (image fill)
@@ -358,14 +339,10 @@ silent 43% 60% paint-servers/radialGradient/attributes-via-xlink-href-from-linea
 silent 22% 45% paint-servers/radialGradient/fr=0.2.svg
 silent 48% 50% paint-servers/radialGradient/fr=0.5.svg
 silent 41% 60% paint-servers/radialGradient/fr=0.7.svg
-silent 0% 34% paint-servers/radialGradient/hsla-color.svg
 silent 64% 64% paint-servers/radialGradient/negative-r.svg
 silent 24% 59% paint-servers/radialGradient/zero-r-with-stop-opacity-1.svg
 silent 17% 30% paint-servers/radialGradient/zero-r-with-stop-opacity-2.svg
 silent 64% 64% paint-servers/radialGradient/zero-r.svg
-silent 0% 11% paint-servers/stop-opacity/50percent.svg
-silent 0% 10% paint-servers/stop-opacity/simple-case.svg
-silent 0% 54% paint-servers/stop/hsla-color.svg
 silent 39% 59% paint-servers/stop/stop-color-with-inherit-1.svg
 silent 13% 13% paint-servers/stop/stops-with-equal-offset-5.svg
 silent 13% 13% paint-servers/stop/stops-with-equal-offset-6.svg
@@ -401,8 +378,7 @@ silent 52% 62% painting/fill/valid-FuncIRI-with-a-fallback-ICC-color.svg
 noted 52% 52% painting/image-rendering/on-feImage.svg | filter
 noted 64% 64% painting/image-rendering/optimizeSpeed-on-SVG.svg | image (external)
 noted 4% 4% painting/image-rendering/optimizeSpeed.svg | image-rendering (drawn smooth)
-silent 31% 45% painting/isolation/as-property.svg
-silent 24% 45% painting/isolation/isolate.svg
+silent 28% 35% painting/isolation/as-property.svg
 noted 5% 5% painting/marker/default-clip.svg | marker (mid); marker
 silent 2% 2% painting/marker/inheritance-1.svg
 silent 2% 2% painting/marker/inheritance-2.svg
@@ -452,26 +428,9 @@ noted 5% 5% painting/marker/with-a-large-stroke.svg | marker (mid); marker
 noted 13% 13% painting/marker/with-an-image-child.svg | marker (mid); marker
 noted 5% 5% painting/marker/with-invalid-markerUnits.svg | marker (mid); marker
 noted 5% 5% painting/marker/with-markerUnits=userSpaceOnUse.svg | marker (mid); marker
-silent 31% 45% painting/mix-blend-mode/as-property.svg
-silent 3% 11% painting/mix-blend-mode/color-burn.svg
-silent 3% 11% painting/mix-blend-mode/color-dodge.svg
-silent 3% 15% painting/mix-blend-mode/color.svg
-silent 3% 11% painting/mix-blend-mode/darken.svg
-silent 24% 45% painting/mix-blend-mode/difference.svg
-silent 24% 45% painting/mix-blend-mode/exclusion.svg
-silent 3% 29% painting/mix-blend-mode/hard-light.svg
-silent 3% 11% painting/mix-blend-mode/hue.svg
-silent 24% 45% painting/mix-blend-mode/lighten.svg
-silent 3% 40% painting/mix-blend-mode/luminosity.svg
-silent 3% 11% painting/mix-blend-mode/multiply.svg
-silent 24% 45% painting/mix-blend-mode/normal.svg
-silent 0% 8% painting/mix-blend-mode/opacity-on-element.svg
-silent 0% 41% painting/mix-blend-mode/opacity-on-group.svg
-silent 3% 11% painting/mix-blend-mode/overlay.svg
-silent 3% 27% painting/mix-blend-mode/saturation.svg
-silent 24% 45% painting/mix-blend-mode/screen.svg
-silent 3% 11% painting/mix-blend-mode/soft-light.svg
-noted 24% 45% painting/mix-blend-mode/xor.svg | mix-blend-mode xor (drawn normal)
+silent 28% 35% painting/mix-blend-mode/as-property.svg
+silent 0% 5% painting/mix-blend-mode/color.svg
+silent 0% 9% painting/mix-blend-mode/saturation.svg
 noted 34% 34% painting/opacity/bBox-impact.svg | clip-path
 noted 6% 6% painting/overflow/auto-on-marker.svg | marker (mid); marker
 noted 6% 6% painting/overflow/inherit-on-marker-without-parent.svg | marker (mid); marker
@@ -495,8 +454,6 @@ noted 3% 3% painting/shape-rendering/optimizeSpeed-on-text.svg | text (font subs
 noted 2% 2% painting/shape-rendering/path-with-marker.svg | marker (mid); marker
 silent 12% 12% painting/stroke-dasharray/0-n-with-butt-caps.svg
 silent 12% 12% painting/stroke-dasharray/0-n-with-square-caps.svg
-silent 3% 3% painting/stroke-linecap/zero-length-path-with-round.svg
-silent 4% 4% painting/stroke-linecap/zero-length-path-with-square.svg
 noted 7% 7% painting/stroke-opacity/on-text.svg | text (font substituted)
 noted 19% 19% painting/stroke-opacity/with-pattern.svg | pattern (image fill)
 silent 3% 3% painting/stroke/gradient-with-objectBoundingBox-and-fallback-on-lines.svg
@@ -558,8 +515,6 @@ noted 60% 60% structure/image/raster-image-and-size-with-odd-numbers.svg | image
 noted 4% 4% structure/image/recursive-2.svg | image (external)
 noted 64% 64% structure/image/width-and-height-set-to-auto.svg | image (no size)
 noted 97% 97% structure/style/attribute-selector.svg | style (complex selector)
-silent 35% 35% structure/svg/background-color-with-viewbox.svg
-silent 35% 35% structure/svg/background-color.svg
 noted 53% 53% structure/svg/deeply-nested-svg.svg | nested svg (not clipped)
 noted 5% 5% structure/svg/mixed-namespaces.svg | text (font substituted)
 silent 66% 66% structure/svg/negative-size.svg
@@ -567,18 +522,12 @@ noted 2% 2% structure/svg/nested-svg-one-with-rect-and-one-with-viewBox.svg | ne
 noted 25% 25% structure/svg/nested-svg-with-rect-and-percent-values.svg | nested svg (not clipped)
 noted 1% 1% structure/svg/nested-svg-with-rect-and-viewBox-1.svg | nested svg (not clipped)
 noted 2% 2% structure/svg/nested-svg-with-rect-and-viewBox-2.svg | nested svg (not clipped)
-noted 4% 4% structure/svg/nested-svg-with-rect-and-viewBox-3.svg | nested svg (not clipped)
+noted 8% 8% structure/svg/nested-svg-with-rect-and-viewBox-3.svg | nested svg (not clipped)
 noted 2% 2% structure/svg/nested-svg-with-rect-and-viewBox-and-percent-values.svg | nested svg (not clipped)
 noted 56% 56% structure/svg/nested-svg-with-rect.svg | nested svg (not clipped)
 silent 3% 3% structure/svg/no-size.svg
 refused 100% 100% structure/svg/not-UTF-8-encoding.svg
-silent 10% 10% structure/svg/preserveAspectRatio-with-viewBox-not-at-zero-pos.svg
-silent 7% 7% structure/svg/preserveAspectRatio=none.svg
-silent 6% 6% structure/svg/preserveAspectRatio=xMaxYMax-slice.svg
-silent 10% 10% structure/svg/preserveAspectRatio=xMaxYMax.svg
-silent 11% 11% structure/svg/preserveAspectRatio=xMidYMid-slice.svg
-silent 23% 23% structure/svg/preserveAspectRatio=xMinYMin-slice.svg
-silent 10% 10% structure/svg/preserveAspectRatio=xMinYMin.svg
+noted 2% 2% structure/svg/preserveAspectRatio=none.svg | uneven scale (strokes, corners and type at the mean)
 silent 66% 66% structure/svg/zero-size.svg
 noted 64% 64% structure/switch/non-SVG-child.svg | random; switch (first branch only)
 noted 64% 64% structure/switch/systemLanguage.svg | switch (first branch only)
