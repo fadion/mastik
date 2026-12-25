@@ -97,12 +97,14 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             });
             wrapper
         };
-        let transform = (!hoist).then(|| self.transform_of(el));
-        let empty = self.mask_under(def, mode, attr, wrapper, transform);
-
+        // Before its mask, which goes beneath it whenever it is built: the element's
+        // `transform-box` may be its own geometry, known once it is.
         if !hoist {
             self.node_ignoring(el, wrapper, inherited, &ig);
         }
+        let transform = (!hoist).then(|| self.transform_of(el));
+        let empty = self.mask_under(el, def, mode, attr, wrapper, transform);
+
         if empty {
             self.push(Operation::SetVisible {
                 id: wrapper,
@@ -113,11 +115,12 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
     }
 
     /// `def`'s contents built as the mask node at the bottom of `wrapper`, under
-    /// `transform`; `attr` is the attribute that named it. True when the def is
-    /// a clip enclosing nothing, which clips its element away: a shape mask with
-    /// no outline masks nothing, so the caller hides the element instead.
+    /// `transform`; `attr` is the attribute that named it, on `el`. True when the
+    /// def is a clip enclosing nothing, which clips its element away: a shape mask
+    /// with no outline masks nothing, so the caller hides the element instead.
     pub(super) fn mask_under(
         &mut self,
+        el: roxmltree::Node<'d, 'input>,
         def: roxmltree::Node<'d, 'input>,
         mode: MaskMode,
         attr: &str,
@@ -699,7 +702,8 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         let em = style.font_size;
         let x = self.len(el, "x", em, Axis::X).unwrap_or(0.0);
         let y = self.len(el, "y", em, Axis::Y).unwrap_or(0.0);
-        let transform = self.compose(self.transform_of(el), Affine::translate((x, y)));
+        let own = self.transform_of(el);
+        let transform = self.compose(own, Affine::translate((x, y)));
         let id = self.ids.mint();
         self.push(Operation::CreateNode {
             id,
@@ -842,7 +846,8 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             .viewport
             .set(view_box.map(|r| r.size()).or(size));
         let local = Affine::translate((x, y)) * super::fit_view(el, size);
-        self.compose(self.transform_of(el), local)
+        let own = self.transform_of(el);
+        self.compose(own, local)
     }
 
     /// A `<rect>` with its two corner radii already clamped, as whichever of the
@@ -954,10 +959,12 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
             }
         }
         // `rotate(45)` on a `<rect x="10">` turns about the user origin, not the corner.
-        let transform = self.compose(self.transform_of(el), local);
         let bounds = crate::geometry::local_path(&kind)
             .map(|p| kurbo::Shape::bounding_box(&p))
             .unwrap_or_default();
+        self.keep_own_box(el, local.transform_rect_bbox(bounds));
+        let own = self.transform_of(el);
+        let transform = self.compose(own, local);
         let (start, end, marker_size) = self.line_ends(el, &kind, style);
         self.push(Operation::CreateNode {
             id,
@@ -1319,18 +1326,6 @@ impl Builder<'_, '_, '_> {
     }
 }
 
-/// The numbers in a whitespace- or comma-separated list.
-///
-/// Non-finite values are dropped, as in [`parse_len`]: `1e999` is infinity, which
-/// `Document::apply` refuses, failing the whole import. No finite substitute is right.
-pub(super) fn numbers(v: &str) -> Vec<f64> {
-    v.split(|c: char| c.is_whitespace() || c == ',')
-        .filter(|s| !s.is_empty())
-        .filter_map(|s| s.parse::<f64>().ok())
-        .filter(|f| f.is_finite())
-        .collect()
-}
-
 /// The model's head nearest a `<marker>`'s first shape, and the drawing's span in
 /// its `viewBox`-fitted units, which [`Builder::line_ends`] turns into a
 /// [`crate::Stroke::marker_size`] per stroke.
@@ -1441,161 +1436,4 @@ fn head_of(def: roxmltree::Node<'_, '_>) -> Option<(crate::marker::Marker, f64)>
         scale = (mw / w).min(mh / h);
     }
     Some((marker, bounds.width().max(bounds.height()) * scale))
-}
-
-impl Builder<'_, '_, '_> {
-    /// `el`'s `transform` (attribute, `style` or sheet, CSS's units allowed) about
-    /// its `transform-origin`, whose keywords and percentages are of the nearest
-    /// viewport (SVG 2's initial `transform-box: view-box`).
-    /// Kept out of [`Self::node_ignoring`]'s frame, which each nesting level stacks.
-    #[inline(never)]
-    pub(super) fn transform_of(&self, el: roxmltree::Node<'_, '_>) -> Affine {
-        let css = &self.gradients.css;
-        let Some(t) = property(el, "transform", css).map(parse_transform) else {
-            return Affine::IDENTITY;
-        };
-        let origin = property(el, "transform-origin", css)
-            .and_then(|v| origin(v, self.gradients.viewport.get()))
-            .unwrap_or_default();
-        let about = Affine::translate(origin) * t * Affine::translate(-origin);
-        match crate::limits::affine_is_invertible(about) {
-            true => about,
-            false => t,
-        }
-    }
-
-    /// Whether `el`'s `transform` collapses it to nothing (a factor scales by
-    /// zero), so SVG draws nothing of it.
-    #[inline(never)]
-    pub(super) fn collapsed(&self, el: roxmltree::Node<'_, '_>) -> bool {
-        property(el, "transform", &self.gradients.css).is_some_and(|v| transform_list(v).1)
-    }
-}
-
-/// A `transform-origin`: one or two of the keywords, lengths and percentages,
-/// `x` first unless the keywords say otherwise; `None` when it does not read.
-fn origin(v: &str, viewport: Option<Size>) -> Option<kurbo::Vec2> {
-    let (w, h) = viewport.map_or((0.0, 0.0), |s| (s.width, s.height));
-    let mut x = None;
-    let mut y = None;
-    let mut loose = Vec::new();
-    for word in v.split_whitespace().take(2) {
-        match word {
-            "left" => x = Some(0.0),
-            "right" => x = Some(w),
-            "top" => y = Some(0.0),
-            "bottom" => y = Some(h),
-            "center" => loose.push(None),
-            other => loose.push(Some(other)),
-        }
-    }
-    // The unclaimed words fill x, then y, in order; `center` is the middle.
-    for word in loose {
-        let (slot, axis, mid) = match x {
-            None => (&mut x, Axis::X, w / 2.0),
-            Some(_) => (&mut y, Axis::Y, h / 2.0),
-        };
-        if slot.is_some() {
-            return None;
-        }
-        *slot = Some(match word {
-            None => mid,
-            Some(len) => length(len, f64::NAN, viewport, axis).filter(|v| v.is_finite())?,
-        });
-    }
-    Some(kurbo::Vec2::new(x.unwrap_or(w / 2.0), y.unwrap_or(h / 2.0)))
-}
-
-/// An SVG `transform` list, as one affine.
-///
-/// Composes left to right on the right (`translate(10) rotate(45)` rotates first, in
-/// the translated space); angles are degrees, unlike kurbo's radians.
-pub(super) fn parse_transform(v: &str) -> Affine {
-    transform_list(v).0
-}
-
-/// The numbers of a transform function's arguments, CSS's units read: lengths in
-/// `px`, angles in degrees whatever unit they were given in.
-fn transform_args(v: &str) -> Vec<f64> {
-    v.split(|c: char| c.is_whitespace() || c == ',')
-        .filter(|s| !s.is_empty())
-        .filter_map(|s| {
-            let units = [
-                ("px", 1.0),
-                ("deg", 1.0),
-                ("grad", 0.9),
-                ("rad", 180.0 / std::f64::consts::PI),
-                ("turn", 360.0),
-            ];
-            let (n, k) = units
-                .iter()
-                .find_map(|(u, k)| s.strip_suffix(u).map(|n| (n, *k)))
-                .unwrap_or((s, 1.0));
-            n.parse::<f64>().ok().map(|n| n * k)
-        })
-        .filter(|f| f.is_finite())
-        .collect()
-}
-
-/// [`parse_transform`], and whether a factor was singular: dropped from the
-/// product, but SVG draws nothing under it.
-fn transform_list(v: &str) -> (Affine, bool) {
-    let mut out = Affine::IDENTITY;
-    let mut singular = false;
-    let mut rest = v;
-    while let Some(open) = rest.find('(') {
-        let name = rest[..open]
-            .trim_start_matches([',', ' ', '\t', '\n', '\r'])
-            .trim();
-        let Some(close) = rest[open..].find(')') else {
-            break;
-        };
-        let args = transform_args(&rest[open + 1..open + close]);
-        rest = &rest[open + close + 1..];
-        let skew = |x: f64, y: f64| {
-            Affine::new([
-                1.0,
-                y.to_radians().tan(),
-                x.to_radians().tan(),
-                1.0,
-                0.0,
-                0.0,
-            ])
-        };
-        let t = match (name, args.as_slice()) {
-            ("matrix", [a, b, c, d, e, f]) => Affine::new([*a, *b, *c, *d, *e, *f]),
-            ("translate", [x]) | ("translateX", [x]) => Affine::translate((*x, 0.0)),
-            ("translateY", [y]) => Affine::translate((0.0, *y)),
-            ("translate", [x, y]) => Affine::translate((*x, *y)),
-            ("scale", [s]) => Affine::scale(*s),
-            ("scale", [x, y]) => Affine::scale_non_uniform(*x, *y),
-            ("scaleX", [x]) => Affine::scale_non_uniform(*x, 1.0),
-            ("scaleY", [y]) => Affine::scale_non_uniform(1.0, *y),
-            ("rotate", [a]) => Affine::rotate(a.to_radians()),
-            // Rotation about a point.
-            ("rotate", [a, cx, cy]) => {
-                Affine::translate((*cx, *cy))
-                    * Affine::rotate(a.to_radians())
-                    * Affine::translate((-*cx, -*cy))
-            }
-            ("skewX", [a]) => skew(*a, 0.0),
-            ("skewY", [a]) => skew(0.0, *a),
-            ("skew", [a]) => skew(*a, 0.0),
-            ("skew", [a, b]) => skew(*a, *b),
-            _ => continue,
-        };
-        // A singular transform is dropped: `build::local_for_world` inverts the
-        // parent's world, and the `NaN` it yields makes an unopenable file.
-        if !crate::limits::affine_is_invertible(t) {
-            singular = true;
-            continue;
-        }
-        // Each factor is finite, their product need not be (`scale(1e200)
-        // scale(1e200)`); a step that overflows is dropped as a singular one is.
-        let next = out * t;
-        if crate::limits::affine_is_invertible(next) {
-            out = next;
-        }
-    }
-    (out, singular)
 }

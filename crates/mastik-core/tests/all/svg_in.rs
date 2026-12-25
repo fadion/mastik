@@ -533,6 +533,84 @@ fn boxed(doc: &Document, out: &Import, name: &str) -> [f64; 4] {
     [b.x0, b.y0, b.width(), b.height()].map(|v| (v * 1000.0).round() / 1000.0)
 }
 
+/// Numbers joined by their sign or a second decimal point are split, in a transform
+/// and in a point list; an exponent's sign stays in its number.
+///
+/// flip: `transform::values` splitting at spaces and commas alone → fails at "sign".
+#[test]
+fn joined_numbers_are_split() {
+    let r = "width=\"10\" height=\"10\"";
+    let (doc, out) = imported(&format!(
+        "<rect id=\"sign\" {r} transform=\"translate(10-5)\"/>\
+         <rect id=\"matrix\" {r} transform=\"matrix(1 0 0-1 0 24)\"/>\
+         <rect id=\"dot\" {r} transform=\"translate(1.5.5)\"/>\
+         <rect id=\"exp\" {r} transform=\"translate(1e1,5e-1)\"/>\
+         <polygon id=\"points\" points=\"0,0 10-5 20,0\"/>"
+    ));
+    assert_eq!(boxed(&doc, &out, "sign"), [10.0, -5.0, 10.0, 10.0]);
+    assert_eq!(boxed(&doc, &out, "matrix"), [0.0, 14.0, 10.0, 10.0]);
+    assert_eq!(boxed(&doc, &out, "dot"), [1.5, 0.5, 10.0, 10.0]);
+    assert_eq!(boxed(&doc, &out, "exp"), [10.0, 0.5, 10.0, 10.0]);
+    assert_eq!(boxed(&doc, &out, "points"), [0.0, -5.0, 20.0, 5.0]);
+    assert!(out.skipped.is_empty(), "{:?}", out.skipped);
+}
+
+/// A transform's percentages and `em` read, as do the 3D functions that stay in the
+/// plane; one with an argument that does not read is dropped whole and reported,
+/// never applied with the next argument in its place.
+///
+/// flip: `parse_transform` keeping the factors before the unread one → fails at the
+/// second bad list.
+#[test]
+fn a_transform_reads_whole_or_not_at_all() {
+    let r = "width=\"10\" height=\"10\"";
+    let (doc, out) = imported(&format!(
+        "<rect id=\"pc\" {r} style=\"transform: translate(-50%, 10px)\"/>\
+         <g font-size=\"20\"><rect id=\"em\" {r} style=\"transform: translate(1em, 5px)\"/></g>\
+         <rect id=\"flat\" {r} style=\"transform: translate3d(10px, 0, 0) rotateZ(90deg) scale(50%)\"/>"
+    ));
+    assert_eq!(boxed(&doc, &out, "pc"), [-100.0, 10.0, 10.0, 10.0]);
+    assert_eq!(boxed(&doc, &out, "em"), [20.0, 5.0, 10.0, 10.0]);
+    assert_eq!(boxed(&doc, &out, "flat"), [5.0, 0.0, 5.0, 5.0]);
+    assert!(out.skipped.is_empty(), "{:?}", out.skipped);
+    for bad in [
+        "translate(1rem, 5px)",
+        "translate(5px) rotateX(9deg)",
+        "scale(2",
+    ] {
+        let (doc, out) = imported(&format!(
+            "<rect id=\"bad\" {r} style=\"transform: {bad}\"/>"
+        ));
+        assert_eq!(boxed(&doc, &out, "bad"), [0.0, 0.0, 10.0, 10.0], "{bad}");
+        assert_eq!(out.skipped, vec!["transform (unreadable)"], "{bad}");
+    }
+}
+
+/// `transform-box: fill-box` turns a shape about its own box, a mask on it with it; a
+/// group's box is not known, so that is reported.
+///
+/// flip: `transform_of` reading every origin against the viewport → fails at "turned".
+#[test]
+fn a_transform_box_is_the_shapes_own() {
+    let turn = "transform-box:fill-box;transform-origin:center;transform:rotate(90deg)";
+    let (doc, out) = imported(&format!(
+        "<clipPath id=\"c\"><rect id=\"clip\" x=\"10\" y=\"10\" width=\"40\" height=\"5\"/></clipPath>\
+         <rect id=\"turned\" x=\"10\" y=\"10\" width=\"40\" height=\"20\" style=\"{turn}\"/>\
+         <rect x=\"10\" y=\"10\" width=\"40\" height=\"20\" style=\"{turn}\" clip-path=\"url(#c)\"/>"
+    ));
+    assert_eq!(boxed(&doc, &out, "turned"), [20.0, 0.0, 20.0, 40.0]);
+    assert_eq!(
+        boxed(&doc, &out, "clip"),
+        [35.0, 0.0, 5.0, 40.0],
+        "its clip"
+    );
+    assert!(out.approximated.is_empty(), "{:?}", out.approximated);
+    let (_, out) = imported(&format!(
+        "<g style=\"{turn}\"><rect width=\"9\" height=\"9\"/></g>"
+    ));
+    assert_eq!(out.approximated, vec!["transform-box"]);
+}
+
 /// `!important` wins inside its own block too, however it is spaced or cased.
 ///
 /// flip: `ranked_declaration` answering the last declaration → fails at "own".

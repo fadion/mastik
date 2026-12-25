@@ -52,20 +52,22 @@
 //!
 //! The files: this one holds the entry point, the scale bake and the shared types;
 //! `walk` the element recursion and the shapes, `clip` the outlines of clip members,
-//! `text` the `<text>` element, `css` the styles and the cascade, `paint` the paints
-//! and gradients, `filter` the effect stacks.
+//! `text` the `<text>` element, `transform` the number and transform lists, `css` the
+//! styles and the cascade, `paint` the paints and gradients, `filter` the effect stacks.
 
 mod clip;
 mod css;
 mod filter;
 mod paint;
 mod text;
+mod transform;
 mod walk;
 
 use clip::*;
 use css::*;
 use filter::*;
 use paint::*;
+use transform::*;
 use walk::*;
 
 use crate::id::{IdSource, NodeId};
@@ -665,6 +667,7 @@ pub fn import<'s>(
         visited: 0,
         carried: 0,
         clip_outlines: ClipOutlines::default(),
+        own_boxes: rustc_hash::FxHashMap::default(),
         heads: rustc_hash::FxHashMap::default(),
         child_counts: rustc_hash::FxHashMap::default(),
         shapes: 0,
@@ -705,6 +708,9 @@ pub fn import<'s>(
     if out.gradients.resampled {
         out.approximate("gradient (too many stops)");
     }
+    if out.gradients.unread_transform {
+        out.skip("gradientTransform (unreadable)");
+    }
     if out.gradients.patterns {
         out.skip("pattern (image fill)");
     }
@@ -725,7 +731,7 @@ pub fn import<'s>(
             Some(_) if masked => out.skip(&format!("{attr} (with a clip on the root)")),
             Some(def) => {
                 masked = true;
-                clipped_away |= out.mask_under(def, mode, attr, group, None);
+                clipped_away |= out.mask_under(root, def, mode, attr, group, None);
             }
             None => out.skip(attr),
         }
@@ -1178,6 +1184,8 @@ struct Builder<'a, 'd, 'input> {
     carried: usize,
     /// How each clip member's outline clips, read once however many elements it clips.
     clip_outlines: ClipOutlines,
+    /// The boxes [`Self::keep_own_box`] kept, by element.
+    own_boxes: rustc_hash::FxHashMap<roxmltree::NodeId, kurbo::Rect>,
     /// Each `<marker>`'s head and drawing span, read once however many strokes name it.
     heads: rustc_hash::FxHashMap<roxmltree::NodeId, Option<(crate::marker::Marker, f64)>>,
     /// Children given to each parent so far, so [`Self::index_in`] is a lookup.
@@ -1364,6 +1372,7 @@ mod tests {
     /// flip: `out *= t` to `out = t * out` → fails at the translate-then-rotate point.
     #[test]
     fn a_transform_list_composes_left_to_right_in_degrees() {
+        let parse_transform = |v| parse_transform(v, 16.0, None).affine;
         let t = parse_transform("translate(10,0) rotate(90)");
         let p = t * Point::new(1.0, 0.0);
         assert!(

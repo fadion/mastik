@@ -249,6 +249,8 @@ pub(super) struct Gradients<'a, 'input> {
     pub(super) unreadable_paint: std::cell::Cell<bool>,
     /// Whether any gradient's stop list was resampled down to [`MAX_GRADIENT_STOPS`].
     pub(super) resampled: bool,
+    /// Whether any gradient's `gradientTransform` did not read.
+    pub(super) unread_transform: bool,
     /// The nearest viewport's size in user units, which a percentage length and a
     /// nested `<svg>`'s missing `width`/`height` are read against; `None` when the
     /// root declares none. A `Cell` because the walk moves it as `resolve` reads it.
@@ -272,6 +274,7 @@ impl<'a, 'input> Gradients<'a, 'input> {
         let mut ids = rustc_hash::FxHashMap::default();
         let mut css = Css::default();
         let mut resampled = false;
+        let mut unread_transform = false;
         let mut patterns = false;
         for el in doc.descendants().filter(roxmltree::Node::is_element) {
             let name = el.tag_name().name();
@@ -337,9 +340,11 @@ impl<'a, 'input> Gradients<'a, 'input> {
                 Some("userSpaceOnUse") => GradientUnits::User,
                 _ => GradientUnits::ObjectBounding,
             };
-            let xform = attr("gradientTransform")
-                .map(parse_transform)
-                .unwrap_or(Affine::IDENTITY);
+            let xform = attr("gradientTransform").map_or(Affine::IDENTITY, |v| {
+                let read = parse_transform(v, f64::NAN, None);
+                unread_transform |= read.unread;
+                read.affine
+            });
             let coords = match name {
                 "linearGradient" => Coords::Linear(["x1", "y1", "x2", "y2"].map(attr)),
                 _ => Coords::Radial(["cx", "cy", "r", "fx", "fy"].map(attr)),
@@ -373,6 +378,7 @@ impl<'a, 'input> Gradients<'a, 'input> {
             ids,
             css,
             resampled,
+            unread_transform,
             patterns,
             unreadable_paint: std::cell::Cell::new(false),
             viewport: std::cell::Cell::new(None),
