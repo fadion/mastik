@@ -586,12 +586,11 @@ impl Layer {
     }
 }
 
-/// Whether stop `stop` of `g` is written as its own `<stop>`: a ramp mixed
-/// in sRGB, which the file writes stop for stop, and no sweep, which is
-/// written as wedges.
+/// Whether stop `stop` of `g` is written as its own `<stop>`: a ramp the file
+/// writes stop for stop ([`super::defs::ramp_of`]), and no sweep, which is written
+/// as wedges.
 fn stop_drawn(g: &mastik_core::GradientBrush, stop: usize) -> bool {
-    let mut ramp = g.gradient.clone();
-    mastik_core::image::mix_in_srgb(&mut ramp);
+    let ramp = super::defs::ramp_of(&g.gradient);
     stop < g.gradient.stops.len()
         && ramp.stops.len() == g.gradient.stops.len()
         && !matches!(g.gradient.kind, mastik_core::peniko::GradientKind::Sweep(_))

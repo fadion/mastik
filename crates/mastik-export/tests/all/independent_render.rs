@@ -96,23 +96,84 @@ fn layers(doc: &Document) -> Vec<(NodeId, String)> {
         .collect()
 }
 
-/// Every layer of the every-kind fixture draws in `resvg` from our SVG, and
-/// from our PDF as `hayro-svg` reads it, as the CPU backend draws it, unless
-/// the export reports it approximated. A layer with any note is excused whole,
-/// so a fault in a noted layer's other features goes unseen here.
+/// Rects filled by ramps whose stops change colour and opacity together, which SVG
+/// mixes apart and the canvas premultiplied: fading out, fading in part, and
+/// transparent in the middle, one of them radial.
+fn ramp_document() -> (Document, Resolved) {
+    use mastik_core::peniko::{Color, Gradient};
+    use mastik_core::{Brush, Fill, IdSource, NodeKind, Operation, Transaction};
+    let mut ids = IdSource::new(0xFADE);
+    let mut doc = Document::new(ids.mint());
+    let page = doc.first_page();
+    let at = |r, g, b, a| Color::from_rgba8(r, g, b, a);
+    let across = || Gradient::new_linear((0.0, 0.0), (80.0, 0.0));
+    let ramps = [
+        (
+            "Fades out",
+            across().with_stops([at(255, 0, 0, 255), at(0, 0, 255, 0)]),
+        ),
+        (
+            "Fades in part",
+            across().with_stops([at(255, 0, 0, 255), at(0, 255, 0, 60)]),
+        ),
+        (
+            "Clear in the middle",
+            Gradient::new_radial((40.0, 30.0), 40.0).with_stops([
+                at(255, 0, 0, 255),
+                at(0, 0, 0, 0),
+                at(0, 0, 255, 255),
+            ]),
+        ),
+    ];
+    let mut ops = Vec::new();
+    for (index, (name, ramp)) in ramps.into_iter().enumerate() {
+        let id = ids.mint();
+        ops.push(Operation::CreateNode {
+            id,
+            parent: page,
+            index,
+            kind: NodeKind::Rect {
+                size: (80.0, 60.0).into(),
+                corner_radii: Default::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: None,
+            name: Some(name.to_owned()),
+        });
+        ops.push(Operation::SetFills {
+            id,
+            fills: mastik_core::item::keyed_by_position([Fill {
+                brush: Brush::Gradient(ramp.into()).into(),
+                visible: true,
+            }]),
+        });
+    }
+    doc.apply(&Transaction(ops)).expect("the ramps apply");
+    let res = Resolved::rebuild(&doc);
+    (doc, res)
+}
+
+/// Every layer of the every-kind fixture and of [`ramp_document`] draws in `resvg`
+/// from our SVG, and from our PDF as `hayro-svg` reads it, as the CPU backend draws
+/// it, unless the export reports it approximated. A layer with any note is excused
+/// whole, so a fault in a noted layer's other features goes unseen here.
 /// flip: the SVG writer's ellipse with `rx` and `ry` swapped → fails at "drawn
 /// differently without a note", the ellipse's SVG and PDF.
+/// flip: `ramp_of` without `straight_stops` → fails there at all three ramps.
 #[test]
 fn every_layer_draws_alike_or_says_it_does_not() {
-    let (doc, res) = crate::goldens::golden_document();
+    let documents = [crate::goldens::golden_document(), ramp_document()];
     let mut report = Report::new("independent-render");
     let mut silent = Vec::new();
     let mut checked = 0;
-    for (id, name) in layers(&doc) {
-        let Some(view) = view_of(&res, id) else {
+    let all = documents
+        .iter()
+        .flat_map(|(doc, res)| layers(doc).into_iter().map(move |l| (doc, res, l)));
+    for (doc, res, (id, name)) in all {
+        let Some(view) = view_of(res, id) else {
             continue;
         };
-        let r = renders(&doc, &res, id, view);
+        let r = renders(doc, res, id, view);
         assert_eq!(
             r.ours.len(),
             r.svg.len(),

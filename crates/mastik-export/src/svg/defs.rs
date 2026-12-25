@@ -738,10 +738,7 @@ pub(super) fn gradient_def(
     };
     // Nothing clamps a descending ramp on load; the canvas clamps via
     // `color::brush_to_backend`, so clamp here too or a browser draws a flat fill.
-    // SVG 1.1 mixes in sRGB, so an Oklab ramp goes as the dense stops that draw it,
-    // as the canvas does.
-    let mut ramp = g.clone();
-    mastik_core::image::mix_in_srgb(&mut ramp);
+    let ramp = ramp_of(g);
     let stops: String = ramp
         .stops
         .iter()
@@ -787,6 +784,102 @@ pub(super) fn gradient_def(
             fmt(p.start_center.y),
         ),
         GradientKind::Sweep(p) => sweep_def(name, brush, &ramp, p, frame),
+    }
+}
+
+/// `g` as the stops SVG draws it by. SVG 1.1 mixes in sRGB, colour and opacity apart,
+/// so an Oklab ramp goes as the dense stops that draw it, as the canvas does, and so
+/// does a span the canvas mixes premultiplied while both change ([`straight_stops`]).
+/// A sweep keeps the canvas's own mix, which [`sweep_def`] works out per wedge.
+pub(super) fn ramp_of(g: &mastik_core::peniko::Gradient) -> mastik_core::peniko::Gradient {
+    use mastik_core::peniko::InterpolationAlphaSpace;
+    let mut ramp = g.clone();
+    mastik_core::image::mix_in_srgb(&mut ramp);
+    if ramp.interpolation_alpha_space == InterpolationAlphaSpace::Premultiplied
+        && !matches!(ramp.kind, GradientKind::Sweep(_))
+    {
+        ramp.stops = straight_stops(&ramp.stops).as_slice().into();
+    }
+    ramp
+}
+
+/// How far a straight mix may stray from the premultiplied one, on a premultiplied
+/// channel, before its span is halved: half an 8-bit level.
+const STRAIGHT_TOLERANCE: f32 = 0.5 / 255.0;
+
+/// How many times [`straight_stops`] may halve one span.
+const STRAIGHT_MAX_DEPTH: u32 = 6;
+
+/// sRGB `stops` that mixed straight (colour and opacity apart) draw what `stops` draw
+/// mixed premultiplied. The two agree on a span that keeps its colour or its opacity,
+/// so only one that changes both gains stops.
+///
+/// A fully transparent end has no colour of its own premultiplied: it takes the other
+/// end's, which is exact, and a stop transparent between two colours is written twice.
+fn straight_stops(stops: &[mastik_core::peniko::ColorStop]) -> Vec<mastik_core::peniko::ColorStop> {
+    use mastik_core::peniko::color::{AlphaColor, Srgb};
+    use mastik_core::peniko::{Color, ColorStop};
+    let srgb = |s: &ColorStop| s.color.to_alpha_color::<Srgb>();
+    let stop = |offset: f32, color: Color| ColorStop {
+        offset,
+        color: color.into(),
+    };
+    let mut out: Vec<ColorStop> = Vec::new();
+    for pair in stops.windows(2) {
+        let (a, b) = (srgb(&pair[0]), srgb(&pair[1]));
+        let [from, to] = [(a, b), (b, a)].map(|(own, other)| {
+            let [r, g, b, alpha] = own.components;
+            match alpha > 0.0 {
+                true => Color::new([r, g, b, alpha]),
+                false => other.with_alpha(0.0),
+            }
+        });
+        let start = stop(pair[0].offset, from);
+        // The span before ends on this stop, in the same colour unless it is
+        // transparent.
+        if out.last() != Some(&start) {
+            out.push(start);
+        }
+        let (p, q) = (from.premultiply().components, to.premultiply().components);
+        let mix = |t: f32| -> [f32; 4] { std::array::from_fn(|k| p[k] + (q[k] - p[k]) * t) };
+        let straight = |t: f32| -> Color {
+            let [r, g, b, alpha] = mix(t);
+            match alpha > 0.0 {
+                true => AlphaColor::new([r / alpha, g / alpha, b / alpha, alpha]),
+                false => from,
+            }
+        };
+        let mut todo = vec![(0.0f32, 1.0f32, 0u32)];
+        while let Some((t0, t1, depth)) = todo.pop() {
+            let ends = [(t0, from), (t1, to)].map(|(t, end)| match t == 0.0 || t == 1.0 {
+                true => end,
+                false => straight(t),
+            });
+            let mid = f32::midpoint(t0, t1);
+            // The two stray furthest about the middle of a piece.
+            let (c, d) = (ends[0].components, ends[1].components);
+            let halfway = std::array::from_fn(|k| f32::midpoint(c[k], d[k]));
+            let drawn = Color::new(halfway).premultiply().components;
+            let off = drawn
+                .iter()
+                .zip(mix(mid))
+                .any(|(d, m)| (d - m).abs() > STRAIGHT_TOLERANCE);
+            if off && depth < STRAIGHT_MAX_DEPTH && pair[1].offset > pair[0].offset {
+                todo.push((mid, t1, depth + 1));
+                todo.push((t0, mid, depth + 1));
+            } else {
+                // The far end's own offset, not one that rounds to beside it.
+                let offset = match t1 == 1.0 {
+                    true => pair[1].offset,
+                    false => pair[0].offset + (pair[1].offset - pair[0].offset) * t1,
+                };
+                out.push(stop(offset, ends[1]));
+            }
+        }
+    }
+    match stops {
+        [one] => vec![*one],
+        _ => out,
     }
 }
 
