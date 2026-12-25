@@ -1341,8 +1341,8 @@ mod tests {
     /// Two anchors at the centre of both axes, each its own image across one and the
     /// other's across the other, are told apart by their handles: moving either, or
     /// an end beside them, keeps both axes and each half on its own side.
-    /// flip: `partners_by` without `sides_map` in its score → fails at "the centre
-    /// point moved".
+    /// flip: `partners_by` with neither `sides_map` in its score nor `crosses` in its
+    /// tie → fails at "the centre point moved"; either alone covers it.
     #[test]
     fn a_figure_eight_drawn_from_the_centre_keeps_both_axes() {
         let base = eight(false);
@@ -1367,7 +1367,8 @@ mod tests {
 
     /// An anchor the run passes straight through at the centre of both axes is its
     /// own image under the half turn they make: held there, its handles opposite.
-    /// flip: `remirror_pairs` without its half-turn hold → fails at "held there".
+    /// flip: `remirror_pairs` without its half-turn hold, or `partners_by` without
+    /// `sides_map` → fails at "held there".
     #[test]
     fn an_anchor_crossing_the_centre_of_both_axes_is_held_there() {
         let base = eight(true);

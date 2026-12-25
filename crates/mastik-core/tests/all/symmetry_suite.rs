@@ -406,6 +406,8 @@ fn symmetry_case(case: &Case) -> Vec<String> {
 }
 
 /// Every symmetric path stays so through a sequence of point edits.
+/// flip: `image_of` dropping the radius → fails at "it keeps only"; `partners_by`
+/// without `crosses` in its tie → "both axes from the centre".
 #[test]
 fn symmetric_paths_stay_symmetric_under_editing() {
     common::run_all(&inputs(), symmetry_case);
