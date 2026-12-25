@@ -722,30 +722,48 @@ mod tests {
         );
     }
 
-    /// The preview rings a row's layer only when it is pointed at, not when a fast
-    /// scroll carries it under a still pointer.
-    /// flip: `preview` without its `points` test on a row → fails at "while scrolling".
+    /// The preview rings a row's layer, or a heading's whole group, only when it is
+    /// pointed at, not when a fast scroll carries it under a still pointer. The
+    /// second heading starts a row lower each time, so that on one of the runs a
+    /// frame has it under the pointer.
+    /// flip: `preview` without its `points` test on a row, or on a heading → fails
+    /// at "while scrolling".
     #[test]
     fn a_fast_scroll_of_the_preview_rings_nothing() {
-        let (ctx, mut app) = app();
-        for _ in 0..60 {
-            rect(&mut app, false);
+        for above in 10..18 {
+            let (ctx, mut app) = app();
+            for _ in 0..above {
+                let id = rect(&mut app, true);
+                let red = |visible| Fill {
+                    brush: Brush::Solid(Color::from_rgb8(255, 0, 0)).into(),
+                    visible,
+                };
+                let fills = keyed_by_position([red(true), red(false)]);
+                let hidden = Transaction(vec![Operation::SetFills { id, fills }]);
+                assert!(app.session.commit(hidden));
+            }
+            for _ in 0..60 {
+                rect(&mut app, false);
+            }
+            pass(&ctx, &mut app, Vec::new());
+            app.open_clean_up();
+            for _ in 0..3 {
+                ui::test_support::timed_frame(&ctx, &mut app, vec![]);
+            }
+            let heads = app.clean_up.as_ref().unwrap().lines();
+            let heads = heads.iter().filter(|l| matches!(l, Line::Head(..)));
+            assert_eq!(heads.count(), 2, "the fixture: a second heading");
+            let out = ui::test_support::timed_frame(&ctx, &mut app, vec![]);
+            let title = ui::drawn_text(&out, "PREVIEW");
+            ui::test_support::assert_outlines_only_the_pointed_at(
+                "Clean up",
+                &ctx,
+                &mut app,
+                title.left_bottom() + egui::vec2(60.0, 5.5 * ROW_H),
+                -80.0,
+                |app| app.clean_up.as_ref().unwrap().ringed().0.to_vec(),
+            );
         }
-        pass(&ctx, &mut app, Vec::new());
-        app.open_clean_up();
-        for _ in 0..3 {
-            ui::test_support::timed_frame(&ctx, &mut app, vec![]);
-        }
-        let out = ui::test_support::timed_frame(&ctx, &mut app, vec![]);
-        let title = ui::drawn_text(&out, "PREVIEW");
-        ui::test_support::assert_outlines_only_the_pointed_at(
-            "Clean up",
-            &ctx,
-            &mut app,
-            title.left_bottom() + egui::vec2(60.0, 5.5 * ROW_H),
-            -80.0,
-            |app| app.clean_up.as_ref().unwrap().ringed().0.to_vec(),
-        );
     }
 
     /// *Remove* sits level with the first line of switches, and *Skip locked

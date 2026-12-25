@@ -103,10 +103,12 @@ pub(crate) fn assert_outlines_only_the_pointed_at(
         !before.is_empty(),
         "{list}: fixture, a layer's row is under the pointer"
     );
-    for _ in 0..6 {
+    for n in 0..6 {
         timed_frame(ctx, app, vec![wheel()]);
+        // The first few bring the scroll up to speed. Every one after counts: a
+        // line of another kind may be under the pointer on one alone.
+        assert!(n < 3 || named(app).is_empty(), "{list}: while scrolling");
     }
-    assert!(named(app).is_empty(), "{list}: while scrolling");
     let nudged = at + egui::vec2(1.0, 0.0);
     timed_frame(ctx, app, vec![wheel(), egui::Event::PointerMoved(nudged)]);
     assert!(!named(app).is_empty(), "{list}: the pointer moved");

@@ -2074,32 +2074,44 @@ mod tests {
         assert_eq!(after, before + 1, "the new layer is listed");
     }
 
-    /// The preview rings a row's layer only when it is pointed at, not when a fast
-    /// scroll carries it under a still pointer.
-    /// flip: `preview` without its `points` test on a row → fails at "while scrolling".
+    /// The preview rings a row's layer, or a heading's frame, only when it is
+    /// pointed at, not when a fast scroll carries it under a still pointer. The
+    /// second heading starts a row lower each time, so that on one of the runs a
+    /// frame has it under the pointer.
+    /// flip: `preview` without its `points` test on a row, or on a heading → fails
+    /// at "while scrolling".
     #[test]
     fn a_fast_scroll_of_the_preview_rings_nothing() {
-        let (ctx, mut app) = app();
-        let page = app.session.page;
-        let texts: Vec<NodeId> = (0..60)
-            .map(|i| add(&mut app, page, text("Name"), &format!("Name {i}")))
-            .collect();
-        app.session.selection.set(texts);
-        pass(&ctx, &mut app);
-        app.open_fill_content();
-        for _ in 0..3 {
-            ui::test_support::timed_frame(&ctx, &mut app, vec![]);
+        for above in 10..18 {
+            let (ctx, mut app) = app();
+            let page = app.session.page;
+            let cards = [above, 60].map(|texts| {
+                let card = add(&mut app, page, frame(), &format!("Card {texts}"));
+                for i in 0..texts {
+                    add(&mut app, card, text("Name"), &format!("Name {i}"));
+                }
+                card
+            });
+            app.session.selection.set(cards.to_vec());
+            pass(&ctx, &mut app);
+            app.open_fill_content();
+            for _ in 0..3 {
+                ui::test_support::timed_frame(&ctx, &mut app, vec![]);
+            }
+            let lines = app.fill_content.as_ref().unwrap().lines();
+            let second = lines.iter().rposition(|l| matches!(l, Line::Head(_)));
+            assert_eq!(second, Some(above + 1), "the fixture: a second heading");
+            let out = ui::test_support::timed_frame(&ctx, &mut app, vec![]);
+            let title = ui::drawn_text(&out, "PREVIEW");
+            ui::test_support::assert_outlines_only_the_pointed_at(
+                "Fill with content",
+                &ctx,
+                &mut app,
+                title.left_bottom() + egui::vec2(60.0, 5.5 * ROW_H),
+                -80.0,
+                |app| app.fill_content.as_ref().unwrap().ringed().0.to_vec(),
+            );
         }
-        let out = ui::test_support::timed_frame(&ctx, &mut app, vec![]);
-        let title = ui::drawn_text(&out, "PREVIEW");
-        ui::test_support::assert_outlines_only_the_pointed_at(
-            "Fill with content",
-            &ctx,
-            &mut app,
-            title.left_bottom() + egui::vec2(60.0, 5.5 * ROW_H),
-            -80.0,
-            |app| app.fill_content.as_ref().unwrap().ringed().0.to_vec(),
-        );
     }
 
     /// Hovering a preview row, which shows its die, moves no row under it.
