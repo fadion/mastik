@@ -539,7 +539,10 @@ needs (transform splits, variant transitions, the rules an element tree gives th
   in scope for its own layers alone (`trigger-scope`), and its rules read
   `animation-trigger: var(--m-start, <the timeline's own>)`. Each use sets `--m-start` with the rest of its
   clock, `<name> play-once` or `none`, passed on as `--p-start` or `--q-start` where the clock is.
-  One name serves a whole set, since a use may show any variant. A document with no such start
+  The name is the one variant's, which may hold a use of a sibling but never of itself, so no root
+  inside takes over what the layers around it wait on. A component's file has each variant name its
+  set's trigger beside its own, for a use whose own start is on entering the view, since that use may
+  show any variant. A document with no such start
   writes none of it. A browser without triggers drops the declarations and plays
   as the page loads, so nothing stays hidden; the report says so. The delay counts from the
   trigger, a variant switched to after it fired plays at once, and a scroller with nothing to

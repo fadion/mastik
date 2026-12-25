@@ -21,7 +21,11 @@ impl Walk<'_> {
         let root = component::instance_root(doc, node.id()) == Some(node.id());
         let trigger = component::main_of(doc, node.id())
             .filter(|_| root)
-            .and_then(|m| self.trigger(m));
+            .and_then(|m| {
+                let own = self.trigger(m)?;
+                let set = used.then(|| motion::set_trigger_name(doc, m)).flatten();
+                Some(set.unwrap_or(own))
+            });
         let trigger = trigger.as_deref();
         let sets_clock =
             root && motion::instance_clock(doc, node.id(), self.file.shown, used, trigger)
@@ -63,14 +67,20 @@ impl Walk<'_> {
             el.set("view-timeline", format!("{name} block"));
         }
         // And the trigger its layers start on, in scope for them alone, so two
-        // uses each start on their own.
-        if let Some(name) = names_view.and_then(|m| self.trigger(m)) {
+        // uses each start on their own; a component's file names its set's beside.
+        if let Some(main) = names_view
+            && let Some(own) = self.trigger(main)
+        {
             let from = px(mastik_core::motion::SHOWS_PX);
-            el.set(
-                "timeline-trigger",
-                format!("{name} view(block) entry {from} exit 100%"),
-            );
-            el.set("trigger-scope", name);
+            let set = (self.file.shown == Some(main))
+                .then(|| motion::set_trigger_name(doc, main))
+                .flatten();
+            let names: Vec<String> = [Some(own), set].into_iter().flatten().collect();
+            let each = names
+                .iter()
+                .map(|name| format!("{name} view(block) entry {from} exit 100%"));
+            el.set("timeline-trigger", each.collect::<Vec<_>>().join(", "));
+            el.set("trigger-scope", names.join(", "));
         }
         let Some(screen) = scope.screen else { return };
         if used && (scope.screen == Some(node.id()) || el.instance.is_none()) {

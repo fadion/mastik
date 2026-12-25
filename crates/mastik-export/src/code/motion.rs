@@ -95,10 +95,10 @@ pub(crate) fn any_enters(doc: &Document) -> bool {
     })
 }
 
-/// The trigger the root of `main` names for its uses to start on entering the
-/// view, one name for a whole set since a use may show any variant: `None` when
-/// none of its timelines, nor any use of it, starts so. Named as
-/// [`view_timeline_name`] is, for the same nesting.
+/// The trigger the root of `main` names for its timeline to start on entering the
+/// view: `None` when no timeline of its set, nor any use of one, starts so. Named
+/// for the one variant, as [`view_timeline_name`] is: a variant may hold a sibling
+/// but never itself, so no root inside it takes the name over.
 pub(crate) fn trigger_name(doc: &Document, main: NodeId) -> Option<String> {
     let set = mastik_core::variant::set_of(doc, main);
     let mains = set.map_or_else(|| vec![main], |s| mastik_core::variant::variants(doc, s));
@@ -117,7 +117,18 @@ pub(crate) fn trigger_name(doc: &Document, main: NodeId) -> Option<String> {
     if !mains.iter().any(starts) && !used() {
         return None;
     }
-    let of = doc.get(set.unwrap_or(main))?;
+    named_trigger(doc, main)
+}
+
+/// The second trigger the root of a variant names in its component's file: the
+/// set's, which a use that starts on entering the view asks for, since it may show
+/// any variant. `None` for a main in no set, whose own name serves.
+pub(crate) fn set_trigger_name(doc: &Document, main: NodeId) -> Option<String> {
+    named_trigger(doc, mastik_core::variant::set_of(doc, main)?)
+}
+
+fn named_trigger(doc: &Document, of: NodeId) -> Option<String> {
+    let of = doc.get(of)?;
     let serial = of.id().to_wire().replace(':', "-");
     Some(format!(
         "--m-enter-{}-{serial}",

@@ -368,8 +368,9 @@ fn under_main(doc: &Document, id: NodeId, shown: Option<NodeId>) -> bool {
 /// is `initial`, which sends each variant's `var()` to its own timeline's
 /// fallback while still shutting out an outer use's value.
 ///
-/// `trigger` names the main's trigger when any use of it starts on entering the
-/// view, and the use says in `--m-start` whether it is one that waits.
+/// `trigger` names the main's trigger, or for a component's use its set's, when any
+/// use of it starts on entering the view, and the use says in `--m-start` whether it
+/// is one that waits.
 pub(crate) fn instance_clock(
     doc: &Document,
     root: NodeId,

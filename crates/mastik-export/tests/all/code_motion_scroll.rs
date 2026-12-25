@@ -1156,6 +1156,187 @@ fn the_browser_starts_a_use_as_it_enters_the_view() {
     assert!(held[0] > 0.0, "nothing to scroll: {held:?}");
 }
 
+/// `entering`, its main a 900 px tall *Wide* variant holding at its foot a use of
+/// its sibling *Small*, called *Face*, that fades on *Wide*'s timeline; the screen's
+/// use 400 px down the feed.
+fn nested_variants() -> (Document, NodeId) {
+    let (mut doc, res, screen, used) = entering();
+    let wide = mastik_core::component::main_of(&doc, used).unwrap();
+    let old = doc.get(wide).unwrap().children()[0];
+    let fade = doc.get(old).unwrap().tracks()[0].value.clone();
+    let mut ids = IdSource::new(0x5A);
+    let small = ids.mint();
+    doc.apply(&Transaction(vec![
+        Operation::SetName {
+            id: old,
+            name: "Top".into(),
+        },
+        Operation::SetTracks {
+            id: old,
+            tracks: Vec::new(),
+        },
+        Operation::SetGeometry {
+            id: wide,
+            geometry: mastik_core::op::GeometryPatch::Size(Size::new(400.0, 900.0)),
+        },
+        Operation::CreateNode {
+            id: small,
+            parent: doc.first_page(),
+            index: 2,
+            kind: frame(400.0, 40.0),
+            transform: Some(Affine::translate((1200.0, 0.0))),
+            name: Some("Small".into()),
+        },
+        Operation::SetFills {
+            id: small,
+            fills: keyed_by_position([Fill {
+                brush: Brush::Solid(Color::BLACK).into(),
+                visible: true,
+            }]),
+        },
+        Operation::SetComponent {
+            id: small,
+            component: true,
+        },
+    ]))
+    .unwrap();
+    let (tx, foot) = mastik_core::build::place_instance(&doc, &mut ids, small, wide, None).unwrap();
+    doc.apply(&tx).unwrap();
+    let mut tx = Transaction(vec![
+        Operation::SetName {
+            id: foot,
+            name: "Face".into(),
+        },
+        Operation::SetTransform {
+            id: foot,
+            transform: Affine::translate((0.0, 860.0)),
+        },
+        Operation::SetTracks {
+            id: foot,
+            tracks: keyed_by_position([Track {
+                by_parent: true,
+                ..fade
+            }]),
+        },
+    ]);
+    mastik_core::propagate::owed(&doc, &mut tx, &mut ids);
+    doc.apply(&tx).unwrap();
+    drop(res);
+    let res = Resolved::rebuild(&doc);
+    let (tx, _) =
+        mastik_core::variant::combine(&doc, &res, &mut ids, &[wide, small]).expect("one set");
+    doc.apply(&tx).unwrap();
+    // The use on the screen is made again from the main as it is now.
+    let list = doc.get(used).unwrap().parent().unwrap();
+    let page_used = {
+        doc.apply(&Transaction(vec![Operation::DeleteNode { id: used }]))
+            .unwrap();
+        let (tx, page_used) =
+            mastik_core::build::place_instance(&doc, &mut ids, wide, list, None).unwrap();
+        doc.apply(&tx).unwrap();
+        page_used
+    };
+    doc.apply(&Transaction(vec![
+        Operation::SetGeometry {
+            id: list,
+            geometry: mastik_core::op::GeometryPatch::Size(Size::new(400.0, 1500.0)),
+        },
+        Operation::SetTransform {
+            id: page_used,
+            transform: Affine::translate((0.0, 400.0)),
+        },
+    ]))
+    .unwrap();
+    assert_eq!(
+        mastik_core::component::main_of(&doc, page_used),
+        Some(wide),
+        "the fixture: the tall variant"
+    );
+    (doc, screen)
+}
+
+/// In Chrome a use of a sibling variant, keyed on the timeline of the variant
+/// holding it, plays as that one enters, though it is far below the fold itself.
+///
+/// flip: `trigger_name` giving a nested use of a set the set's own name → fails at
+/// "with the outer".
+#[test]
+fn the_browser_plays_a_nested_variant_with_the_one_around_it() {
+    let Some(browser) = mastik_export::code::fidelity::browser() else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "no headless browser found"
+        );
+        eprintln!("skipped: no headless browser found (set MASTIK_BROWSER)");
+        return;
+    };
+    let (doc, screen) = nested_variants();
+    let scroll = "document.querySelector('.feed').scrollTop = 200";
+    let [before, after, end] = face_over_time(&doc, screen, &browser, scroll);
+    assert_eq!(before, 0.0, "waits below the fold");
+    assert!(after > 0.0 && end > after, "with the outer: {after}, {end}");
+}
+
+/// A set whose variant holds a sibling is written to React and Vue, the sibling as
+/// its layers with a line saying why.
+///
+/// flip: `why_inline` without `holds_what_holds_it` → the test overflows its stack.
+#[test]
+fn a_set_whose_variant_holds_a_sibling_is_exported() {
+    let (doc, screen) = nested_variants();
+    let res = Resolved::rebuild(&doc);
+    for target in [Target::React, Target::Vue] {
+        let out = target.export(&doc, &res, &[screen]);
+        assert!(
+            out.inlined.iter().any(|l| l.contains("Face")),
+            "{target:?}: {:?}",
+            out.inlined
+        );
+        assert!(
+            out.files.iter().any(|f| f.path.starts_with("components/")),
+            "{target:?}: the set is still a component"
+        );
+    }
+}
+
+/// A component's file gives each variant a trigger of its own, which its timeline
+/// waits on, and its set's beside it, which a use's own start asks for.
+///
+/// flip: the file naming the variant's alone → fails at "both"; `trigger_name`
+/// naming the set → fails at "its own".
+#[test]
+fn a_variant_names_its_own_trigger_and_its_sets() {
+    let (doc, screen) = nested_variants();
+    let res = Resolved::rebuild(&doc);
+    let out = Target::React.export(&doc, &res, &[screen]);
+    let css: String = out
+        .files
+        .iter()
+        .filter(|f| f.path.ends_with(".module.css") && !f.path.starts_with("App"))
+        .map(|f| String::from_utf8_lossy(&f.bytes).into_owned())
+        .collect();
+    let scoped: Vec<&str> = css
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("trigger-scope: "))
+        .collect();
+    assert!(!scoped.is_empty(), "{css}");
+    let names: Vec<Vec<&str>> = scoped
+        .iter()
+        .map(|l| l.trim_end_matches(';').split(", ").collect())
+        .collect();
+    // The two variants, and the sibling written as its layers inside one of them,
+    // which must not take the set's name over.
+    let mut each: Vec<usize> = names.iter().map(Vec::len).collect();
+    each.sort_unstable();
+    assert_eq!(each, [1, 2, 2], "both: {scoped:?}");
+    let waits = css
+        .split("animation-trigger: var(--m-start, ")
+        .nth(1)
+        .and_then(|r| r.split(' ').next())
+        .unwrap_or_else(|| panic!("a layer waits: {css}"));
+    assert!(names.iter().any(|n| n[0] == waits), "its own: {waits}");
+}
+
 /// The landing screen with no timeline: a black 400×40 *Title* 150 px down the
 /// feed's list fades from 1 to 0 and rises 40 px over the feed's first
 /// 200 px of scroll (`frame: None`, the nearest scroller), and the header
