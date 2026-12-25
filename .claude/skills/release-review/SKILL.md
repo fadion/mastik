@@ -280,7 +280,7 @@ evidence. Replay it to confirm, with the script's lines in a file (`docs/design/
 driver*):
 
 ```bash
-MASTIK_DRIVE=<file> cargo test -p mastik-app --bin mastik -- driver::agent::drive --ignored --nocapture
+MASTIK_DRIVE=<file> cargo test -p mastik-app --release --bin mastik -- driver::agent::drive --ignored --nocapture
 ```
 
 Its `Origin` is settled as any other's, from the code at fault. A panic, a document that does not

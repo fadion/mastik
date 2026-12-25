@@ -1,7 +1,7 @@
 //! The app driven by commands from a file, for an agent to look at the chrome it
 //! is changing without a window (`docs/design/testing.md`, *The driver*).
 
-use super::Driver;
+use super::{Driver, Reopen};
 use eframe::egui;
 use egui::{Pos2, pos2, vec2};
 use mastik_core::NodeId;
@@ -19,6 +19,8 @@ const IDLE: Duration = Duration::from_secs(600);
 
 /// What `reopen` says when it did.
 pub(super) const REOPENED: &str = "reopened";
+/// How `reopen`'s answer begins when something on screen kept it from trying.
+pub(super) const HELD: &str = "not reopened: ";
 
 const HELP: &str = "\
 controls [TEXT]        list the controls on screen (those naming TEXT)
@@ -36,7 +38,8 @@ select NAME            the layers of that name
 command WORDS          the first command the palette finds for them
 new                    a new document, in a tab of its own
 tab next|back          the tab beside, the library's among them
-reopen                 save, close the tab and bring it back, checking both
+reopen                 save, close the tab and bring it back, checking both;
+                       says what holds it when something on screen does
 unwind                 undo every step and redo it, checking the document
 open PATH              a copy of a .mastik file
 theme dark|light       size W H       wait SECONDS
@@ -58,6 +61,7 @@ fn drive_the_file() {
     let mut d = Driver::with_pictures("agent");
     #[cfg(not(windows))]
     let mut d = Driver::new("agent");
+    d.keep_every_step();
     let mut file = std::fs::File::open(&path).expect("the file of commands opens");
     let (mut read, mut unread) = (0, String::new());
     let mut last = Instant::now();
@@ -83,7 +87,7 @@ fn drive_the_file() {
             if line == "quit" {
                 return;
             }
-            match run(&mut d, &line) {
+            match step(&mut d, &line) {
                 Ok(said) if said.is_empty() => {}
                 Ok(said) => println!("{said}"),
                 Err(e) if follow => println!("error: {e}"),
@@ -97,9 +101,18 @@ fn drive_the_file() {
     }
 }
 
+/// `run`, then `Driver::check_after`: what a script replays and a random run plays,
+/// so a fault one finds the other does too.
+pub(super) fn step(d: &mut Driver, line: &str) -> Result<String, String> {
+    let before = d.stands_at();
+    let said = run(d, line)?;
+    d.check_after(before)?;
+    Ok(said)
+}
+
 /// Carry out one command, answering what it says. After two spaces and a `#`,
 /// a line's end is a note.
-pub(super) fn run(d: &mut Driver, line: &str) -> Result<String, String> {
+fn run(d: &mut Driver, line: &str) -> Result<String, String> {
     let line = line.split_once("  #").map_or(line, |(l, _)| l);
     let (verb, rest) = line.split_once(' ').unwrap_or((line, ""));
     let rest = rest.trim();
@@ -197,11 +210,10 @@ pub(super) fn run(d: &mut Driver, line: &str) -> Result<String, String> {
             d.wait_for_the_front();
         }
         "reopen" => {
-            let said = match d.reopen()? {
-                true => REOPENED,
-                false => "not reopened: something holds the save or the close",
-            };
-            return Ok(said.into());
+            return Ok(match d.reopen()? {
+                Reopen::Done => REOPENED.into(),
+                Reopen::Held(why) => format!("{HELD}{why}"),
+            });
         }
         "unwind" => d.unwind()?,
         "shot" => return shot(d, rest),
@@ -330,6 +342,51 @@ fn shot(d: &mut Driver, rest: &str) -> Result<String, String> {
 #[cfg(not(windows))]
 fn shot(_: &mut Driver, _: &str) -> Result<String, String> {
     Err("pictures are drawn on Windows alone".into())
+}
+
+/// A command is a fault when it leaves something wrong that nothing on screen says:
+/// a tab behind whose file is not its document, a step gone back to that is not the
+/// document it was, a save the file had changed under.
+/// flip: `check_after` without `check_files` → fails at "behind"; without
+/// `check_step` → at "the step".
+#[test]
+fn a_command_that_leaves_something_wrong_is_a_fault() {
+    let rename = |d: &mut Driver| {
+        let id = d.layers_named("Text 1")[0];
+        let name = "Changed".to_owned();
+        let op = mastik_core::Operation::SetName { id, name };
+        let doc = &mut d.app.session.doc;
+        doc.apply(&mastik_core::Transaction(vec![op])).unwrap();
+    };
+    let went = |d: &mut Driver, lines: &[&str]| {
+        for line in lines {
+            step(d, line).unwrap_or_else(|e| panic!("{line}: {e}"));
+        }
+    };
+
+    let mut d = Driver::new("fault-file");
+    went(&mut d, &["key R", "drag @20,20 @120,100", "key Ctrl+S"]);
+    let path = d.app.session.path.clone().expect("filed");
+    went(&mut d, &["new"]);
+    let other = mastik_core::io::save(&d.app.session.doc).unwrap();
+    std::fs::write(&path, other).unwrap();
+    let fault = step(&mut d, "wait 0").expect_err("behind");
+    assert!(fault.contains("reading a saved file"), "{fault}");
+
+    let mut d = Driver::new("fault-step");
+    went(&mut d, &["key R", "drag @20,20 @120,100", "key Ctrl+D"]);
+    rename(&mut d);
+    let fault = step(&mut d, "key Ctrl+Z").expect_err("the step");
+    assert!(fault.contains("going back to a step"), "{fault}");
+
+    let mut d = Driver::new("fault-save");
+    went(&mut d, &["key Ctrl+S", "key R", "drag @20,20 @120,100"]);
+    let path = d.app.session.path.clone().expect("filed");
+    let mut theirs = std::fs::read(&path).unwrap();
+    theirs.push(b'\n');
+    std::fs::write(&path, theirs).unwrap();
+    let fault = step(&mut d, "reopen").expect_err("the save");
+    assert!(fault.contains("changed under"), "{fault}");
 }
 
 /// The commands reach the app: a layer drawn, sized and named in the tree, and a

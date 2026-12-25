@@ -260,6 +260,10 @@ struct Did {
     edits: usize,
     /// How often a document with steps to undo was saved, closed and brought back.
     reopened: usize,
+    /// How often one with none was.
+    reopened_bare: usize,
+    /// How often something on screen kept a `reopen` from trying.
+    held: usize,
     /// How often another tab came forward.
     left: usize,
     /// The most pages a document had.
@@ -276,19 +280,19 @@ fn play(
     let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut d = Driver::new("monkey");
         let mut did = Did::default();
-        // Every step comes back with a reopened document, however long the run.
-        d.app.prefs.history_size = 100_000;
+        d.keep_every_step();
         while let Some(line) = next(&d, script.len()) {
             script.push(line.clone());
             let steps = |d: &Driver| d.app.session.history.done().count();
             let (front, had) = (d.app.front_tab(), steps(&d));
-            let said = agent::run(&mut d, &line)?;
+            let said = agent::step(&mut d, &line)?;
             let stayed = d.app.front_tab() == front;
             did.edits += usize::from(stayed && steps(&d) > had);
             did.reopened += usize::from(said == agent::REOPENED && had > 0);
+            did.reopened_bare += usize::from(said == agent::REOPENED && had == 0);
+            did.held += usize::from(said.starts_with(agent::HELD));
             did.left += usize::from(line.starts_with("tab") && !stayed);
             did.pages = did.pages.max(d.app.session.doc.pages().len());
-            d.check_document()?;
             let library = d.app.view == View::Dashboard;
             if d.closed || !(library || d.knows_the_front()) {
                 break;

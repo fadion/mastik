@@ -18,12 +18,13 @@ pub(crate) mod picture;
 mod sweep;
 
 use crate::app::{MastikApp, TEST_CLIPBOARD};
-use crate::tabs::TabId;
+use crate::session::Clash;
+use crate::tabs::{Body, TabId};
 use controls::{Control, Seen};
 use eframe::egui;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, pos2, vec2};
-use mastik_core::NodeId;
 use mastik_core::kurbo::Point;
+use mastik_core::{Document, NodeId};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -56,8 +57,9 @@ pub(crate) struct Driver {
     modifiers: Modifiers,
     /// The last frame's output.
     out: egui::FullOutput,
-    /// Each tab's document with nothing done to it, as `undoable` reads it.
-    firsts: HashMap<TabId, String>,
+    /// Each followed tab's document as it stood after each step of its history, by
+    /// the step's serial, and with nothing done to it by `None`.
+    stood: HashMap<TabId, HashMap<Option<u64>, Document>>,
     /// The app let the window go: a close it was asked for and did not refuse, or
     /// one it asked for itself.
     pub(crate) closed: bool,
@@ -112,7 +114,7 @@ impl Driver {
             pointer: pos2(-1.0, -1.0),
             modifiers: Modifiers::NONE,
             out: egui::FullOutput::default(),
-            firsts: HashMap::new(),
+            stood: HashMap::new(),
             closed: false,
             #[cfg(windows)]
             pictures: None,
@@ -498,24 +500,36 @@ impl Driver {
         mastik_core::io::save(&self.app.session.doc).expect("the document saves")
     }
 
-    /// The document saves, and reads back to the same bytes.
+    /// The document saves, and reads back to the same document and the same bytes.
+    /// Bytes alone would pass a field that saving drops.
     pub(crate) fn check_document(&self) -> Result<(), String> {
-        let bytes = mastik_core::io::save_checked(&self.app.session.doc)
+        let doc = &self.app.session.doc;
+        let bytes = mastik_core::io::save_checked(doc)
             .map_err(|e| format!("the document does not save: {e}"))?;
         let back = mastik_core::io::load(&bytes)
             .map_err(|e| format!("the saved document does not open: {e}"))?;
         let again = mastik_core::io::save(&back)
             .map_err(|e| format!("the opened document does not save: {e}"))?;
-        match again == bytes {
-            true => Ok(()),
-            false => Err("the document changes when saved and opened".into()),
+        if again != bytes {
+            return Err("the document changes when saved and opened".into());
         }
+        match back == *doc {
+            true => Ok(()),
+            false => Err("saving leaves out some of the document".into()),
+        }
+    }
+
+    /// Keep every step of a history through `reopen`, however long the script.
+    fn keep_every_step(&mut self) {
+        self.app.prefs.history_size = 100_000;
     }
 
     /// The document in front is as `unwind` must give it back.
     fn note_first(&mut self) {
         if let Some(tab) = self.app.front_tab() {
-            self.firsts.insert(tab, self.undoable());
+            let top = self.app.session.history.current();
+            self.stood
+                .insert(tab, HashMap::from([(top, self.undoable())]));
         }
     }
 
@@ -523,7 +537,79 @@ impl Driver {
     /// start; not the library's, or a document some control opened.
     fn knows_the_front(&self) -> bool {
         let front = self.app.front_tab();
-        front.is_some_and(|tab| self.firsts.contains_key(&tab))
+        front.is_some_and(|tab| self.stood.contains_key(&tab))
+    }
+
+    /// The tab in front and the step its history stands at.
+    fn stands_at(&self) -> Option<(TabId, Option<u64>)> {
+        let top = self.app.session.history.current();
+        self.app.front_tab().map(|tab| (tab, top))
+    }
+
+    /// What must hold after any command: the document is sound, each open file is
+    /// its document's, and going back to a step gives the document as it stood
+    /// there. `before` is `stands_at` from before the command.
+    fn check_after(&mut self, before: Option<(TabId, Option<u64>)>) -> Result<(), String> {
+        self.check_document()?;
+        self.check_files()?;
+        let now = self.stands_at();
+        // The step it stood at already may have been added to.
+        if now != before {
+            self.check_step()?;
+        }
+        if let Some((tab, top)) = now
+            && self.stood.contains_key(&tab)
+        {
+            let doc = self.undoable();
+            self.stood.entry(tab).or_default().insert(top, doc);
+        }
+        Ok(())
+    }
+
+    /// The document in front is as it stood when its history was last here, if the
+    /// driver saw it there.
+    fn check_step(&self) -> Result<(), String> {
+        let was = self
+            .stands_at()
+            .and_then(|(tab, top)| self.stood.get(&tab)?.get(&top));
+        was.map_or(Ok(()), |was| {
+            same("going back to a step", was, &self.undoable())
+        })
+    }
+
+    /// No save failed or found its file changed, which only another program does,
+    /// and every document with nothing to save is what its file holds.
+    fn check_files(&self) -> Result<(), String> {
+        let app = &self.app;
+        let said = &app.session.status().text;
+        if said.contains("Save failed") || said.contains("Could not create the file") {
+            return Err(format!("a save failed: {said}"));
+        }
+        let sessions = app.tabs.list.iter().filter_map(|tab| match &tab.body {
+            Body::Active => Some(&app.session),
+            Body::Parked(parked) => Some(&parked.session),
+            Body::Unloaded { .. } => None,
+        });
+        for session in sessions {
+            if session.clash != Clash::Clear {
+                return Err("a file changed under its document".into());
+            }
+            let Some(path) = session.path.as_deref() else {
+                continue;
+            };
+            if session.is_dirty() || session.is_saving() {
+                continue;
+            }
+            let bytes = std::fs::read(path).map_err(|e| format!("a saved file: {e}"))?;
+            let held = mastik_core::io::load(&bytes)
+                .map_err(|e| format!("a saved file does not open: {e}"))?;
+            same(
+                "reading a saved file",
+                &undoable(&session.doc),
+                &undoable(&held),
+            )?;
+        }
+        Ok(())
     }
 
     /// Wait for the tab in front to have its document; the library's has none.
@@ -544,29 +630,37 @@ impl Driver {
     }
 
     /// Save, close the tab and bring it back, which must give the same document
-    /// with the same steps to undo. Answers whether it did: whatever is up may hold
-    /// the save or the close.
-    fn reopen(&mut self) -> Result<bool, String> {
+    /// with the same steps to undo. Whatever is up may hold the save or the close;
+    /// with nothing up, a document still to be saved is a fault.
+    fn reopen(&mut self) -> Result<Reopen, String> {
         for _ in 0..4 {
             self.key("Escape");
         }
         self.key("Ctrl+S");
         let front = self.app.front_tab();
-        let Some(first) = front.and_then(|tab| self.firsts.get(&tab).cloned()) else {
-            return Ok(false);
+        let Some(stood) = front.and_then(|tab| self.stood.get(&tab).cloned()) else {
+            return Ok(Reopen::Held("no followed document is in front"));
         };
-        let session = &self.app.session;
-        if session.is_dirty() || session.is_saving() || self.app.modal_is_up() {
-            return Ok(false);
+        // Before what holds it: a refused save puts a card up itself.
+        self.check_files()?;
+        if let Some(what) = sweep::up(self) {
+            return Ok(Reopen::Held(what));
         }
-        let Some(path) = session.path.clone() else {
-            return Ok(false);
+        let session = &self.app.session;
+        if session.is_dirty() || session.is_saving() {
+            return Err("the document is still to be saved after a save".into());
+        }
+        let path = session.path.clone().ok_or("a saved document has no file")?;
+        let serials = |d: &Self| -> Vec<u64> {
+            let done = d.app.session.history.done();
+            done.map(|step| step.serial).collect()
         };
-        let steps = session.history.done().count();
+        let had = serials(self);
+        let steps = had.len();
         let saved = self.bytes();
         self.key("Ctrl+W");
         if self.app.front_tab() == front {
-            return Ok(false);
+            return Ok(Reopen::Held("the tab stays open"));
         }
         self.key("Ctrl+Shift+T");
         self.wait_for("the document to come back", |d| {
@@ -575,24 +669,31 @@ impl Driver {
         if self.bytes() != saved {
             return Err("the document is not the one saved".into());
         }
-        let back = self.app.session.history.done().count();
-        if back != steps {
+        let back = serials(self);
+        if back.len() != steps {
             return Err(format!(
-                "{back} of {steps} steps come back with the document"
+                "{} of {steps} steps come back with the document",
+                back.len()
             ));
         }
+        // The same steps under new serials.
+        let new: HashMap<u64, u64> = had.into_iter().zip(back).collect();
+        let stood = stood.into_iter().filter_map(|(top, doc)| match top {
+            None => Some((None, doc)),
+            Some(serial) => new.get(&serial).map(|new| (Some(*new), doc)),
+        });
         if let Some(tab) = self.app.front_tab() {
-            self.firsts.insert(tab, first);
+            self.stood.insert(tab, stood.collect());
         }
-        Ok(true)
+        Ok(Reopen::Done)
     }
 
     /// Undo every step, which must empty the history and give back the document as
     /// `note_first` read it, and redo it, which must give back the document as it
-    /// was.
+    /// was. Each step on the way must give the document that stood there.
     pub(crate) fn unwind(&mut self) -> Result<(), String> {
         let front = self.app.front_tab();
-        let first = front.and_then(|tab| self.firsts.get(&tab).cloned());
+        let first = front.and_then(|tab| self.stood.get(&tab)?.get(&None).cloned());
         let first = first.ok_or("the document in front was not followed from its start")?;
         // Whatever is open keeps its own undo and may hold an edit not made yet.
         for _ in 0..4 {
@@ -600,8 +701,11 @@ impl Driver {
         }
         let end = self.undoable();
         let steps = self.app.session.history.done().count();
+        // A frame for each: a chart's parts are made again as it is drawn.
         for _ in 0..steps {
             self.app.undo();
+            self.frame(Vec::new());
+            self.check_step()?;
         }
         self.settle();
         if self.app.session.history.done().count() != 0 {
@@ -610,57 +714,33 @@ impl Driver {
         same("undoing every step", &first, &self.undoable())?;
         for _ in 0..steps {
             self.app.redo();
+            self.frame(Vec::new());
+            self.check_step()?;
         }
         self.settle();
         same("redoing every step", &end, &self.undoable())
     }
 
-    pub(crate) fn open(&mut self, path: &Path) {
+    /// Open `path`, or say why the app does not.
+    fn try_open(&mut self, path: &Path) -> Result<(), String> {
+        // Read on the spot.
         self.app.open_path(path);
-        self.wait_for("the document to open", |d| {
-            d.app.session.path.as_deref() == Some(path)
-        });
+        if self.app.session.path.as_deref() != Some(path) {
+            return Err(self.app.session.status().text.clone());
+        }
+        self.settle();
         self.note_first();
+        Ok(())
     }
 
-    /// `bytes` without what no undo step holds: the document's record of itself
-    /// (its id, name and dates), what it published as a kit, and the ids of its
-    /// charts' parts, which are made again outside the history and named here by
-    /// the part each is.
-    fn undoable(&self) -> String {
-        let mut doc = self.app.session.doc.clone();
-        doc.set_meta(Default::default());
-        doc.set_published(None);
-        let bytes = mastik_core::io::save(&doc).expect("the document saves");
-        let mut json: serde_json::Value = serde_json::from_slice(&bytes).expect("JSON");
-        let mut parts = Vec::new();
-        for node in json["nodes"].as_array_mut().into_iter().flatten() {
-            let id = node["id"].as_str().unwrap_or_default().to_owned();
-            let Some(chart) = node.get_mut("chart").and_then(|c| c.as_object_mut()) else {
-                continue;
-            };
-            // Counts every id the chart has ever given a part.
-            chart.remove("minted");
-            for part in chart
-                .get("parts")
-                .and_then(|p| p.as_array())
-                .into_iter()
-                .flatten()
-            {
-                let name = format!("{id} {}", part[0]).replace('"', "'");
-                parts.push((part[1].to_string(), format!("\"{name}\"")));
-            }
-        }
-        let mut text = json.to_string();
-        for (id, name) in parts {
-            text = text.replace(&id, &name);
-        }
-        // The file lists its layers by id.
-        let mut json: serde_json::Value = serde_json::from_str(&text).expect("JSON");
-        if let Some(nodes) = json["nodes"].as_array_mut() {
-            nodes.sort_by_cached_key(|n| n["id"].to_string());
-        }
-        serde_json::to_string_pretty(&json).expect("JSON")
+    /// `try_open` of a file that must open.
+    pub(crate) fn open(&mut self, path: &Path) {
+        self.try_open(path).unwrap_or_else(|e| panic!("{e}"));
+    }
+
+    /// `undoable` of the document in front.
+    fn undoable(&self) -> Document {
+        undoable(&self.app.session.doc)
     }
 
     /// The controls on screen, a line each.
@@ -714,8 +794,64 @@ fn draw_a_path(d: &mut Driver) {
     assert_eq!(d.layers_named("Path 1").len(), 1, "fixture: the path");
 }
 
+/// What `Driver::reopen` came to.
+enum Reopen {
+    Done,
+    /// What kept it from trying.
+    Held(&'static str),
+}
+
+/// `doc` without what no undo step holds: its record of itself (its id, name and
+/// dates) and what it published as a kit.
+fn undoable(doc: &Document) -> Document {
+    let mut doc = doc.clone();
+    doc.set_meta(Default::default());
+    doc.set_published(None);
+    doc
+}
+
+/// `doc`'s file, with each chart's part named by the part it is: their ids are made
+/// again outside the history.
+fn lines(doc: &Document) -> String {
+    let bytes = mastik_core::io::save(doc).expect("the document saves");
+    let mut json: serde_json::Value = serde_json::from_slice(&bytes).expect("JSON");
+    let mut parts = Vec::new();
+    for node in json["nodes"].as_array_mut().into_iter().flatten() {
+        let id = node["id"].as_str().unwrap_or_default().to_owned();
+        let Some(chart) = node.get_mut("chart").and_then(|c| c.as_object_mut()) else {
+            continue;
+        };
+        // Counts every id the chart has ever given a part.
+        chart.remove("minted");
+        for part in chart
+            .get("parts")
+            .and_then(|p| p.as_array())
+            .into_iter()
+            .flatten()
+        {
+            let name = format!("{id} {}", part[0]).replace('"', "'");
+            parts.push((part[1].to_string(), format!("\"{name}\"")));
+        }
+    }
+    let mut text = json.to_string();
+    for (id, name) in parts {
+        text = text.replace(&id, &name);
+    }
+    // The file lists its layers by id.
+    let mut json: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+    if let Some(nodes) = json["nodes"].as_array_mut() {
+        nodes.sort_by_cached_key(|n| n["id"].to_string());
+    }
+    serde_json::to_string_pretty(&json).expect("JSON")
+}
+
 /// Whether `what` gives back the document `want`, else the first lines that differ.
-fn same(what: &str, want: &str, got: &str) -> Result<(), String> {
+fn same(what: &str, want: &Document, got: &Document) -> Result<(), String> {
+    // Most are equal as they are, and writing one out is slow.
+    if want == got {
+        return Ok(());
+    }
+    let (want, got) = (lines(want), lines(got));
     if want == got {
         return Ok(());
     }
