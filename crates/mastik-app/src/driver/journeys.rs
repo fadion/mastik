@@ -732,9 +732,10 @@ fn a_variables_mode_is_exported_and_outlives_it() {
     d.key("Ctrl+A");
     d.type_text("FF0000");
     d.key("Enter");
-    while !d.app.session.selection.ids().is_empty() {
+    for _ in 0..4 {
         d.key("Escape");
     }
+    assert!(d.app.session.selection.ids().is_empty(), "Escape lets go");
 
     d.app.session.selection.set(vec![rect]);
     d.settle();
@@ -765,8 +766,10 @@ fn a_variables_mode_is_exported_and_outlives_it() {
     d.key("Escape");
     assert_eq!(colour(&mut d), [255, 0, 0, 255], "still red");
     assert_eq!(d.check_document(), Ok(()));
-    while d.app.session.doc.variables().iter().count() == 0 {
-        d.key("Ctrl+Z");
+    for _ in 0..steps(&d) {
+        if d.app.session.doc.variables().iter().count() == 0 {
+            d.key("Ctrl+Z");
+        }
     }
     assert!(
         d.bytes() == bound,
