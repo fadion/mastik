@@ -16,21 +16,52 @@ pub fn number(n: f64) -> String {
 }
 
 /// `n` at exactly `places` decimals, zeros kept, a half rounded away from zero
-/// and never `-0`: *8.20*. From 1e15 up there are no decimals to round, and
-/// scaling would overflow near `f64::MAX`.
+/// and never `-0`: *8.20*. A half is one of the number as a person writes it, so
+/// `1.005` at 2 places is *1.01* though the double nearest it lies a hair under;
+/// a sum or product that lands a hair off a half is read as that half too.
 pub fn fixed(n: f64, places: u8) -> String {
-    if !n.is_finite() {
-        return n.to_string();
+    let places = usize::from(places);
+    // From 1e15 up there are no decimals to round.
+    if !n.is_finite() || n.abs() >= 1e15 {
+        return match n.is_finite() {
+            true => format!("{n:.places$}"),
+            false => n.to_string(),
+        };
     }
-    let r = match n.abs() < 1e15 {
-        true => {
-            let scale = 10f64.powi(i32::from(places));
-            (n * scale).round() / scale
-        }
-        false => n,
+    // Fifteen significant digits, what a double always holds, are the number
+    // without its rounding; where they stop short of the place asked for, the
+    // shortest text that reads back as `n`.
+    let whole = format!("{:.0}", n.abs().trunc());
+    let kept = 15usize.saturating_sub(whole.len());
+    let text = match kept > places {
+        true => format!("{:.kept$}", n.abs()),
+        false => n.abs().to_string(),
     };
-    // Adding zero turns `-0` into `0`.
-    format!("{:.*}", usize::from(places), r + 0.0)
+    let (int, frac) = text.split_once('.').unwrap_or((&text, ""));
+    let up = frac.as_bytes().get(places).is_some_and(|d| *d >= b'5');
+    let mut digits: Vec<u8> = int.bytes().chain(frac.bytes().take(places)).collect();
+    digits.resize(int.len() + places, b'0');
+    if up {
+        let nines = digits.iter().rev().take_while(|d| **d == b'9').count();
+        let turned = digits.len() - nines;
+        digits[turned..].fill(b'0');
+        match turned.checked_sub(1) {
+            Some(i) => digits[i] += 1,
+            None => digits.insert(0, b'1'),
+        }
+    }
+    let mut out = String::with_capacity(digits.len() + 2);
+    if n < 0.0 && digits.iter().any(|d| *d != b'0') {
+        out.push('-');
+    }
+    let point = digits.len() - places;
+    for (i, d) in digits.into_iter().enumerate() {
+        if i == point {
+            out.push('.');
+        }
+        out.push(char::from(d));
+    }
+    out
 }
 
 /// A count with thousands marked by commas, *2,184*.
@@ -193,6 +224,31 @@ mod tests {
         assert_eq!(fixed(-2.5, 0), "-3");
         assert_eq!(fixed(-0.001, 2), "0.00", "never minus zero");
         assert!(fixed(f64::MAX, 10).starts_with("17976"), "no overflow");
+    }
+
+    /// A half is the written number's, not its double's, which may lie under it;
+    /// one a sum or product lands on counts too, and a nine carries.
+    /// flip: `fixed` rounding `n * 10^places` → fails at the first.
+    #[test]
+    fn a_fixed_number_rounds_as_it_is_written() {
+        for (n, places, want) in [
+            (1.005, 2, "1.01"),
+            (8.325, 2, "8.33"),
+            (1.255, 2, "1.26"),
+            (10.235, 2, "10.24"),
+            (-1.005, 2, "-1.01"),
+            (1.1 * 1.15, 2, "1.27"),
+            (1.004, 2, "1.00"),
+            (0.0045, 2, "0.00"),
+            (9.995, 2, "10.00"),
+            (99.5, 0, "100"),
+            (0.1, 10, "0.1000000000"),
+            (123456789012345.5, 1, "123456789012345.5"),
+            (0.05, 0, "0"),
+        ] {
+            assert_eq!(fixed(n, places), want, "{n} at {places}");
+        }
+        assert_eq!(number(1.0005), "1.001");
     }
 
     #[test]

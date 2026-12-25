@@ -558,7 +558,8 @@ where…* test as source text, everything it names stored by id (`expr::Ref`,
   comparisons take two numbers or two texts; `and`/`or`/`not` take booleans and short-circuit.
   Division by zero is an error.
 - **One function**, `fixed(x, places)`: a number as text at that many decimals, zeros kept and a
-  half rounded away from zero (`words::fixed`), so `"$" + fixed({Cart.Line.sum}, 2)` shows
+  half of the number as written rounded away from zero (`words::fixed`: `fixed(1.005, 2)` is *1.01*,
+  where JavaScript's `toFixed` rounds the double under it to *1.00*), so `"$" + fixed({Cart.Line.sum}, 2)` shows
   *$8.20*. The places are a literal whole number from 0 to 10, so a wrong count is refused as it is
   typed. It comes to text: a sum goes inside it (`fixed(a + b, 2)`, since `+` outside joins), and
   *Set variable* on a number refuses it. In a cell `8.20` still reads as a number and `$8.20` does
