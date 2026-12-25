@@ -226,6 +226,15 @@ fn shape_handles(anchors: &mut [PenAnchor], bent: &[bool], closed: bool, smooth:
                 }
             }
         }
+        // A segment between two anchors that share a place has nowhere to go: a
+        // handle on it would draw a loop out and back.
+        let shares = |p: Option<Point>| p.is_some_and(|p| (p - a.at).hypot() <= ARCLEN_ACCURACY);
+        if into && n > 2 && shares(before) {
+            a.back = Vec2::ZERO;
+        }
+        if leaving && n > 2 && shares(after) {
+            a.out = Vec2::ZERO;
+        }
     }
 }
 

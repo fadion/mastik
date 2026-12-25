@@ -10,8 +10,8 @@
 
 use crate::common;
 use mastik_core::distort::{Filter, distort};
-use mastik_core::edit::{PenSubpath, PointRef, pen_anchors, pen_path};
-use mastik_core::kurbo::{BezPath, CubicBez, ParamCurve, ParamCurveNearest, Point, Rect};
+use mastik_core::edit::{PenAnchor, PenSubpath, PointRef, pen_anchors, pen_path};
+use mastik_core::kurbo::{BezPath, CubicBez, ParamCurve, ParamCurveNearest, Point, Rect, Vec2};
 
 const EPS: f64 = 1e-6;
 
@@ -249,25 +249,47 @@ fn distort_case(
                     }
                 }
             }
-            // Outside the selection nothing changes: a segment out of scope keeps its
-            // two anchors and the handles between them.
+            // Outside the selection nothing changes: a segment out of scope keeps the
+            // handles between its anchors, and its anchors too, but for a picked one
+            // *Roughen* moves.
             if !whole {
+                let stays = |s: usize, k: usize, was: &PenAnchor, now: &PenAnchor| {
+                    let moves = matches!(filter, Filter::Roughen { .. }) && picked(s, k);
+                    match picked(s, k) {
+                        true => moves || was.at == now.at,
+                        false => was == now,
+                    }
+                };
                 for (s, (was, now)) in subs.iter().zip(&got.subpaths).enumerate() {
                     for (i, j) in segments(was) {
-                        if in_scope(s, (i, j)) || picked(s, i) || picked(s, j) {
+                        if in_scope(s, (i, j)) {
                             continue;
                         }
-                        let found = now
-                            .anchors
-                            .windows(2)
-                            .any(|w| w[0] == was.anchors[i] && w[1] == was.anchors[j])
-                            || (was.closed
-                                && j == 0
-                                && now.anchors.last() == Some(&was.anchors[i])
-                                && now.anchors.first() == Some(&was.anchors[j]));
+                        let (a, b) = (&was.anchors[i], &was.anchors[j]);
+                        let found = segments(now).into_iter().any(|(x, y)| {
+                            let (x, y) = (&now.anchors[x], &now.anchors[y]);
+                            x.out == a.out
+                                && y.back == b.back
+                                && stays(s, i, a, x)
+                                && stays(s, j, b, y)
+                        });
                         if !found {
                             out.push(format!("segment {s}.{i}, outside the selection, changed"));
                         }
+                    }
+                }
+            }
+            // A segment with no length, between two anchors that share a place, draws
+            // nothing: a handle on it would loop out and back.
+            for (s, sub) in got.subpaths.iter().enumerate() {
+                for (i, j) in segments(sub) {
+                    let (a, b) = (&sub.anchors[i], &sub.anchors[j]);
+                    let given = subs[s]
+                        .anchors
+                        .iter()
+                        .any(|w| w.at == a.at && w.out == a.out);
+                    if i != j && a.at == b.at && !given && a.out != Vec2::ZERO {
+                        out.push(format!("a loop out of {:?} and back", a.at));
                     }
                 }
             }
@@ -278,6 +300,8 @@ fn distort_case(
 
 /// Every input through every filter, whole and on a selected run, with smooth and
 /// corner handles, keeps the filter's promises.
+/// flip: `shape_handles` writing both handles of an anchor it touches → fails at
+/// "outside the selection"; giving a segment of no length handles → "a loop out".
 #[test]
 fn distort_keeps_its_promises() {
     let mut cases = Vec::new();
