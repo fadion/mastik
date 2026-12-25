@@ -551,22 +551,30 @@ fn bridge(out: &mut BezPath, f: &Fillet) {
     // tangent. Its control points sit on the tangent intersection at the fraction
     // a circular arc's would — the straight case comes out the familiar 0.5523,
     // so this *is* that construction rather than a second idea beside it.
-    let cross = f.d_from.x * f.d_to.y - f.d_from.y * f.d_to.x;
+    let cross = f.d_from.cross(f.d_to);
     let d = f.to - f.from;
-    if cross.abs() < EPS {
-        out.line_to(f.to);
-        return;
-    }
-    let s = (d.x * f.d_to.y - d.y * f.d_to.x) / cross;
-    let meet = f.from + f.d_from * s;
+    let chord = d.hypot();
     let phi = f.d_from.dot(f.d_to).clamp(-1.0, 1.0).acos();
-    let half = (phi * 0.5).tan();
-    if phi < 1e-6 || half.abs() < EPS {
+    if chord < EPS || (phi < 1e-6 && f.d_from.cross(d).abs() <= 1e-6 * chord) {
         out.line_to(f.to);
         return;
     }
-    let k = (4.0 / 3.0) * (phi * 0.25).tan() / half;
-    out.curve_to(f.from + (meet - f.from) * k, f.to + (meet - f.to) * k, f.to);
+    // How far ahead of `from`, and behind `to`, the two tangents meet.
+    let (ahead, behind) = (d.cross(f.d_to) / cross, f.d_from.cross(d) / cross);
+    let (a, b) = if cross.abs() >= EPS && ahead >= 0.0 && behind >= 0.0 {
+        let k = (4.0 / 3.0) * (phi * 0.25).tan() / (phi * 0.5).tan();
+        (ahead * k, behind * k)
+    } else {
+        // The legs have bent past each other, and their tangents meet behind the
+        // fillet or nowhere, thousands of units off when nearly parallel. Each
+        // handle is then what an arc of this turn over this chord has.
+        let h = match phi < 1e-6 {
+            true => chord / 3.0,
+            false => chord * (2.0 / 3.0) * (phi * 0.25).tan() / (phi * 0.5).sin(),
+        };
+        (h, h)
+    };
+    out.curve_to(f.from + f.d_from * a, f.to - f.d_to * b, f.to);
 }
 
 /// A circular arc from `from` to `to`, turning about the corner at `corner`.
@@ -3381,7 +3389,7 @@ mod tests {
     /// A corner between two straight sides takes its smoothing whatever its sides
     /// run on into.
     /// flip: `leg` running on through any smooth join and `straight` asking every
-    /// segment within the clamp for a line → fails at the first control point.
+    /// segment of it for a line → fails at the count.
     #[test]
     fn a_straight_sided_corner_smooths_beside_a_smooth_join() {
         let square = BezPath::from_svg("M0,0 L100,0 L100,100 L0,100 Z").expect("path data");
@@ -3402,6 +3410,23 @@ mod tests {
             for (p, q) in [(w.p0, g.p0), (w.p1, g.p1), (w.p2, g.p2), (w.p3, g.p3)] {
                 assert!((p - q).hypot() < 1e-3, "{p:?} against {q:?}");
             }
+        }
+    }
+
+    /// A fillet between two curves that have turned nearly parallel by the trim
+    /// points stays by its corner.
+    /// flip: `bridge` taking the tangents' meeting point wherever it lies → fails at
+    /// the box.
+    #[test]
+    fn a_fillet_between_curves_bent_past_each_other_stays_by_its_corner() {
+        let path = BezPath::from_svg(
+            "M91.92,43.08 C122.19,38.03 10.69,-19.9 38.38,16.18 C54.74,6.28 39.21,102.75 42.99,86.85",
+        )
+        .expect("path data");
+        let was = path.control_box().inflate(5.0, 5.0);
+        for radius in [1.0, 4.0, 8.6, 20.0, 999.0] {
+            let now = round_corners(&path, &[0.0, radius, 0.0]).control_box();
+            assert_eq!(was.union(now), was, "radius {radius} reaches {now:?}");
         }
     }
 
