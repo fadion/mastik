@@ -301,6 +301,7 @@ pub fn convert(brush: &Brush, kind: PaintKind, box_size: Size) -> Brush {
     match (brush, &mut out) {
         (Brush::Gradient(was), Brush::Gradient(now)) => {
             now.gradient.interpolation_cs = was.gradient.interpolation_cs;
+            now.gradient.interpolation_alpha_space = was.gradient.interpolation_alpha_space;
             now.opacity = was.opacity;
             if kind != PaintKind::Sweep {
                 now.gradient.extend = was.gradient.extend;
@@ -1356,6 +1357,23 @@ mod tests {
             (solid_components(&flat)[3] - 0.4).abs() < 1e-6,
             "into the alpha"
         );
+    }
+
+    /// A gradient switched to another kind keeps mixing colour and opacity apart, as
+    /// an imported SVG ramp does.
+    /// flip: `convert` without the alpha space copy → fails here.
+    #[test]
+    fn switching_kind_keeps_how_the_ramp_mixes_opacity() {
+        use mastik_core::peniko::InterpolationAlphaSpace::Unpremultiplied;
+        let solid = Brush::Solid(Color::BLACK);
+        let mut linear = convert(&solid, PaintKind::Linear, BOX);
+        if let Brush::Gradient(g) = &mut linear {
+            g.gradient.interpolation_alpha_space = Unpremultiplied;
+        }
+        let Brush::Gradient(g) = convert(&linear, PaintKind::Radial, BOX) else {
+            panic!("a gradient");
+        };
+        assert_eq!(g.gradient.interpolation_alpha_space, Unpremultiplied);
     }
 
     /// A gradient switched to another kind keeps its ramp's opacity, and one
