@@ -307,19 +307,9 @@ pub fn partners(
     partners_by(subs, |p| reflect(p, vertical, c), true, tol)
 }
 
-/// [`partners`] under any isometry `map`, an `involution` (a reflection) pairing
-/// anchors both ways: each anchor's image by flat index, and whether the run
-/// passes it the other way round.
-pub fn partners_by(
-    subs: &[PenSubpath],
-    map: impl Fn(Point) -> Point,
-    involution: bool,
-    tol: f64,
-) -> Vec<Option<(usize, bool)>> {
-    let flat: Vec<&PenAnchor> = subs.iter().flat_map(|s| &s.anchors).collect();
-    // Each anchor's neighbours along its run, by flat index.
-    let mut prev = Vec::with_capacity(flat.len());
-    let mut next = Vec::with_capacity(flat.len());
+/// Each anchor's neighbours before and after it along its run, by flat index.
+fn neighbours(subs: &[PenSubpath]) -> (Vec<Option<usize>>, Vec<Option<usize>>) {
+    let (mut prev, mut next) = (Vec::new(), Vec::new());
     let mut start = 0;
     for s in subs {
         let n = s.anchors.len();
@@ -337,9 +327,51 @@ pub fn partners_by(
         }
         start += n;
     }
+    (prev, next)
+}
+
+/// Whether `map` carries the two segments meeting at anchor `a`, handles and all,
+/// onto the two at `b`, either way round. `prev` and `next` are [`neighbours`]'.
+fn sides_map(
+    flat: &[&PenAnchor],
+    (prev, next): (&[Option<usize>], &[Option<usize>]),
+    map: &impl Fn(Point) -> Point,
+    (a, b): (usize, usize),
+    tol: f64,
+) -> bool {
+    // A side's points from its anchor outward.
+    let ahead = |k: usize| {
+        let (x, y) = (flat[k], flat[next[k]?]);
+        Some([x.at + x.out, y.at + y.back, y.at])
+    };
+    let behind = |k: usize| {
+        let (x, y) = (flat[k], flat[prev[k]?]);
+        Some([x.at + x.back, y.at + y.out, y.at])
+    };
+    let same = |p: Option<[Point; 3]>, q: Option<[Point; 3]>| match (p, q) {
+        (None, None) => true,
+        (Some(p), Some(q)) => p.iter().zip(&q).all(|(p, q)| (map(*p) - *q).hypot() <= tol),
+        _ => false,
+    };
+    (same(ahead(a), ahead(b)) && same(behind(a), behind(b)))
+        || (same(ahead(a), behind(b)) && same(behind(a), ahead(b)))
+}
+
+/// [`partners`] under any isometry `map`, an `involution` (a reflection) pairing
+/// anchors both ways: each anchor's image by flat index, and whether the run
+/// passes it the other way round.
+pub fn partners_by(
+    subs: &[PenSubpath],
+    map: impl Fn(Point) -> Point,
+    involution: bool,
+    tol: f64,
+) -> Vec<Option<(usize, bool)>> {
+    let flat: Vec<&PenAnchor> = subs.iter().flat_map(|s| &s.anchors).collect();
+    let (prev, next) = neighbours(subs);
     // Pair one to one. Among anchors coincident at the image's place, take the one
     // whose neighbours sit at the images of this one's, either way round (an end
-    // matching an end), so the two ends a split leaves pair with their own images.
+    // matching an end), so the two ends a split leaves pair with their own images;
+    // where both of two do, the one whose segments are the images of this one's.
     let near = |p: Point, q: Point| (p - q).hypot() <= tol;
     let fits = |x: Option<usize>, y: Option<usize>| match (x, y) {
         (None, None) => 1,
@@ -349,7 +381,8 @@ pub fn partners_by(
     let score = |a: usize, b: usize| {
         let along = fits(next[a], next[b]) + fits(prev[a], prev[b]);
         let against = fits(next[a], prev[b]) + fits(prev[a], next[b]);
-        along.max(against)
+        let whole = sides_map(&flat, (&prev, &next), &map, (a, b), tol);
+        2 * along.max(against) + usize::from(whole)
     };
     // Anchors by x, so the ones at an image's place are a short range.
     let mut by_x: Vec<usize> = (0..flat.len()).collect();
@@ -374,9 +407,18 @@ pub fn partners_by(
         let mut best: Option<(usize, usize)> = None;
         for b in here {
             let s = score(a, b);
-            // On a tie another anchor beats this one itself: two partners
-            // dragged onto the axis must still come apart.
-            let s = 2 * s + usize::from(b != a);
+            // On a tie another anchor beats this one itself, so two partners
+            // dragged onto the axis still come apart, unless the run crosses the
+            // axis here: its two sides are then each other's image.
+            let crosses = |a: usize| {
+                fits(next[a], prev[a]) + fits(prev[a], next[a])
+                    > fits(next[a], next[a]) + fits(prev[a], prev[a])
+            };
+            let s = 4 * s
+                + match b == a {
+                    true => 2 * usize::from(crosses(a)),
+                    false => 1,
+                };
             if best.is_none_or(|(_, bs)| s > bs) {
                 best = Some((b, s));
             }
@@ -582,6 +624,17 @@ fn remirror_pairs(
                 source = on_axis(&flat_base[a], &source, *vertical, *c, swap, tol);
             }
         }
+        // Across both axes is a half turn. An anchor each axis carries to one other
+        // anchor, the run passing it the other way round across just one of them, is
+        // its own image under it.
+        if let [Some((_, cx, across)), Some((_, cy, down))] = &axes
+            && let (Some((p, s)), Some((q, t))) = (across[a], down[a])
+            && p == q
+            && p != a
+            && s != t
+        {
+            source = about_centre(&flat_base[a], &source, Point::new(*cx, *cy), tol);
+        }
         let mut orbit = vec![(a, source)];
         for (vertical, c, pairs) in axes.iter().flatten() {
             for k in 0..orbit.len() {
@@ -605,6 +658,17 @@ fn remirror_pairs(
             *a = it.next().expect("one anchor per anchor");
         }
     }
+}
+
+/// An anchor a half turn about `c` maps onto itself, after an edit: held at `c`, the
+/// handle the edit moved deciding the other, its opposite.
+fn about_centre(was: &PenAnchor, now: &PenAnchor, c: Point, tol: f64) -> PenAnchor {
+    let mut a = PenAnchor { at: c, ..*now };
+    match (now.back - was.back).hypot() > tol && (now.out - was.out).hypot() <= tol {
+        true => a.out = -a.back,
+        false => a.back = -a.out,
+    }
+    a
 }
 
 /// An anchor on the axis after an edit: pulled back onto it, so it slides along
@@ -736,7 +800,7 @@ pub fn insert_images(
             };
             // Two anchors a run joins both ways (a closed run of two) have two
             // segments between them: the image is the one through the point's
-            // image.
+            // image, and the segment itself where the two lie on each other.
             let want = segment_point(&subs, seg, t).map(|p| map * p);
             let off = |(s, u): (PointRef, f64)| match (segment_point(&subs, s, u), want) {
                 (Some(p), Some(w)) => (p - w).hypot(),
@@ -746,7 +810,10 @@ pub fn insert_images(
                 .into_iter()
                 .filter(|(a, b, _)| leaves(*a, *b))
                 .map(|(a, _, u)| (a, u))
-                .min_by(|x, y| off(*x).total_cmp(&off(*y)));
+                .min_by(|x, y| {
+                    let far = |c: (PointRef, f64)| (off(c) > tol, c.0 != seg);
+                    far(*x).cmp(&far(*y)).then(off(*x).total_cmp(&off(*y)))
+                });
             let Some((s2, t2)) = found else { continue };
             if s2 == seg && (t - 0.5).abs() <= MIDDLE {
                 middle = true;
@@ -928,9 +995,11 @@ fn radial_edit(base: &[PenSubpath], edited: &mut [PenSubpath], mirror: PathMirro
             if let Some((q, swap)) = p[src]
                 && q == src
             {
-                held = match reverses {
-                    false => PenAnchor { at: c, ..held },
-                    true => along_line(&flat_base[src], &held, *map, c, swap, tol),
+                held = match (reverses, swap) {
+                    // Only a half turn carries a run back along itself.
+                    (false, true) => about_centre(&flat_base[src], &held, c, tol),
+                    (false, false) => PenAnchor { at: c, ..held },
+                    (true, _) => along_line(&flat_base[src], &held, *map, c, swap, tol),
                 };
             }
         }
@@ -1230,6 +1299,130 @@ mod tests {
             "pulled apart"
         );
         assert_eq!(edited[0].anchors[3].at, Point::new(-3.0, 0.0));
+        assert!(holds(&edited));
+    }
+
+    /// A figure eight lying on its side, both axes crossing where it passes itself:
+    /// left, centre, right, centre again. `crossing` runs straight through the
+    /// centre each time; otherwise each pass turns back to its own half.
+    fn eight(crossing: bool) -> Vec<PenSubpath> {
+        let up = Vec2::new(30.0, -30.0);
+        let down = Vec2::new(-30.0, 30.0);
+        let mut s = run(&[(-100.0, 0.0), (0.0, 0.0), (100.0, 0.0), (0.0, 0.0)]);
+        s.closed = true;
+        for (k, at_end) in [(0, -40.0), (2, 40.0)] {
+            s.anchors[k].out = Vec2::new(0.0, at_end);
+            s.anchors[k].back = Vec2::new(0.0, -at_end);
+        }
+        if crossing {
+            (s.anchors[1].out, s.anchors[1].back) = (up, down);
+            (s.anchors[3].out, s.anchors[3].back) = (flip(up, true), flip(down, true));
+            // Below on the way in, above on the way out, and back the same way.
+            s.anchors[2].out = Vec2::new(0.0, 40.0);
+            s.anchors[2].back = Vec2::new(0.0, -40.0);
+            s.anchors[0].out = Vec2::new(0.0, 40.0);
+            s.anchors[0].back = Vec2::new(0.0, -40.0);
+        } else {
+            (s.anchors[1].out, s.anchors[1].back) = (up, flip(up, true));
+            (s.anchors[3].out, s.anchors[3].back) = (down, flip(down, true));
+        }
+        vec![s]
+    }
+
+    /// What `subs` keeps of both axes.
+    fn kept_of(subs: &[PenSubpath]) -> PathMirror {
+        kept(
+            &crate::edit::pen_path(subs),
+            &crate::edit::pen_radii(subs),
+            BOTH,
+        )
+    }
+
+    /// Two anchors at the centre of both axes, each its own image across one and the
+    /// other's across the other, are told apart by their handles: moving either, or
+    /// an end beside them, keeps both axes and each half on its own side.
+    /// flip: `partners_by` without `sides_map` in its score → fails at "the centre
+    /// point moved".
+    #[test]
+    fn a_figure_eight_drawn_from_the_centre_keeps_both_axes() {
+        let base = eight(false);
+        assert_eq!(kept_of(&base), BOTH);
+        let edit = |change: &dyn Fn(&mut Vec<PenAnchor>)| {
+            let mut edited = base.clone();
+            change(&mut edited[0].anchors);
+            symmetric_edit(&base, &mut edited, BOTH, Point::ZERO);
+            edited
+        };
+        let moved = edit(&|a| a[1].at.y -= 10.0);
+        assert_eq!(kept_of(&moved), BOTH, "the centre point moved: {moved:?}");
+        assert_eq!(moved[0].anchors[3].at, Point::new(0.0, 10.0));
+        assert_eq!(moved[0].anchors[3].out, Vec2::new(-30.0, 30.0));
+        let pulled = edit(&|a| a[1].out = Vec2::new(20.0, -50.0));
+        assert_eq!(kept_of(&pulled), BOTH, "its handle pulled: {pulled:?}");
+        assert_eq!(pulled[0].anchors[3].back, Vec2::new(20.0, 50.0));
+        let end = edit(&|a| a[2].at.x += 10.0);
+        assert_eq!(kept_of(&end), BOTH, "an end moved: {end:?}");
+        assert_eq!(end[0].anchors[0].at, Point::new(-110.0, 0.0));
+    }
+
+    /// An anchor the run passes straight through at the centre of both axes is its
+    /// own image under the half turn they make: held there, its handles opposite.
+    /// flip: `remirror_pairs` without its half-turn hold → fails at "held there".
+    #[test]
+    fn an_anchor_crossing_the_centre_of_both_axes_is_held_there() {
+        let base = eight(true);
+        assert_eq!(kept_of(&base), BOTH);
+        let mut moved = base.clone();
+        moved[0].anchors[1].at = Point::new(20.0, 10.0);
+        symmetric_edit(&base, &mut moved, BOTH, Point::ZERO);
+        assert_eq!(moved[0].anchors[1].at, Point::ZERO, "held there");
+        assert_eq!(kept_of(&moved), BOTH);
+        let mut pulled = base.clone();
+        pulled[0].anchors[1].back = Vec2::new(-50.0, 10.0);
+        symmetric_edit(&base, &mut pulled, BOTH, Point::ZERO);
+        assert_eq!(pulled[0].anchors[1].out, Vec2::new(50.0, -10.0));
+        assert_eq!(kept_of(&pulled), BOTH);
+    }
+
+    /// Two corners at the centre of a flattened diamond, which either axis could
+    /// take for its own image, still come apart, off the line they lie on.
+    /// flip: `partners_by` without `crosses` in its tie → fails at "pulled apart".
+    #[test]
+    fn a_flattened_diamonds_corners_come_apart_under_both_axes() {
+        let mut d = run(&[(0.0, -10.0), (0.0, 0.0), (0.0, 10.0), (0.0, 0.0)]);
+        d.closed = true;
+        let base = vec![d];
+        let mut edited = base.clone();
+        edited[0].anchors[1].at = Point::new(3.0, 0.0);
+        symmetric_edit(&base, &mut edited, BOTH, Point::ZERO);
+        assert_eq!(
+            edited[0].anchors[1].at,
+            Point::new(3.0, 0.0),
+            "pulled apart"
+        );
+        assert_eq!(kept_of(&edited), BOTH);
+    }
+
+    /// An anchor on the axis dragged sideways slides along it even where a shear
+    /// also fits the edit: the other two anchors' handles lie along the line
+    /// through them, which the shear holds still.
+    /// flip: `one_map` without its count of changed anchors → fails at "still on
+    /// the axis".
+    #[test]
+    fn a_lone_axis_anchor_is_no_shear_of_the_set() {
+        let mut r = run(&[(-10.0, 0.0), (0.0, 10.0), (10.0, 0.0)]);
+        r.anchors[0].out = Vec2::new(4.0, 0.0);
+        r.anchors[2].back = Vec2::new(-4.0, 0.0);
+        let base = vec![r];
+        assert!(holds(&base));
+        let mut edited = base.clone();
+        edited[0].anchors[1].at = Point::new(5.0, 14.0);
+        symmetric_edit(&base, &mut edited, VERTICAL, Point::ZERO);
+        assert_eq!(
+            edited[0].anchors[1].at,
+            Point::new(0.0, 14.0),
+            "still on the axis"
+        );
         assert!(holds(&edited));
     }
 

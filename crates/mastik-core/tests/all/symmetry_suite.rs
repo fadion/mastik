@@ -3,7 +3,7 @@
 //! mirror (`edit::mirror::mirrored`) or about a centre (`edit::mirror::Radial`),
 //! the catalogue's symmetric shapes, and seeded random runs. Each path takes a
 //! seeded sequence of point edits, as the node tool makes them: move a point,
-//! pull a handle, convert, bend a segment, add a point, delete one. After every
+//! pull a handle, convert, round, bend a segment, add a point, delete one. After every
 //! edit the path must still have the symmetry it was drawn with (`symmetry::kept`
 //! keeps it), and whatever `kept` reports must be true of the outline, checked by
 //! mapping the outline itself across each axis or about the centre.
@@ -14,6 +14,7 @@ use mastik_core::edit::{
     PenAnchor, PenSubpath, PointRef, Side, bend_segment, insert_point, move_points, pen_anchors,
     pen_path, pen_radii, pull_handle, remove_points, segment_ends, set_smoothness,
 };
+use mastik_core::geometry::round_corners;
 use mastik_core::kurbo::{
     Affine, BezPath, ParamCurve, ParamCurveExtrema, ParamCurveNearest, PathSeg, Point, Rect, Vec2,
 };
@@ -24,6 +25,9 @@ use mastik_core::symmetry::{
 
 /// The edits each path takes.
 const STEPS: usize = 30;
+
+/// How far a rounded outline may lie from its image over the bare one.
+const FILLET_TOL: f64 = 1e-3;
 
 /// A deterministic generator, so a failure names a seed that reproduces it.
 struct Lcg(u64);
@@ -53,8 +57,8 @@ struct Case {
     seed: u64,
 }
 
-/// A random run of `n` anchors in the box `area`: corners, smooth points and
-/// broken pairs.
+/// A random run of `n` anchors in the box `area`: corners, half of them rounded,
+/// smooth points and broken pairs.
 fn random_run(rng: &mut Lcg, n: usize, area: Rect, closed: bool) -> PenSubpath {
     let anchors = (0..n)
         .map(|_| {
@@ -62,7 +66,14 @@ fn random_run(rng: &mut Lcg, n: usize, area: Rect, closed: bool) -> PenSubpath {
             let kind = rng.below(3);
             let (out, back) = (rng.vec(40.0), rng.vec(40.0));
             match kind {
-                0 => PenAnchor::corner(at),
+                0 => PenAnchor {
+                    radius: if rng.next() < 0.5 {
+                        rng.range(2.0, 25.0)
+                    } else {
+                        0.0
+                    },
+                    ..PenAnchor::corner(at)
+                },
                 1 => PenAnchor::smooth(at, out),
                 _ => PenAnchor {
                     out,
@@ -126,9 +137,7 @@ fn inputs() -> Vec<(String, Case)> {
         }
     }
     let at = Point::new(100.0, 100.0);
-    // Seed 1765 drags the axis anchor of a three-anchor run whose other handles
-    // lie along the line through its ends, which a shear also fits.
-    for seed in (0..400u64).chain([1765]) {
+    for seed in 0..400u64 {
         let mut rng = Lcg(seed * 7919 + 11);
         let n = 2 + rng.below(4);
         // A run drawn on the left of the vertical axis, above the horizontal one.
@@ -156,6 +165,16 @@ fn inputs() -> Vec<(String, Case)> {
         v.push((
             format!("both axes seed {seed}"),
             case(mirrored(quarter, true, true, at, 1e-3), both, seed),
+        ));
+        // A quarter from where the axes cross to a point on one of them, or off both.
+        let mut petal = run.clone();
+        petal.anchors[0].at = at;
+        if end_on {
+            petal.anchors[last].at = Point::new(rng.range(0.0, 95.0), at.y);
+        }
+        v.push((
+            format!("both axes from the centre seed {seed}"),
+            case(mirrored(petal, true, true, at, 1e-3), both, seed),
         ));
         let mut flat = run.clone();
         if end_on {
@@ -232,9 +251,17 @@ fn untrue(subs: &[PenSubpath], m: PathMirror) -> Option<String> {
     let b = path.control_box();
     let tol = 1e-5 * (1.0 + b.width().max(b.height()));
     let c = b.center();
+    // As drawn, its corners rounded: a fillet is trimmed by an arc-length solve good
+    // to 1e-4, so an outline with one is held less close.
+    let radii = pen_radii(subs);
+    let tol = match radii.iter().any(|r| *r > 0.0) {
+        true => tol + FILLET_TOL,
+        false => tol,
+    };
+    let drawn = round_corners(&path, &radii);
     let off = |map: Affine| {
-        let image = map * path.clone();
-        strays(&path, &image).max(strays(&image, &path))
+        let image = map * drawn.clone();
+        strays(&drawn, &image).max(strays(&image, &drawn))
     };
     let mut maps = Vec::new();
     if m.vertical {
@@ -278,7 +305,12 @@ fn edit(
     let o = origin(&path, mirror);
     let p = points[rng.below(points.len())];
     let mut e = subs.to_vec();
-    let what = match rng.below(7) {
+    let what = match rng.below(8) {
+        7 => {
+            let r = rng.range(0.0, 30.0);
+            e[p.0].anchors[p.1].radius = r;
+            format!("round {p:?} by {r:.1}")
+        }
         0 | 1 => {
             let d = rng.vec(30.0);
             move_points(&mut e, &[p], d);

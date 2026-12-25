@@ -253,7 +253,13 @@ exceptions as the mirror's leave an edit as it is.
   back onto the old axis.
 - **Images pair one to one**: among anchors coincident at an image's place (the two ends *Split
   at point* leaves, or two partners dragged onto the axis), an anchor pairs with the one whose
-  neighbours are its own neighbours' images.
+  neighbours are its own neighbours' images, and where two do (the centre points of a figure eight
+  drawn from the centre), with the one whose two segments, handles and all, are its own segments'
+  images. Still tied, it pairs with itself where the run crosses the axis and with another anchor
+  where the run lies along it, so two partners dragged onto the axis come apart again.
+- **An anchor on the centre of both axes** that the run passes straight through is its own image
+  under the half turn the axes make: it is held there, its two handles opposite. The same holds
+  under an even count of copies about a centre.
 - **The base is what the edit started from**: the committed path for a drag
   (`edited_subpaths`), last frame's preview for a scrub's increment (`preview_subpaths`).
 - **Images pair by position** (`symmetry::partners`), and which way round the run passes an image is
