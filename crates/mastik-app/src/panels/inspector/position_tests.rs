@@ -305,6 +305,132 @@ fn several_layers_are_sized_without_their_strokes_along_the_frame() {
     assert!(is(&f, 280.0, 90.0), "stepped: {:?}", shown(&f));
 }
 
+/// Over several layers at the playhead the card reads where they are drawn, and a
+/// number typed there is where they are drawn next.
+/// flip: `multi_box` over the committed tree → fails at "as drawn"; `shared_angle`
+/// over it → fails at "the angle drawn"; `multi_transform_tx` built outside
+/// `as_drawn` → fails at "lands".
+#[test]
+fn several_layers_at_the_playhead_are_read_as_drawn() {
+    use mastik_core::Keyed;
+    use mastik_core::motion::{Ease, Key, Property, Track, Value};
+    let mut f = fixture(Affine::IDENTITY);
+    let third = f.app.session.ids.mint();
+    let tracks = |ids: &mut IdSource| {
+        [(Property::X, 40.0), (Property::Rotation, 90.0)]
+            .map(|(property, to)| {
+                let key = |ms, v| Key {
+                    ms,
+                    value: Value::Number(v),
+                    ease: Ease::default(),
+                };
+                Keyed::new(
+                    ids.mint_item(),
+                    Track {
+                        property,
+                        keys: vec![key(0, 0.0), key(500, to)],
+                        by_parent: false,
+                    },
+                )
+            })
+            .to_vec()
+    };
+    let ids = &mut f.app.session.ids;
+    let ops = vec![
+        Operation::CreateNode {
+            id: third,
+            parent: f.board,
+            index: 0,
+            kind: NodeKind::Rect {
+                size: Size::new(20.0, 20.0),
+                corner_radii: RoundedRectRadii::default(),
+                corner_smoothing: 0.0,
+            },
+            transform: Some(Affine::translate((200.0, 100.0))),
+            name: None,
+        },
+        Operation::SetTracks {
+            id: f.other,
+            tracks: tracks(ids),
+        },
+        Operation::SetTracks {
+            id: third,
+            tracks: tracks(ids),
+        },
+    ];
+    assert!(f.app.session.commit(Transaction(ops)));
+    f.app.session.selection.set(vec![f.other, third]);
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+
+    // `other` is 40 × 20 at (116, 84), turned about its centre and moved 40.
+    let left = |f: &F| f.app.multi_box().expect("a box").extent.x0;
+    let angle = |f: &F| {
+        f.app
+            .shared_angle(MultiField::Rotation)
+            .expect("one angle")
+            .to_degrees()
+    };
+    assert!((left(&f) - 166.0).abs() < 1e-6, "as drawn: {}", left(&f));
+    assert!((angle(&f) - 90.0).abs() < 1e-6, "the angle drawn");
+
+    let tx = f
+        .app
+        .multi_transform_tx(MultiField::X, MultiEdit::Absolute(150.0));
+    assert!(f.app.commit_edit(tx));
+    f.app.session.refresh_playhead();
+    assert!((left(&f) - 150.0).abs() < 1e-6, "lands: {}", left(&f));
+
+    let tx = f
+        .app
+        .multi_transform_tx(MultiField::Rotation, MultiEdit::Absolute(45.0));
+    assert!(f.app.commit_edit(tx));
+    f.app.session.refresh_playhead();
+    assert!((angle(&f) - 45.0).abs() < 1e-6, "typed: {}", angle(&f));
+}
+
+/// Level lines are 0 high together, and leaving H untouched asks for no resize;
+/// W still widens them, level as they were.
+/// flip: `multi_transform_in`'s `side` flooring an unchanged side at 1 → fails at
+/// "untouched".
+#[test]
+fn level_lines_keep_their_height_of_nothing() {
+    let mut f = fixture(Affine::IDENTITY);
+    let lines = [f.app.session.ids.mint(), f.app.session.ids.mint()];
+    let ops = lines
+        .iter()
+        .enumerate()
+        .map(|(i, id)| Operation::CreateNode {
+            id: *id,
+            parent: f.board,
+            index: 0,
+            kind: NodeKind::Line {
+                end: Point::new(50.0, 0.0),
+            },
+            transform: Some(Affine::translate((20.0 + 70.0 * i as f64, 40.0))),
+            name: None,
+        });
+    let ops = ops.collect();
+    assert!(f.app.session.commit(Transaction(ops)));
+    f.app.session.selection.set(lines.to_vec());
+    let size = |f: &F| f.app.multi_box().expect("a box").extent.size();
+    assert_eq!(size(&f), Size::new(120.0, 0.0), "fixture: level");
+    let tx = f
+        .app
+        .multi_transform_tx(MultiField::H, MultiEdit::Nudge(0.0));
+    assert!(tx.0.is_empty(), "untouched: {tx:?}");
+    let tx = f
+        .app
+        .multi_transform_tx(MultiField::W, MultiEdit::Absolute(240.0));
+    assert!(f.app.session.commit(tx));
+    let now = size(&f);
+    assert!(
+        (now.width - 240.0).abs() < 1e-6 && now.height.abs() < 1e-6,
+        "wider and level: {now:?}"
+    );
+}
+
 /// Several layers of one frame show the left and top of them all in that frame,
 /// and a typed X carries each along the frame's own axis.
 /// flip: `multi_transform_tx` moving by the shown distance uncarried → fails at

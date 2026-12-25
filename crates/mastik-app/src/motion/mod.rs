@@ -482,6 +482,17 @@ impl Out {
             self.keyed.push((id, p));
         }
     }
+
+    /// Whether `id` is art inside an icon's frame whose resize was turned to a scale
+    /// key: the key draws the art scaled, so the art keeps its design.
+    fn art_of_scaled_icon(&self, doc: &Document, id: NodeId) -> bool {
+        self.handled.iter().any(|(frame, h)| {
+            *h == Handled::Size
+                && *frame != id
+                && mastik_core::query::is_icon_frame(doc, *frame)
+                && mastik_core::query::is_within(doc, id, *frame)
+        })
+    }
 }
 
 /// One layer [`rewrite`] keys, as the playhead draws it: its tracks' owner side,
@@ -767,6 +778,11 @@ pub(crate) fn rewrite(
     let mut out = Out::default();
     for &id in &touched {
         let Some(n) = doc.get(id) else { continue };
+        // The Scale tool writes an icon's frame before its art, so by here the
+        // frame's own turn has said whether the scale key draws the art.
+        if out.art_of_scaled_icon(doc, id) {
+            continue;
+        }
         let bp = keying::by_parent_in(doc, id, cx.owner);
         let all = n.tracks().to_vec();
         let mut tracks = all.clone();
@@ -816,7 +832,9 @@ pub(crate) fn rewrite(
         handled.iter().any(|(id, h)| {
             *h == Handled::Size
                 && ((is_size(op) && field_op(op) == Some(*id)) || scales_with_box(doc, *id, op))
-        })
+        }) || op
+            .overwrites()
+            .is_some_and(|id| out.art_of_scaled_icon(doc, id))
     };
     let mut ops: Vec<Operation> = Vec::new();
     for op in tx.0 {

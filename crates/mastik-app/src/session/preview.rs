@@ -14,6 +14,16 @@ pub(super) struct Drawn {
     res: Resolved,
 }
 
+/// The committed local transform `c` changed as `t` changes the drawn one `d`
+/// (`t · d⁻¹ · c`). Drawn flattened, as a layer keyed to scale 0 is, `d` has no
+/// inverse and only the move is carried.
+fn carried(t: Affine, d: Affine, c: Affine) -> Affine {
+    match mastik_core::limits::affine_is_invertible(d) {
+        true => t * d.inverse() * c,
+        false => Affine::translate(t.translation() - d.translation()) * c,
+    }
+}
+
 /// One chart a preview generated: its id, description and size, and the parts,
 /// `None` where the chart is past its limits.
 pub(super) type ChartGenerated = (
@@ -408,25 +418,30 @@ impl EditorSession {
     /// `id`'s world transform as the playhead's layer draws it, any gesture's
     /// preview left out: each ancestor's posed local transform, or its own.
     fn playhead_world(&self, id: NodeId) -> Option<Affine> {
-        let posed = |n: NodeId| {
-            self.playhead.as_ref().and_then(|tx| {
-                tx.0.iter().find_map(|op| match op {
-                    Operation::SetTransform { id, transform } if *id == n => Some(*transform),
-                    _ => None,
-                })
-            })
-        };
-        // A layer the playhead leaves alone stands where layout placed it, not
-        // at its stored transform.
         let mut world = Affine::IDENTITY;
         for n in self
             .doc
             .self_and_ancestors(id)
             .filter_map(|a| self.doc.get(a))
         {
-            world = posed(n.id()).unwrap_or_else(|| self.resolved.used_local_of(n)) * world;
+            world = self.playhead_local(n) * world;
         }
         Some(world)
+    }
+
+    /// `n`'s local transform as the playhead's layer draws it. A layer the
+    /// playhead leaves alone stands where layout placed it, not at its stored
+    /// transform.
+    fn playhead_local(&self, n: &mastik_core::Node) -> Affine {
+        self.playhead
+            .as_ref()
+            .and_then(|tx| {
+                tx.0.iter().find_map(|op| match op {
+                    Operation::SetTransform { id, transform } if *id == n.id() => Some(*transform),
+                    _ => None,
+                })
+            })
+            .unwrap_or_else(|| self.resolved.used_local_of(n))
     }
 
     /// The space `id`'s position is measured in (`mastik_core::edit::reference_of`)
@@ -450,40 +465,81 @@ impl EditorSession {
     /// layer; under a playhead that moves the layer it is the drawn layer's, so
     /// the change it makes there is laid on the committed one, which the commit
     /// door's rewrite reads every transform edit against.
+    ///
+    /// Worked out in the layer's parent, since a group between it and the frame
+    /// may be posed too. Under a parent drawn flattened there is no such space,
+    /// and the layer moves as far as it was asked to.
     pub(crate) fn world_of_placed(&self, id: NodeId, placed: Affine) -> Affine {
+        use mastik_core::limits::affine_is_invertible;
         let reference = mastik_core::edit::reference_of(&self.doc, &self.resolved, id);
         let space = mastik_core::edit::reference_world(&self.resolved, reference);
-        let Some((drawn, committed)) = self.posed_and_committed(id) else {
+        let (Some((drawn, committed)), Some(n)) = (self.posed_and_committed(id), self.doc.get(id))
+        else {
             return space * placed;
         };
+        // The world's own for a flattened frame, as `preview_reference` reads it.
         let posed_space = reference
             .and_then(|r| self.playhead_world(r))
-            .unwrap_or(Affine::IDENTITY);
-        let was = posed_space.inverse() * drawn;
-        space * placed * was.inverse() * space.inverse() * committed
+            .filter(|s| affine_is_invertible(*s));
+        let asked = posed_space.unwrap_or(Affine::IDENTITY) * placed;
+        let world_of = |x: Option<Affine>| x.unwrap_or(Affine::IDENTITY);
+        let above = world_of(n.parent().and_then(|p| self.playhead_world(p)));
+        if affine_is_invertible(above) {
+            let local = carried(
+                above.inverse() * asked,
+                self.playhead_local(n),
+                self.resolved.used_local_of(n),
+            );
+            return world_of(n.parent().and_then(|p| self.resolved.world_transform(p))) * local;
+        }
+        let by = match posed_space {
+            Some(s) => {
+                let was = s.inverse() * drawn;
+                space * placed.translation().to_point() - space * was.translation().to_point()
+            }
+            None => asked.translation() - drawn.translation(),
+        };
+        Affine::translate(by) * committed
     }
 
     /// A world point over `id` as the playhead draws it, carried to the same
     /// place on the committed layer: where a gesture reading committed geometry
     /// (a resize handle) must take the pointer. The point itself outside Motion
-    /// mode or for a layer the playhead leaves alone.
+    /// mode, or for a layer the playhead leaves alone or draws flattened.
     pub(crate) fn unposed_point(&self, id: NodeId, p: Point) -> Point {
-        match self.posed_and_committed(id) {
-            Some((drawn, committed)) => committed * drawn.inverse() * p,
+        match self.unposing(id) {
+            Some(back) => back * p,
             None => p,
         }
     }
 
     /// `door`'s edit worked out on the document as the playhead draws it, each
-    /// move carried back onto the committed layer as the same change (`t · d⁻¹ ·
-    /// c` for drawn local `d` and committed local `c`), which the commit door's
-    /// rewrite then lays on the pose again: so Align, Flip and Distribute act on
-    /// the boxes the person sees. `door` on the document itself outside Motion
-    /// mode or with nothing posed.
+    /// move carried back onto the committed layer as the same change
+    /// ([`carried`]), which the commit door's rewrite then lays on the pose again:
+    /// so Align, Flip and Distribute act on the boxes the person sees. `door` on
+    /// the document itself outside Motion mode or with nothing posed.
     pub(crate) fn as_drawn(
         &self,
         door: impl FnOnce(&Document, &Resolved) -> Transaction,
     ) -> Transaction {
+        self.on_drawn(|drawn, res| {
+            let mut tx = door(drawn, res);
+            for op in &mut tx.0 {
+                if let Operation::SetTransform { id, transform } = op
+                    && let (Some(d), Some(c)) = (drawn.get(*id), self.doc.get(*id))
+                {
+                    *transform = carried(*transform, d.transform(), c.transform());
+                }
+            }
+            tx
+        })
+    }
+
+    /// `read` over the document as the playhead draws it, any gesture's preview
+    /// left out: the document itself outside Motion mode or with nothing posed.
+    /// `read` must not come back here or to [`Self::as_drawn`], which would wait
+    /// on the lock this holds.
+    pub(crate) fn on_drawn<R>(&self, door: impl FnOnce(&Document, &Resolved) -> R) -> R {
         let Some(pose) = self.playhead.as_ref().filter(|p| !p.0.is_empty()) else {
             return door(&self.doc, &self.resolved);
         };
@@ -515,25 +571,7 @@ impl EditorSession {
         else {
             return door(&self.doc, &self.resolved);
         };
-        let tx = door(drawn, res);
-        Transaction(
-            tx.0.into_iter()
-                .map(|op| match op {
-                    Operation::SetTransform { id, transform } => {
-                        let d = drawn.get(id).map(|n| n.transform());
-                        let c = self.doc.get(id).map(|n| n.transform());
-                        match (d, c) {
-                            (Some(d), Some(c)) => Operation::SetTransform {
-                                id,
-                                transform: transform * d.inverse() * c,
-                            },
-                            _ => Operation::SetTransform { id, transform },
-                        }
-                    }
-                    op => op,
-                })
-                .collect(),
-        )
+        door(drawn, res)
     }
 
     /// `id`'s world transform as the playhead draws it, any gesture's preview
@@ -569,9 +607,11 @@ impl EditorSession {
     /// The map carrying a world point over `id` from where the playhead draws
     /// it to the same place on the committed layer (`committed · drawn⁻¹`), while
     /// the playhead moves it or an ancestor: [`Self::unposed_point`] worked out
-    /// once for many points.
+    /// once for many points. `None` too for a layer drawn flattened, where no
+    /// such map exists.
     pub(crate) fn unposing(&self, id: NodeId) -> Option<Affine> {
         self.posed_and_committed(id)
+            .filter(|(drawn, _)| mastik_core::limits::affine_is_invertible(*drawn))
             .map(|(drawn, committed)| committed * drawn.inverse())
     }
 

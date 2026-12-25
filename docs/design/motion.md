@@ -925,8 +925,11 @@ the exported page and a take's video (`play.md`).
   (`EditorSession::shown_at_playhead`). So children are picked where they are drawn and
   `hit_test`'s rules hold on the drawn page: a locked layer, or one the playhead hides, takes no
   click; a clipping frame cuts what it draws outside it; a copy answers as its list. A width or height
-  pose is tested at the stored size. The inspector reads the layer as drawn, and `place_at` carries a
-  placement onto the committed layer (`EditorSession::unposed_world`). A resize handle carries
+  pose is tested at the stored size. The inspector reads the layer as drawn, several layers' box and
+  shared angle too (`EditorSession::on_drawn`), and `place_at` carries a
+  placement onto the committed layer in its parent's space, past any posed group between it and the
+  frame (`EditorSession::world_of_placed`). A layer drawn flattened, keyed to scale 0 there, has no
+  such space to come back from, and takes the move alone. A resize handle carries
   the pointer back the same way (`unposed_point`), and Align, Flip and Distribute are worked out
   on the document as drawn, each move carried back onto the committed layer as the same change
   (`EditorSession::as_drawn`), so they act on the boxes the person sees. What they measure is
@@ -973,7 +976,8 @@ already assumes.
 - **A resize keys what the header's resize toggle says.** Under *Scale* it keys scale off the design time,
   on a layer with a scale track or under *Auto-key*, and the box keeps its design size; what a
   photographic resize (the canvas's Scale tool) scales with the box (strokes, effects, the
-  radius, type, layout and guides, `scales_with_box`) keeps its design values and takes no key,
+  radius, type, layout and guides, `scales_with_box`, and an icon frame's art,
+  `Out::art_of_scaled_icon`) keeps its design values and takes no key,
   since the scale key draws it scaled. Under
   *Size* it keys the width and height it changes, and off the design time the box keeps its design size and
   pivot; a move that holds an edge, or an `Alt` resize about the centre, keys the matching X or Y

@@ -2,6 +2,7 @@
 //! length, rotation, skew and scale, the quarter-turn row, and the override marks.
 
 use super::*;
+use mastik_core::{Document, Resolved};
 
 /// The card's longest tooltips, here so its body stays within rustfmt's width.
 const LAID_OUT_TIP: &str = "Placed by its container's layout — drag it on the canvas to reorder";
@@ -458,21 +459,24 @@ impl MastikApp {
     }
     /// The space several layers' numbers are read in, as its transform into the
     /// world: the nearest frame round them all, or the page
-    /// (`edit::shared_reference`). Committed, as [`Self::multi_box`] is.
-    fn multi_space(&self) -> Affine {
-        let (doc, res) = (&self.session.doc, &self.session.resolved);
+    /// (`edit::shared_reference`), over the tree given, as [`Self::multi_box_in`] is.
+    fn multi_space_in(&self, doc: &Document, res: &Resolved) -> Affine {
         let roots = build::outermost(doc, self.session.selection.ids());
         edit::reference_world(res, edit::shared_reference(doc, res, &roots))
     }
     /// The box X, Y, W and H describe for several layers: the union of their own
-    /// boxes in [`Self::multi_space`], strokes left out as for one layer. A layer
+    /// boxes in [`Self::multi_space_in`], strokes left out as for one layer. A layer
     /// with no box, an empty group, stretches no union.
     ///
-    /// Committed, not previewed: it is the base a drag measures its total against
+    /// Read as the playhead draws the layers, a gesture's preview left out: it is
+    /// the base a drag measures its total against
     /// (`MastikApp::multi_transform_drag`), or the gesture would run away.
     pub(crate) fn multi_box(&self) -> Option<edit::SelectionBox> {
-        let (doc, res) = (&self.session.doc, &self.session.resolved);
-        let frame = self.multi_space();
+        self.session
+            .on_drawn(|doc, res| self.multi_box_in(doc, res))
+    }
+    fn multi_box_in(&self, doc: &Document, res: &Resolved) -> Option<edit::SelectionBox> {
+        let frame = self.multi_space_in(doc, res);
         let into = frame.inverse();
         let extent = build::outermost(doc, self.session.selection.ids())
             .into_iter()
@@ -489,7 +493,16 @@ impl MastikApp {
     /// Several layers scaled together so [`Self::multi_box`], `sel`, comes to
     /// `size`, its left and top held.
     pub(crate) fn multi_resize_tx(&self, sel: edit::SelectionBox, size: Size) -> Transaction {
-        let (doc, res) = (&self.session.doc, &self.session.resolved);
+        self.session
+            .as_drawn(|doc, res| self.multi_resize_in(doc, res, sel, size))
+    }
+    fn multi_resize_in(
+        &self,
+        doc: &Document,
+        res: &Resolved,
+        sel: edit::SelectionBox,
+        size: Size,
+    ) -> Transaction {
         edit::resize_selection(
             doc,
             res,
@@ -504,21 +517,23 @@ impl MastikApp {
         )
     }
     /// The rotation (or skew) every selected layer shares, in radians, or `None`
-    /// when they differ — which is what shows as `Mixed`.
+    /// when they differ — which is what shows as `Mixed`. As drawn, like
+    /// [`Self::multi_box`].
     pub(super) fn shared_angle(&self, which: MultiField) -> Option<f64> {
+        self.session
+            .on_drawn(|doc, res| self.shared_angle_in(doc, res, which))
+    }
+    fn shared_angle_in(&self, doc: &Document, res: &Resolved, which: MultiField) -> Option<f64> {
         /// Half a tenth of a degree: below what the field can show.
         const EPS: f64 = 0.000_87;
         let mut shared: Option<f64> = None;
-        let into = self.multi_space().inverse();
-        for id in build::outermost(&self.session.doc, self.session.selection.ids()) {
-            let placed = into * self.session.resolved.world_transform(id)?;
+        let into = self.multi_space_in(doc, res).inverse();
+        for id in build::outermost(doc, self.session.selection.ids()) {
+            let placed = into * res.world_transform(id)?;
             let v = match which {
                 MultiField::Skew => build::Basis::of(placed).orientation.skew,
                 // A line's is its start-to-end angle, as the single card reads it.
-                _ => edit::shown_angle(
-                    self.session.resolved.used_kind(&self.session.doc, id)?,
-                    placed,
-                ),
+                _ => edit::shown_angle(res.used_kind(doc, id)?, placed),
             };
             match shared {
                 None => shared = Some(v),
@@ -657,12 +672,22 @@ impl MastikApp {
     }
     /// The transaction one multi-selection Transform edit produces.
     ///
-    /// Always built from the committed document, so every frame of a drag,
-    /// release included, produces the same transaction for the same total.
+    /// Always built from the document as the playhead draws it, never the
+    /// gesture's own preview, so every frame of a drag, release included,
+    /// produces the same transaction for the same total.
     pub(super) fn multi_transform_tx(&self, field: MultiField, edit: MultiEdit) -> Transaction {
-        let (doc, res) = (&self.session.doc, &self.session.resolved);
+        self.session
+            .as_drawn(|doc, res| self.multi_transform_in(doc, res, field, edit))
+    }
+    fn multi_transform_in(
+        &self,
+        doc: &Document,
+        res: &Resolved,
+        field: MultiField,
+        edit: MultiEdit,
+    ) -> Transaction {
         let roots = build::outermost(doc, self.session.selection.ids());
-        let Some(sel) = self.multi_box() else {
+        let Some(sel) = self.multi_box_in(doc, res) else {
             return Transaction(Vec::new());
         };
         let at = sel.extent.origin();
@@ -707,9 +732,11 @@ impl MastikApp {
                 if size == now {
                     return Transaction(Vec::new());
                 }
-                self.multi_resize_tx(sel, size)
+                self.multi_resize_in(doc, res, sel, size)
             }
-            MultiField::Rotation | MultiField::Skew => self.multi_angle_tx(&roots, field, edit),
+            MultiField::Rotation | MultiField::Skew => {
+                self.multi_angle_in(doc, res, &roots, field, edit)
+            }
         }
     }
     /// Rotation and skew across the selection, per layer and about each layer's
@@ -718,9 +745,15 @@ impl MastikApp {
     /// A nudge adds to each layer's own value, so differences survive; an absolute
     /// lands every layer on the number. The scale is carried through, or a layer
     /// under a sheared ancestor would resize on every nudge.
-    fn multi_angle_tx(&self, roots: &[NodeId], field: MultiField, edit: MultiEdit) -> Transaction {
-        let (doc, res) = (&self.session.doc, &self.session.resolved);
-        let space = self.multi_space();
+    fn multi_angle_in(
+        &self,
+        doc: &Document,
+        res: &Resolved,
+        roots: &[NodeId],
+        field: MultiField,
+        edit: MultiEdit,
+    ) -> Transaction {
+        let space = self.multi_space_in(doc, res);
         let into = space.inverse();
         let mut ops = Vec::new();
         for id in roots {
@@ -764,8 +797,8 @@ impl MastikApp {
                 * o.to_affine()
                 * Affine::scale_non_uniform(split.scale.x, split.scale.y)
                 * Affine::translate(-pv.to_vec2());
-            // Read from the committed tree, so written to it without the playhead's
-            // pose, which `place_at` takes off a layer read as drawn.
+            // Read from the drawn tree and written to it: `as_drawn` takes the
+            // playhead's pose off again, so `place_at`, which does too, is not used.
             let tx = build::place_at_world(doc, res, *id, space * target);
             ops.extend(tx.unwrap_or_default().0);
         }

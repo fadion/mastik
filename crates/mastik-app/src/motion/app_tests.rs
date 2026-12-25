@@ -1031,6 +1031,211 @@ fn a_place_typed_at_the_playhead_moves_the_committed_layer_as_far() {
     );
 }
 
+/// One property keyed `0 ms → at 500 ms`, linear.
+fn keyed_track(f: &mut F, property: Property, from: f64, to: f64) -> Keyed<Track> {
+    let key = |ms, v| Key {
+        ms,
+        value: Value::Number(v),
+        ease: Ease::Curve(mastik_core::prototype::Easing::Linear),
+    };
+    Keyed::new(
+        f.app.session.ids.mint_item(),
+        Track {
+            property,
+            keys: vec![key(0, from), key(500, to)],
+            by_parent: false,
+        },
+    )
+}
+
+/// Where the playhead draws `id`, read as the inspector reads it.
+fn shown_place(f: &F, id: NodeId) -> Affine {
+    let s = &f.app.session;
+    s.placed_in_reference(id, s.preview_world_transform(id).unwrap())
+}
+
+/// A place typed for a layer in a plain group that is itself turned at the playhead
+/// lands along the frame's axes, not the group's.
+/// flip: `world_of_placed` laying the change on in the frame rather than in the
+/// parent → fails at "10 along X".
+#[test]
+fn a_place_typed_under_a_posed_group_lands_along_the_frame() {
+    let mut f = fixture();
+    let (group, dot) = (f.app.session.ids.mint(), f.app.session.ids.mint());
+    let turn = keyed_track(&mut f, Property::Rotation, 0.0, 90.0);
+    let make = |id, parent, kind, at: (f64, f64)| Operation::CreateNode {
+        id,
+        parent,
+        index: 0,
+        kind,
+        transform: Some(Affine::translate(at)),
+        name: None,
+    };
+    let rect = NodeKind::Rect {
+        size: Size::new(40.0, 20.0),
+        corner_radii: RoundedRectRadii::default(),
+        corner_smoothing: 0.0,
+    };
+    assert!(f.app.session.commit(Transaction(vec![
+        make(group, f.screen, NodeKind::Group, (200.0, 200.0)),
+        make(dot, group, rect, (10.0, 0.0)),
+        Operation::SetTracks {
+            id: group,
+            tracks: vec![turn],
+        },
+    ])));
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(500.0);
+    f.app.session.refresh_playhead();
+    let was = shown_place(&f, dot);
+    assert!(
+        was.as_coeffs()[0].abs() < 1e-6,
+        "fixture: a quarter turn: {was:?}"
+    );
+    let asked = Affine::translate((10.0, 0.0)) * was;
+    let world = f.app.session.world_of_placed(dot, asked);
+    let tx =
+        mastik_core::build::place_at_world(&f.app.session.doc, &f.app.session.resolved, dot, world)
+            .unwrap();
+    assert!(f.app.commit_edit(tx));
+    f.app.session.refresh_playhead();
+    let by = shown_place(&f, dot).translation() - was.translation();
+    // The group turns about its own centre, which is the layer's: only the step
+    // between the group's box before and after is compared.
+    let resting = f.app.session.resolved.world_transform(dot).unwrap();
+    let step = resting.translation() - mastik_core::kurbo::Vec2::new(210.0, 200.0);
+    assert!(
+        step.x.abs() < 1e-6 && (step.y + 10.0).abs() < 1e-6,
+        "10 along X as drawn is -10 along Y at rest: {step:?}, drawn {by:?}"
+    );
+}
+
+/// A layer keyed to scale 0 at the playhead, drawn as nothing, still takes a place:
+/// it moves as far as asked.
+/// flip: `carried` inverting a flattened pose → the place is not finite and the
+/// commit is refused.
+#[test]
+fn a_place_typed_on_a_layer_scaled_to_nothing_moves_it() {
+    let mut f = fixture();
+    let sx = keyed_track(&mut f, Property::ScaleX, 0.0, 1.0);
+    let sy = keyed_track(&mut f, Property::ScaleY, 0.0, 1.0);
+    let design_ms = 500;
+    assert!(f.app.session.commit(Transaction(vec![
+        Operation::SetTimeline {
+            id: f.screen,
+            timeline: Some(mastik_core::motion::Timeline {
+                design_ms,
+                ..Default::default()
+            }),
+        },
+        Operation::SetTracks {
+            id: f.card,
+            tracks: vec![sx, sy],
+        },
+    ])));
+    f.app.set_motion_mode(true);
+    f.app.motion_seek(0.0);
+    f.app.session.refresh_playhead();
+    let was = shown_place(&f, f.card);
+    assert!(
+        !mastik_core::limits::affine_is_invertible(was),
+        "fixture: drawn flattened: {was:?}"
+    );
+    let rest = f.app.session.resolved.world_transform(f.card).unwrap();
+    let asked = Affine::translate((10.0, 4.0)) * was;
+    let world = f.app.session.world_of_placed(f.card, asked);
+    let by = world.translation() - rest.translation();
+    assert!(
+        (by.x - 10.0).abs() < 1e-6 && (by.y - 4.0).abs() < 1e-6,
+        "as far as asked: {by:?}"
+    );
+    assert!(
+        (world.as_coeffs()[0] - rest.as_coeffs()[0]).abs() < 1e-9,
+        "and no other change"
+    );
+}
+
+/// The Scale tool at the playhead keys an inserted icon's frame and leaves its art
+/// in the design as it was, since the scale key draws the art scaled.
+/// flip: `rewrite` without `art_of_scaled_icon` → fails at "the art".
+#[test]
+fn the_scale_tool_at_the_playhead_leaves_an_icons_art() {
+    let mut f = fixture();
+    let art = f.app.session.ids.mint();
+    let item = f.app.session.ids.mint_item();
+    let spec = crate::assets::sets::SetSpec::by_key("lucide").unwrap();
+    let credit = crate::assets::place::icon_credit(spec, "2026-11-08");
+    let mut outline = mastik_core::kurbo::BezPath::new();
+    outline.move_to((10.0, 10.0));
+    outline.line_to((90.0, 40.0));
+    assert!(f.app.session.commit(Transaction(vec![
+        Operation::CreateNode {
+            id: art,
+            parent: f.card,
+            index: 0,
+            kind: NodeKind::Path {
+                path: outline,
+                corner_radii: Vec::new(),
+                corner_smoothing: 0.0,
+                mirror: mastik_core::symmetry::PathMirror::NONE,
+            },
+            transform: None,
+            name: None,
+        },
+        Operation::SetStrokes {
+            id: art,
+            strokes: vec![Keyed::new(
+                item,
+                mastik_core::node::Stroke {
+                    width: 2.0,
+                    ..Default::default()
+                },
+            )],
+        },
+        Operation::SetCredit {
+            id: f.card,
+            credit: Some(Box::new(credit)),
+        },
+    ])));
+    assert!(mastik_core::query::is_icon_frame(
+        &f.app.session.doc,
+        f.card
+    ));
+    let before = f.app.session.doc.get(art).unwrap().clone();
+    f.app.set_motion_mode(true);
+    f.app.session.motion.auto_key = true;
+    f.app.session.motion.resize = super::ResizeKeys::Scale;
+    f.app.motion_seek(250.0);
+    f.app.session.refresh_playhead();
+    let tx = mastik_core::edit::resize_layer(
+        &f.app.session.doc,
+        &f.app.session.resolved,
+        f.card,
+        mastik_core::edit::Handle::BottomRight,
+        Point::new(220.0, 130.0),
+        mastik_core::edit::Resize {
+            keep_ratio: false,
+            symmetric: false,
+            scaling: mastik_core::edit::Scaling::Photographic,
+        },
+    );
+    assert!(
+        tx.0.iter().any(|op| op.overwrites() == Some(art)),
+        "fixture: the resize scales the art: {tx:?}"
+    );
+    f.app.session.name_step("Scale", crate::theme::icon::RESIZE);
+    assert!(f.app.commit_edit(tx));
+    assert!(
+        key_at_250(&f, f.card, Property::ScaleX).is_some_and(|k| (k - 2.0).abs() < 1e-6),
+        "the frame is keyed"
+    );
+    let after = f.app.session.doc.get(art).unwrap();
+    assert_eq!(after.kind(), before.kind(), "the art");
+    assert_eq!(after.paint().strokes, before.paint().strokes);
+    assert_eq!(after.transform(), before.transform());
+    assert!(after.tracks().is_empty(), "and it takes no key");
+}
+
 /// An agent's edit over MCP in Motion mode changes the design, never a key at
 /// the person's playhead.
 ///
