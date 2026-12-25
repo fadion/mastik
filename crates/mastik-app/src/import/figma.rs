@@ -387,13 +387,19 @@ mod capture {
                 .collect::<Vec<_>>()
                 .join("-")
         });
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../mastik-export/tests/figma-corpus")
-            .join(&case);
-        // A recapture replaces the case whole, so no picture of the last one stays.
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir).expect("the old capture removed");
-        }
+        // The name is a folder that is replaced below, so it must be one case's: an
+        // empty one, or `..`, would name the corpus or the tests beside it.
+        assert!(
+            is_case_name(&case),
+            "FIGMA_CAPTURE_NAME must name the case, in ASCII letters, digits and `-`: {case:?}"
+        );
+        let crates = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+        let kept = crates.join("mastik-export/tests/figma-corpus").join(&case);
+        // Written apart and moved in once whole, so a request that fails leaves the
+        // old capture as it was.
+        let dir = crates
+            .join("../target/figma-capture")
+            .join(crate::library::ids::mint());
         std::fs::create_dir_all(dir.join("images")).expect("the case folder");
         std::fs::create_dir_all(dir.join("renders")).expect("the renders folder");
         files.insert("file.json".into(), serde_json::to_vec(&file).expect("JSON"));
@@ -444,11 +450,31 @@ mod capture {
         }
         let list = serde_json::to_vec_pretty(&frames).expect("JSON");
         std::fs::write(dir.join("renders.json"), list).expect("renders.json written");
+        // A recapture replaces the case whole, so no picture of the last one stays.
+        if kept.exists() {
+            std::fs::remove_dir_all(&kept).expect("the old capture removed");
+        }
+        std::fs::rename(&dir, &kept).expect("the capture moved into the corpus");
         eprintln!(
             "captured {} frames of {:?} into {}",
             frames.len(),
             file["name"],
-            dir.display()
+            kept.display()
         );
+    }
+
+    /// Whether `case` names one folder of the corpus.
+    fn is_case_name(case: &str) -> bool {
+        !case.is_empty() && case.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    }
+
+    /// A capture's name is one folder inside the corpus, never the corpus or
+    /// what holds it.
+    #[test]
+    fn a_capture_is_named_as_one_folder() {
+        assert!(is_case_name("mastik-test-file"));
+        for bad in ["", "..", ".", "a/b", "a\\b", "ночь"] {
+            assert!(!is_case_name(bad), "{bad:?}");
+        }
     }
 }
