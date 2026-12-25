@@ -1565,6 +1565,37 @@ mod tests {
         assert_eq!(kept(&path, &[], FIVE), FIVE);
     }
 
+    /// An even count of copies makes a half turn too: a run passing straight through
+    /// the centre is held there with its handles opposite, and its copies follow.
+    /// flip: `radial_edit` holding only the anchor's place → fails at "opposite".
+    #[test]
+    fn a_run_through_the_centre_of_four_copies_keeps_its_handles_opposite() {
+        let handle = Vec2::new(-30.0, 10.0);
+        let line = |turn: f64| {
+            let turned = |v: Vec2| (Affine::rotate(turn) * v.to_point()).to_vec2();
+            let end = turned(Vec2::new(100.0, 0.0));
+            let mut r = run(&[(end.x, end.y), (0.0, 0.0), (-end.x, -end.y)]);
+            r.anchors[1].out = turned(handle);
+            r.anchors[1].back = -turned(handle);
+            r
+        };
+        let base = vec![line(0.0), line(std::f64::consts::FRAC_PI_2)];
+        let four = PathMirror::around(4, false);
+        let kept_of = |s: &[PenSubpath]| kept(&crate::edit::pen_path(s), &[], four);
+        assert_eq!(kept_of(&base), four);
+        let mut edited = base.clone();
+        edited[0].anchors[1].at = Point::new(12.0, 5.0);
+        edited[0].anchors[1].out = Vec2::new(-20.0, 30.0);
+        symmetric_edit(&base, &mut edited, four, Point::ZERO);
+        let c = edited[0].anchors[1];
+        assert!(c.at.to_vec2().hypot() < 1e-9, "held there: {c:?}");
+        assert!(
+            (c.back - Vec2::new(20.0, -30.0)).hypot() < 1e-9,
+            "opposite: {c:?}"
+        );
+        assert_eq!(kept_of(&edited), four);
+    }
+
     /// The rule's two new keys are left out of a save while unset, so a mirrored
     /// or plain path saves as it did, and read back when set.
     #[test]
