@@ -367,8 +367,10 @@ fn current_color_inherits_as_a_keyword() {
         "<g fill=\"currentColor\"><g color=\"#008000\">\
          <rect id=\"nested\" width=\"9\" height=\"9\"/></g></g>\
          <rect id=\"fallback\" width=\"9\" height=\"9\" color=\"#008000\" \
-          fill=\"url(#missing) currentColor\"/>",
+          fill=\"url(#missing) currentColor\"/>\
+         <rect id=\"lower\" width=\"9\" height=\"9\" color=\"#008000\" fill=\"currentcolor\"/>",
     );
+    assert_eq!(fill_rgba(&doc, &out, "lower"), [0, 128, 0, 255]);
     assert_eq!(fill_rgba(&doc, &out, "nested"), [0, 128, 0, 255]);
     assert_eq!(fill_rgba(&doc, &out, "fallback"), [0, 128, 0, 255]);
 }
@@ -521,6 +523,29 @@ fn foreign_elements_and_languages() {
         out.approximated,
         vec!["systemLanguage (drawn for every language)"]
     );
+}
+
+/// The box of the node named `name`, to a thousandth.
+fn boxed(doc: &Document, out: &Import, name: &str) -> [f64; 4] {
+    let b = Resolved::rebuild(doc)
+        .world_bounds(named(doc, out, name))
+        .expect("bounds");
+    [b.x0, b.y0, b.width(), b.height()].map(|v| (v * 1000.0).round() / 1000.0)
+}
+
+/// `!important` wins inside its own block too, however it is spaced or cased.
+///
+/// flip: `ranked_declaration` answering the last declaration → fails at "own".
+#[test]
+fn important_wins_inside_its_own_block() {
+    let (doc, out) = imported(
+        "<rect id=\"own\" width=\"9\" height=\"9\" style=\"fill:#008000 !important; fill:red\"/>\
+         <rect id=\"spaced\" width=\"9\" height=\"9\" style=\"fill: #008000 ! Important\"/>\
+         <rect id=\"last\" width=\"9\" height=\"9\" style=\"fill:red; fill:#008000\"/>",
+    );
+    for name in ["own", "spaced", "last"] {
+        assert_eq!(fill_rgba(&doc, &out, name), [0, 128, 0, 255], "{name}");
+    }
 }
 
 /// Definitions written beside the shapes using them, outside `<defs>`, are read by id

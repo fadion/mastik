@@ -305,7 +305,7 @@ fn deviation_of(v: &str) -> Option<(f64, bool)> {
 fn flood_color<'a>(p: roxmltree::Node<'a, '_>, css: &Css<'a>, current: Color) -> Option<Color> {
     let base = match property(p, "flood-color", css) {
         // `parse_paint_color` does not know the keyword.
-        Some("currentColor") => current,
+        Some(v) if is_current_color(v) => current,
         Some(v) => parse_paint_color(v)?,
         None => Color::BLACK,
     };

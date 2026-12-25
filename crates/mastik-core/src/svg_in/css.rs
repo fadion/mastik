@@ -4,10 +4,20 @@
 
 use super::*;
 
-/// One element's presentation property, read from an inline `style="…"`, then a
-/// `<style>` rule ([`Css`]), then the attribute: CSS's own order, and what makes an
-/// Illustrator export's `class="cls-1"` decide.
+/// One element's presentation property, read as CSS states it ([`declared`]), then from
+/// the attribute.
 pub(super) fn property<'a>(
+    el: roxmltree::Node<'a, '_>,
+    name: &str,
+    css: &Css<'a>,
+) -> Option<&'a str> {
+    declared(el, name, css).or_else(|| el.attribute(name))
+}
+
+/// One element's property as an inline `style="…"` states it, else a `<style>` rule
+/// ([`Css`]): CSS's own order, and what makes an Illustrator export's `class="cls-1"`
+/// decide.
+pub(super) fn declared<'a>(
     el: roxmltree::Node<'a, '_>,
     name: &str,
     css: &Css<'a>,
@@ -22,24 +32,31 @@ pub(super) fn property<'a>(
     match (inline, sheet) {
         (Some((_, false)), Some((s, true))) => Some(s),
         (Some((v, _)), _) => Some(v),
-        (None, Some((s, _))) => Some(s),
-        (None, None) => el.attribute(name),
+        (None, sheet) => sheet.map(|(s, _)| s),
     }
 }
 
 /// One `name: value` out of a `;`-separated declaration block, borrowed from the
 /// document, and whether it is `!important`.
 fn ranked_declaration<'a>(block: &'a str, name: &str) -> Option<(&'a str, bool)> {
-    // The last of a repeated declaration wins, as in a browser.
-    block.rsplit(';').find_map(|decl| {
-        let (k, v) = decl.split_once(':')?;
-        let v = uncommented(v);
-        let (v, important) = match v.strip_suffix("!important") {
-            Some(head) => (uncommented(head), true),
-            None => (v, false),
+    // The last of a repeated declaration wins, but an `!important` one before it does.
+    let mut last = None;
+    for decl in block.rsplit(';') {
+        let Some((k, v)) = decl.split_once(':') else {
+            continue;
         };
-        (uncommented(k) == name).then_some((v, important))
-    })
+        if uncommented(k) != name {
+            continue;
+        }
+        let v = uncommented(v);
+        if let Some((head, word)) = v.rsplit_once('!')
+            && uncommented(word).eq_ignore_ascii_case("important")
+        {
+            return Some((uncommented(head), true));
+        }
+        last = last.or(Some((v, false)));
+    }
+    last
 }
 
 /// `s` without the whitespace and `/* … */` comments round it; a comment inside
@@ -490,17 +507,16 @@ pub(super) fn resolve(
         let v = v.trim();
         matches!(v, "none" | "transparent") || v.starts_with("url(")
     };
-    let current = |v: &str| v.trim() == "currentColor";
     if let Some(v) = prop("fill") {
         match parse_paint(v, s.current, gradients) {
-            Some(p) => (s.fill, s.fill_current) = (Some(p), current(v)),
+            Some(p) => (s.fill, s.fill_current) = (Some(p), is_current_color(v)),
             None if unpainted(v) => (s.fill, s.fill_current) = (None, false),
             None => gradients.unreadable_paint.set(true),
         }
     }
     if let Some(v) = prop("stroke") {
         match parse_paint(v, s.current, gradients) {
-            Some(p) => (s.stroke, s.stroke_current) = (Some(p), current(v)),
+            Some(p) => (s.stroke, s.stroke_current) = (Some(p), is_current_color(v)),
             None if unpainted(v) => (s.stroke, s.stroke_current) = (None, false),
             None => gradients.unreadable_paint.set(true),
         }

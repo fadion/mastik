@@ -423,8 +423,8 @@ fn stop_of(el: roxmltree::Node<'_, '_>, css: &Css<'_>) -> Option<peniko::ColorSt
             .find_map(|n| property(n, "color", css).and_then(parse_paint_color))
             .unwrap_or(Color::BLACK)
     };
-    let color = match prop("stop-color").map(str::trim) {
-        Some("currentColor") => current(),
+    let color = match prop("stop-color") {
+        Some(v) if is_current_color(v) => current(),
         v => v.and_then(parse_paint_color).unwrap_or(Color::BLACK),
     };
     let alpha = prop("stop-opacity")
@@ -437,6 +437,11 @@ fn stop_of(el: roxmltree::Node<'_, '_>, css: &Css<'_>) -> Option<peniko::ColorSt
     })
 }
 
+/// Whether `v` is the keyword `currentColor`, in any case, as browsers write it.
+pub(super) fn is_current_color(v: &str) -> bool {
+    v.trim().eq_ignore_ascii_case("currentcolor")
+}
+
 /// A `fill`/`stroke` value: `none`, a colour, `currentColor`, or a gradient
 /// reference.
 pub(super) fn parse_paint(v: &str, current: Color, gradients: &Gradients<'_, '_>) -> Option<Paint> {
@@ -444,7 +449,7 @@ pub(super) fn parse_paint(v: &str, current: Color, gradients: &Gradients<'_, '_>
     if v == "none" || v == "transparent" {
         return None;
     }
-    if v == "currentColor" {
+    if is_current_color(v) {
         return Some(Paint::Solid(current));
     }
     if v.starts_with("url(") {
@@ -456,7 +461,7 @@ pub(super) fn parse_paint(v: &str, current: Color, gradients: &Gradients<'_, '_>
             .strip_prefix("url(")
             .and_then(|rest| rest.find(')').map(|i| rest[i + 1..].trim()))?;
         return match fallback {
-            "currentColor" => Some(Paint::Solid(current)),
+            v if is_current_color(v) => Some(Paint::Solid(current)),
             other => parse_paint_color(other).map(Paint::Solid),
         };
     }
