@@ -6,7 +6,7 @@
 pub(crate) use crate::css_motion::{color, px};
 use crate::svg::fmt;
 use mastik_core::kurbo::{Affine, Size, Vec2};
-use mastik_core::peniko::{ColorStop, Extend, GradientKind};
+use mastik_core::peniko::{ColorStop, Extend, GradientKind, InterpolationAlphaSpace};
 use mastik_core::{Brush, GradientBrush};
 
 /// One `background` layer for a fill on a `size` box, or `None` when CSS cannot
@@ -38,7 +38,7 @@ pub(crate) fn mesh(m: &mastik_core::mesh::MeshGradient, size: Size) -> Option<St
 ///
 /// CSS has no reflect, so a reflected ramp is written as a repeating one twice as
 /// long, the second half mirrored. A ramp mixed in Oklab writes `in oklab`; one
-/// mixed in any other space but sRGB goes to SVG.
+/// mixed in any other space but sRGB, or unpremultiplied, goes to SVG.
 pub(crate) fn gradient(brush: &GradientBrush, size: Size) -> Option<String> {
     gradient_through(brush, size, &|_| None)
 }
@@ -57,6 +57,10 @@ pub(crate) fn gradient_through(
         ColorSpaceTag::Oklab => " in oklab",
         _ => return None,
     };
+    // CSS mixes premultiplied; a ramp that mixes straight goes to SVG, which does too.
+    if g.interpolation_alpha_space == InterpolationAlphaSpace::Unpremultiplied {
+        return None;
+    }
     let mut stops: Vec<ColorStop> = g.stops.iter().copied().collect();
     if stops.is_empty() {
         return None;
@@ -370,7 +374,7 @@ mod tests {
     }
 
     /// An Oklab ramp names its mixing space in every kind; one mixed in another
-    /// space goes to the next tier.
+    /// space, or unpremultiplied, goes to the next tier.
     #[test]
     fn an_oklab_ramp_says_so() {
         use mastik_core::peniko::color::ColorSpaceTag;
@@ -384,6 +388,9 @@ mod tests {
             "linear-gradient(90deg in oklab, #000000 0%, #ffffff 100%)"
         );
         g.gradient.interpolation_cs = ColorSpaceTag::Hsl;
+        assert!(gradient(&g, Size::new(200.0, 100.0)).is_none());
+        g.gradient.interpolation_cs = ColorSpaceTag::Srgb;
+        g.gradient.interpolation_alpha_space = InterpolationAlphaSpace::Unpremultiplied;
         assert!(gradient(&g, Size::new(200.0, 100.0)).is_none());
         let mut radial = two_stop(GradientKind::Radial(RadialGradientPosition {
             start_center: Point::new(20.0, 20.0),

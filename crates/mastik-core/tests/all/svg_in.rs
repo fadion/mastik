@@ -548,6 +548,35 @@ fn important_wins_inside_its_own_block() {
     }
 }
 
+/// A ramp whose stops change colour and opacity together mixes the two apart, as SVG
+/// does; one that changes either alone keeps the model's own mix.
+///
+/// flip: `Gradients::collect` never setting the alpha space → fails at the middle.
+#[test]
+fn a_ramp_of_colour_and_opacity_mixes_as_svg_does() {
+    use mastik_core::peniko::InterpolationAlphaSpace;
+    let ramp = |stops: &str| {
+        let (doc, out) = imported(&format!(
+            "<linearGradient id=\"g\">{stops}</linearGradient>\
+             <rect id=\"r\" width=\"9\" height=\"9\" fill=\"url(#g)\"/>"
+        ));
+        let n = doc.get(named(&doc, &out, "r")).expect("the rect");
+        match n.paint().fills[0].value.brush.literal() {
+            Some(mastik_core::Brush::Gradient(g)) => g.gradient.clone(),
+            other => panic!("a gradient, not {other:?}"),
+        }
+    };
+    let both =
+        ramp("<stop offset=\"0\" stop-color=\"white\" stop-opacity=\"0\"/><stop offset=\"1\"/>");
+    let mid = mastik_core::image::ramp_at(&both, 0.5).to_rgba8();
+    assert_eq!(mid.to_u8_array(), [128, 128, 128, 128]);
+    let fade = ramp("<stop offset=\"0\" stop-opacity=\"0\"/><stop offset=\"1\"/>");
+    assert_eq!(
+        fade.interpolation_alpha_space,
+        InterpolationAlphaSpace::Premultiplied
+    );
+}
+
 /// Definitions written beside the shapes using them, outside `<defs>`, are read by id
 /// and not reported as skipped.
 ///

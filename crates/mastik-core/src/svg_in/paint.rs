@@ -350,6 +350,15 @@ impl<'a, 'input> Gradients<'a, 'input> {
                 Some("repeat") => peniko::Extend::Repeat,
                 _ => peniko::Extend::Pad,
             };
+            // SVG mixes stop colours and stop opacities apart, which draws otherwise
+            // than the model's premultiplied mix only where a span changes both.
+            let changes_both = stops.windows(2).any(|w| {
+                let [[a, b, c, x], [d, e, f, y]] = [w[0], w[1]].map(|s| s.color.components);
+                (a, b, c) != (d, e, f) && x != y
+            });
+            if changes_both {
+                g.interpolation_alpha_space = peniko::InterpolationAlphaSpace::Unpremultiplied;
+            }
             g.stops = stops.as_slice().into();
             by_id.entry(id).or_insert(GradientDef {
                 ramp: g,
