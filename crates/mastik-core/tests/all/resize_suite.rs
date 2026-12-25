@@ -548,16 +548,93 @@ fn a_selection_resize_moves_every_member_by_one_map() {
     });
 }
 
+/// Layers with a side under one unit or of none, which the floors treat apart.
+fn thin_subjects() -> Vec<(&'static str, Subject)> {
+    vec![
+        ("hairline rect", Subject::Leaf(rect_kind(100.0, 0.5))),
+        ("level path", Subject::Leaf(path_kind("M0,0 L100,0"))),
+        ("upright path", Subject::Leaf(path_kind("M0,0 L0,100"))),
+    ]
+}
+
+/// The box of `subject` after a drag of `handle` to `to`, in the layer's own space.
+fn dragged_box(subject: &Subject, handle: Handle, to: Point, opts: Resize) -> Rect {
+    let (mut doc, id, _) = build(subject, Affine::IDENTITY, None);
+    let res = Resolved::rebuild(&doc);
+    let tx = resize_layer(&doc, &res, id, handle, to, opts);
+    doc.apply(&tx).expect("the edit applies");
+    let res = Resolved::rebuild(&doc);
+    let b = mastik_core::query::local_box(&doc, &res, id).expect("a box");
+    res.world_transform(id).unwrap().transform_rect_bbox(b)
+}
+
+fn assert_box(got: Rect, want: Rect, what: &str) {
+    let off = [
+        got.x0 - want.x0,
+        got.y0 - want.y0,
+        got.x1 - want.x1,
+        got.y1 - want.y1,
+    ];
+    assert!(
+        off.iter().all(|d| d.abs() < 1e-6),
+        "{what}: {got:?}, wanted {want:?}"
+    );
+}
+
+/// The one-unit floor never grows a box already thinner than it: locked, a hairline
+/// stays as it is when dragged smaller and keeps its ratio when dragged larger, and
+/// a drag along it leaves its thickness alone.
+/// flip: `resized_box`'s `floor` answering 1.0 for every side → fails at "inward".
+#[test]
+fn a_drag_on_a_hairline_never_thickens_it() {
+    let hairline = Subject::Leaf(rect_kind(100.0, 0.5));
+    let corner = Handle::BottomRight;
+    let locked = Resize::geometry(true, false);
+    let drag = |handle, x, y, opts| dragged_box(&hairline, handle, Point::new(x, y), opts);
+    let was = Rect::new(0.0, 0.0, 100.0, 0.5);
+    assert_box(drag(corner, 90.0, 0.4, locked), was, "inward");
+    assert_box(
+        drag(corner, 150.0, 0.5, locked),
+        Rect::new(0.0, 0.0, 150.0, 0.75),
+        "outward",
+    );
+    assert_box(
+        drag(Handle::Right, 60.0, 0.0, Resize::geometry(false, false)),
+        Rect::new(0.0, 0.0, 60.0, 0.5),
+        "along it",
+    );
+}
+
+/// The lock reads its factor off the side that has a length: a level or upright
+/// path shrinks by its end.
+/// flip: `resize_factors` taking the larger factor of both axes always → fails at
+/// the level path.
+#[test]
+fn a_locked_drag_shortens_a_level_or_upright_path() {
+    let locked = Resize::geometry(true, false);
+    for (svg, to, want) in [
+        ("M0,0 L100,0", (50.0, 0.0), Rect::new(0.0, 0.0, 50.0, 0.0)),
+        ("M0,0 L0,100", (0.0, 50.0), Rect::new(0.0, 0.0, 0.0, 50.0)),
+    ] {
+        let path = Subject::Leaf(path_kind(svg));
+        let got = dragged_box(&path, Handle::BottomRight, to.into(), locked);
+        assert_box(got, want, svg);
+    }
+}
+
 /// A drop on the anchor, or a hair from it, leaves a finite layer with some extent,
-/// and a second drag of the same handle grows it back on the side it was dragged.
+/// its held side at the anchor and no axis mirrored, and a second drag of the same
+/// handle grows it back on the side it was dragged.
+/// flip: `resized_box`'s `edge` answering `held` at equality, or `scale_along`
+/// taking its sign from `signum` → fails at a left or top handle with gap 0.
 #[test]
 fn a_drop_on_the_anchor_leaves_a_layer_that_grows_back() {
     let mut cases = Vec::new();
-    for (sn, subject) in subjects() {
+    for (sn, subject) in subjects().into_iter().chain(thin_subjects()) {
         for (pn, at) in placements() {
             for handle in HANDLES {
                 for (mn, opts) in modifiers() {
-                    for gap in [0.0, 1e-3, 0.3] {
+                    for gap in [0.0f64, 1e-3, 0.3] {
                         cases.push((
                             format!("{sn}, {pn}, {handle:?} to {gap} from the anchor, {mn}"),
                             (subject.clone(), at, handle, opts, gap),
@@ -587,16 +664,17 @@ fn a_drop_on_the_anchor_leaves_a_layer_that_grows_back() {
                 b.y0 + (1.0 - uy) * b.height()
             },
         );
+        // On a side shorter than that, a quarter of the side, so it is a drag inward.
         let toward = Vec2::new(
             if ux == 0.5 {
                 0.0
             } else {
-                (2.0 * ux - 1.0) * gap
+                (2.0 * ux - 1.0) * gap.min(0.25 * b.width())
             },
             if uy == 0.5 {
                 0.0
             } else {
-                (2.0 * uy - 1.0) * gap
+                (2.0 * uy - 1.0) * gap.min(0.25 * b.height())
             },
         );
         let drop = anchor + toward;
@@ -618,7 +696,9 @@ fn a_drop_on_the_anchor_leaves_a_layer_that_grows_back() {
             return vec!["the squashed layer has no box".to_string()];
         };
         let sworld = rs.world_transform(id).unwrap();
-        if !sb.width().is_finite() || !sb.height().is_finite() || sb.area() <= 0.0 {
+        // A side of no length has nothing to lose.
+        let lost = |was: f64, is: f64| !is.is_finite() || (was > 0.0 && is <= 0.0);
+        if lost(b.width(), sb.width()) || lost(b.height(), sb.height()) {
             out.push(format!("the squashed box is {sb:?}"));
             return out;
         }
@@ -652,8 +732,28 @@ fn a_drop_on_the_anchor_leaves_a_layer_that_grows_back() {
                 b.height()
             ));
         }
-        let grew = |owns: bool, s: f64, g: f64| !owns || g > s + 0.5;
-        if !grew(ux != 0.5, s.width(), g.width()) || !grew(uy != 0.5, s.height(), g.height()) {
+        if whole {
+            let held = |u: f64, lo: f64, hi: f64, at: f64| match (opts.symmetric, u) {
+                (true, _) => (0.5 * (lo + hi) - at).abs() < EPS * 100.0,
+                (_, 0.0) => (hi - at).abs() < EPS * 100.0,
+                (_, 1.0) => (lo - at).abs() < EPS * 100.0,
+                _ => true,
+            };
+            if !held(ux, s.x0, s.x1, anchor.x) || !held(uy, s.y0, s.y1, anchor.y) {
+                out.push(format!("the held side left {anchor:?}: {s:?}"));
+            }
+            let [a, _, _, d, _, _] = (world.inverse() * sworld).as_coeffs();
+            if a <= 0.0 || d <= 0.0 {
+                out.push(format!("the drop mirrored the layer: [{a:.4}, {d:.4}]"));
+            }
+        }
+        // Grown past the floor, or all the way home: a side already under the floor
+        // has less than that to regain.
+        let grew =
+            |owns: bool, was: f64, s: f64, g: f64| !owns || g > s + 0.5 || (g - was).abs() < 1e-3;
+        if !grew(ux != 0.5, b.width(), s.width(), g.width())
+            || !grew(uy != 0.5, b.height(), s.height(), g.height())
+        {
             out.push(format!(
                 "the drag back left it {:.4} × {:.4}, from {:.4} × {:.4}",
                 g.width(),

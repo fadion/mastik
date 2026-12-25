@@ -123,28 +123,40 @@ pub(super) fn resized_box(
             (false, false) => {}
         }
     }
-    // The one-unit floor. A locked box keeps its ratio down to it, its shorter side
-    // stopping at one unit, or a drop on the anchor would leave it square.
+    // The one-unit floor, or the side's own length where it starts under one, so the
+    // floor never grows a hairline. A locked box keeps its ratio down to it, its
+    // shorter side stopping there, or a drop on the anchor would leave it square.
+    let floor = |side: f64| if side > 0.0 { side.min(1.0) } else { 1.0 };
     let locked = keep_ratio && size.width > 0.0 && size.height > 0.0;
-    let (w, h) = match locked && (w < 1.0 || h < 1.0) {
+    let (w, h) = match locked {
         true => {
-            let ratio = size.width / size.height;
-            let w = w.max(1.0).max(ratio);
-            (w, w / ratio)
+            let short = size.width.min(size.height);
+            let least = floor(short) / short;
+            match w < size.width * least || h < size.height * least {
+                true => (size.width * least, size.height * least),
+                false => (w, h),
+            }
         }
-        false => (w.max(1.0), h.max(1.0)),
+        false => (w.max(floor(size.width)), h.max(floor(size.height))),
     };
 
     // Symmetric centres both axes, owned or not (`keep_ratio` can drive an unowned one);
-    // anchored keeps the held edge.
-    let edge = |hold: Option<f64>, at: f64, mid: f64, extent: f64| {
+    // anchored keeps the held edge. A pointer on it, within the rounding a turned
+    // layer's transform leaves, stays on the side the handle started.
+    let on = |at: f64, anchor: f64| (at - anchor).abs() < MIN_EXTENT;
+    let edge = |hold: Option<f64>, at: f64, mid: f64, span: f64, extent: f64| {
         if symmetric {
             return mid - extent / 2.0;
         }
         match hold {
             None => 0.0,
-            Some(held) if at < held => held - extent,
-            Some(held) => held,
+            Some(held) => {
+                let below = match on(at, held) {
+                    true => span < 2.0 * held,
+                    false => at < held,
+                };
+                if below { held - extent } else { held }
+            }
         }
     };
     // Whether the pointer went past the anchor (the centre with Alt). Not `at < held`,
@@ -154,13 +166,13 @@ pub(super) fn resized_box(
         None => false,
         Some(held) => {
             let anchor = if symmetric { mid } else { held };
-            (at - anchor) * (span - 2.0 * held) < 0.0
+            !on(at, anchor) && (at - anchor) * (span - 2.0 * held) < 0.0
         }
     };
     (
         Point::new(
-            edge(hold_x, p.x, centre.x, w),
-            edge(hold_y, p.y, centre.y, h),
+            edge(hold_x, p.x, centre.x, size.width, w),
+            edge(hold_y, p.y, centre.y, size.height, h),
         ),
         Size::new(w, h),
         (
@@ -679,7 +691,12 @@ pub(super) fn resize_factors(
         )
     };
     if keep_ratio {
+        // An axis with no extent has no factor to offer, and its stand-in of 1 must
+        // not stop the other from shrinking.
+        let (has_w, has_h) = (box_.width() >= MIN_EXTENT, box_.height() >= MIN_EXTENT);
         let s = match (hold_x.is_some(), hold_y.is_some()) {
+            (true, true) if has_w && !has_h => sx.abs(),
+            (true, true) if has_h && !has_w => sy.abs(),
             (true, true) => sx.abs().max(sy.abs()),
             (true, false) => sx.abs(),
             (false, true) => sy.abs(),
@@ -1383,13 +1400,15 @@ pub(super) const MAX_SCALE: f64 = 1e4;
 /// The factor that takes `current` to `wanted`, sign included.
 ///
 /// The sign is the flip: clamping it to `MIN_EXTENT` would collapse the shape and
-/// regrow it on the same side. The magnitude is clamped at both ends.
+/// regrow it on the same side. The magnitude is clamped at both ends. A factor
+/// under the floor is no flip: its sign is rounding, a drop on the anchor itself.
 pub(super) fn scale_along(current: f64, wanted: f64) -> f64 {
     if current.abs() < MIN_EXTENT {
         return 1.0;
     }
     let factor = wanted / current;
-    factor.signum() * factor.abs().clamp(MIN_EXTENT, MAX_SCALE)
+    let size = factor.abs().clamp(MIN_EXTENT, MAX_SCALE);
+    if factor <= -MIN_EXTENT { -size } else { size }
 }
 
 /// Scale everything under `id` by `(sx, sy)` about `anchor`, expressed in the
