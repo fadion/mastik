@@ -330,7 +330,7 @@ A1 is **attended** — a wrong call there is read as settled by every slice pass
 delegate. Run them one at a time, appending to the ledger, and pause after A1. At `Subagents: 0`,
 this session runs Pass 0 and every sweep itself rather than delegating.
 
-### A1's evidence set — the 11 invariants and what each governs
+### A1's evidence set — the invariants and what each governs
 
 `docs/architecture.md` §4 heads them "non-negotiable". Enumerate every site, don't sample.
 
@@ -347,6 +347,7 @@ this session runs Pass 0 and every sweep itself rather than delegating.
 | 9 | Serialization versioned & deterministic — "saving the same document twice produces identical bytes" | Every `HashMap`/`HashSet` (incl. `rustc-hash`) whose iteration order reaches `save`; every `#[serde(default)]` field added without a version bump where the default changes an old document's meaning; `migrate.rs`'s coverage of every version. |
 | 10 | MCP is a thin adapter | Every tool in `crates/mastik-mcp/` and `crates/mastik-app/src/mcp/`: does it translate to a core verb or `Transaction`, or does it hold document logic of its own? |
 | 11 | Renderers behind one shared walk — "the document→scene walk is written exactly once, in `scene.rs`" | Any walk logic duplicated in `gpu.rs`/`cpu.rs`/`fx_gpu.rs`/`export::svg`. Note §15 D2: the original `trait Renderer`/`RenderTarget` design is dead and the doc says so inline — check the prose around it hasn't re-drifted. |
+| 12 | The app's distribution identity never changes once shipped | `--packId` and the channels in `release.yml`; `chrome::APP_ID` and its copies under `packaging/` (nothing checks these agree); the feed and opt-out in `update.rs`; the document type's names; the package repository's values in `pages.yml`. |
 
 Three more rules recur across many sites and belong in the census even though they sit outside §4:
 

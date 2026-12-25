@@ -89,6 +89,18 @@ cargo test -p mastik-render --release --test all -- --ignored --test-threads=1
 cargo test -p mastik-app fonts -- --ignored
 ```
 
+And the two ignored suites CI does run and blocks on, which no command above
+reaches: the control sweep, and resvg's SVG suite as an import corpus (Linux only
+in CI):
+
+```bash
+cargo test --workspace --bin mastik -- driver::sweep --ignored
+```
+
+```bash
+sh crates/mastik-export/tests/fetch-svg-suite.sh && cargo test --workspace -- svg_suite --ignored
+```
+
 **An unformatted tree is a fix, not a stop**: `cargo fmt --all`, commit as its own
 `style:` commit, carry on. A broken doc link likewise (`docs:`). Failing clippy or
 tests is a stop.

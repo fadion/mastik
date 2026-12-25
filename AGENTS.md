@@ -236,6 +236,10 @@ Keep the whole log; a red run here cannot be asked for again.
   before pushing a CI fix.
 - On-device GPU tests: `cargo test -p mastik-render --release --test all -- --ignored
   --test-threads=1`, with nothing else running (timing tests fail under load).
+- Two ignored suites block CI: after changing an inspector, chart, layout or Settings card run
+  `cargo test -p mastik-app --bin mastik -- driver::sweep --ignored`; after changing `svg_in` run
+  `sh crates/mastik-export/tests/fetch-svg-suite.sh`, then
+  `cargo test -p mastik-export --test all -- svg_suite --ignored`.
 - Python here is a Store stub; never pipe into `python -`.
 
 ### Gates that look like they cover something and do not

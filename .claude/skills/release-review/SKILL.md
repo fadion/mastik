@@ -124,7 +124,7 @@ git diff --numstat <base>..HEAD -- . ':(exclude)crates/*/vendor/*/*'
 
 The ground has to be checkable, in this order. **This is the `release` skill's Phase 0 bar — keep
 the two in step, and with AGENTS.md's gate list, rather than with memory.** CI runs only part of
-this bar, and none of the gated suites, so a local bar narrower than the release's own passes a
+this bar, and two ignored suites of its own, so a local bar narrower than the release's own passes a
 tree the release will reject:
 
 1. `git status --short` empty. Reviewing a dirty tree reviews something that isn't shipping.
@@ -138,7 +138,10 @@ tree the release will reject:
    without it rustdoc checks no link on any private item, which here is most of them.
 6. `cargo check --release -p mastik-app` → the one gate not compiled with `debug_assertions`.
 7. `cargo test --workspace --release` → the only thing that *runs* under the release cfg (§15 D597).
-8. The two gated suites, run once and **recorded**:
+8. The ignored suites, run once and **recorded**. The two CI blocks on:
+   `cargo test --workspace --bin mastik -- driver::sweep --ignored` (the control sweep) and
+   `sh crates/mastik-export/tests/fetch-svg-suite.sh`, then `cargo test --workspace -- svg_suite --ignored`.
+   And the two no runner can run:
    `cargo test -p mastik-render --release --test all -- --ignored --test-threads=1` (GPU — this machine has one, so a
    carried-forward "unverifiable here" is a claim to check rather than accept) and
    `cargo test -p mastik-app fonts -- --ignored` (network). If either was not run, the ledger says
@@ -289,7 +292,7 @@ Three, in order. Each is one delegated pass with a ledger row.
 
 | # | Sweep | Lenses | Shape |
 | --- | --- | --- | --- |
-| **R1** | **Invariant conformance on what changed** | L2 | Walk `docs/architecture.md`'s eleven architecture invariants (`../codebase-review/SKILL.md` has the evidence set for each) and, for each, enumerate the sites **the range added or moved** — not the whole population, which is the periodic review's A1. New `NodeKind`/`Operation` variants against every predicate that switches on them; new geometry against the pivot and escape rules; new paint against the resolve boundary; new writes against the atomic temp-then-rename rule; new document mutations against undo. Ask `design-oracle` for a rule rather than paging `architecture.md` in. This is the highest-yield sweep on a feature range and it is cheap, because the candidate sites are already in `facts.md`. |
+| **R1** | **Invariant conformance on what changed** | L2 | Walk every architecture invariant `docs/architecture.md` lists (`../codebase-review/SKILL.md` has the evidence set for each) and, for each, enumerate the sites **the range added or moved** — not the whole population, which is the periodic review's A1. New `NodeKind`/`Operation` variants against every predicate that switches on them; new geometry against the pivot and escape rules; new paint against the resolve boundary; new writes against the atomic temp-then-rename rule; new document mutations against undo. Ask `design-oracle` for a rule rather than paging `architecture.md` in. This is the highest-yield sweep on a feature range and it is cheap, because the candidate sites are already in `facts.md`. |
 | **R2** | **Doc drift & test map** | L8, L6 | `docs/design/*.md` is this project's specification and a large range is where it goes stale: every claim the range touched, checked against the code that now exists; every `docs/decisions.md` or `docs/non-goals.md` line the range contradicts, which no gate can see; the doc-comment placement candidates from `facts.md`, each read against the item beneath it; new decision functions against the tests that should exist; and whether the invariant-enforcing tests still enforce over the new surface (the export goldens, `deps_forbidden`, the `panic = "abort"` `compile_error!`). |
 | **R3** | **Document safety across the range** | L5 | Run it **only if** the range touches the save path, schema migration, crash recovery, the library store, autosave, image decode, SVG import, or file/path handling — the plan decides from `--name-only` and says which. Trace end to end rather than per slice: what a new write can destroy, what a malformed import can do, whether a migration can lose a field, whether recovery can offer a snapshot it should have dropped, what a new error message leaks about a path. |
 
