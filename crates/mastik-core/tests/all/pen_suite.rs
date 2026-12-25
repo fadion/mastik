@@ -114,23 +114,27 @@ fn inputs() -> Vec<(String, Vec<PenSubpath>)> {
         both.extend(pen_anchors(&shifted, &[]));
         v.push((format!("{} and {}", w[0].0, w[1].0), both));
     }
-    for seed in 0..60u64 {
+    // As the pen reads them: an open run's unused outer handles are zero.
+    v.extend(
+        random_runs().map(|(name, subs)| (name, pen_anchors(&pen_path(&subs), &pen_radii(&subs)))),
+    );
+    v
+}
+
+/// The seeded random inputs, as made.
+fn random_runs() -> impl Iterator<Item = (String, Vec<PenSubpath>)> {
+    (0..60u64).map(|seed| {
         let mut rng = Lcg(seed * 7919 + 5);
         let runs = 1 + rng.below(3);
-        let subs: Vec<PenSubpath> = (0..runs)
+        let subs = (0..runs)
             .map(|_| {
                 let n = 2 + rng.below(6);
                 let closed = n >= 3 && rng.next() < 0.5;
                 random_run(&mut rng, n, closed)
             })
             .collect();
-        // As the pen reads them: an open run's unused outer handles are zero.
-        v.push((
-            format!("random seed {seed}"),
-            pen_anchors(&pen_path(&subs), &pen_radii(&subs)),
-        ));
-    }
-    v
+        (format!("random seed {seed}"), subs)
+    })
 }
 
 /// The furthest a point of `a`'s outline lies from `b`'s, and where.
@@ -221,6 +225,55 @@ fn anchors(subs: &[PenSubpath]) -> Vec<PointRef> {
 
 fn anchor(subs: &[PenSubpath], (s, i): PointRef) -> PenAnchor {
     subs[s].anchors[i]
+}
+
+/// The outline `subs` stands for, built segment by segment from the anchors rather
+/// than by the writer under test.
+fn by_hand(subs: &[PenSubpath]) -> BezPath {
+    let mut path = BezPath::new();
+    for s in subs {
+        let Some(first) = s.anchors.first() else {
+            continue;
+        };
+        path.move_to(first.at);
+        for w in s.anchors.windows(2) {
+            path.curve_to(w[0].at + w[0].out, w[1].at + w[1].back, w[1].at);
+        }
+        if s.closed {
+            let last = s.anchors.last().expect("an anchor");
+            path.curve_to(last.at + last.out, first.at + first.back, first.at);
+            path.close_path();
+        }
+    }
+    path
+}
+
+/// The first read of an input loses nothing of the outline it came from: a
+/// catalogue path as it is written, a random run as its anchors stand.
+///
+/// flip: `pen_anchors` dropping the arriving handle of a closing curve that folds
+/// onto the first anchor → fails at "the first read" ("circle r50").
+#[test]
+fn reading_a_path_keeps_its_outline() {
+    let mut cases: Vec<(String, BezPath)> = common::closed_shapes()
+        .into_iter()
+        .chain(common::open_paths())
+        .map(|(name, path)| (name.to_string(), path))
+        .collect();
+    cases.extend(random_runs().map(|(name, subs)| (name, by_hand(&subs))));
+    common::run_all(&cases, |source: &BezPath| {
+        let read = pen_path(&pen_anchors(source, &[]));
+        same_outline("the first read", &read, source, TOL)
+            .into_iter()
+            .collect()
+    });
+    // And the writer, which the random inputs pass through first.
+    let runs: Vec<(String, Vec<PenSubpath>)> = random_runs().collect();
+    common::run_all(&runs, |subs: &Vec<PenSubpath>| {
+        same_outline("the first write", &pen_path(subs), &by_hand(subs), TOL)
+            .into_iter()
+            .collect()
+    });
 }
 
 /// Reading a written path gives the same anchors back, and the outline holds.
