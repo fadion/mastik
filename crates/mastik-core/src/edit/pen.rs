@@ -872,9 +872,9 @@ const REDUNDANT_EPS: f64 = 1e-3;
 ///
 /// A rounded corner draws more than its anchor, so it is kept, and so are its two
 /// neighbours: its fillet is clamped to half of each leg, which runs on only
-/// through an anchor the path does not turn at, and one judged redundant within
-/// the tolerance may still turn a hair and end the leg. A run's open ends and its
-/// last two anchors stay too.
+/// through a point that divides one line or curve exactly, and one judged
+/// redundant within the tolerance may be a hair off and end the leg. A run's open
+/// ends and its last two anchors stay too.
 pub fn redundant_points(subpaths: &[PenSubpath]) -> (Vec<PenSubpath>, Vec<Point>) {
     use std::collections::VecDeque;
     let mut out = Vec::with_capacity(subpaths.len());

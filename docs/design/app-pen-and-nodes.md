@@ -553,10 +553,12 @@ only: nothing reaches the document and nothing is an undo step.
 `NodeKind::Path` carries a radius per anchor, resolved by `geometry::local_path` like a `Rect`'s four —
 never baked, except by *Simplify* and *Offset*, which replace the anchors; *Roughen* and *Zig-zag* drop it from the anchors they touch. The Appearance field writes the selected corner points, or every corner when the path is
 selected without the node tool. Every corner rounds; a radius on a smooth anchor draws nothing.
-Each fillet is clamped to half of each leg (`geometry::round_corners`), and a leg runs from the
-corner to the next anchor the path turns at, through any point added to a segment or smooth point
-on the way: *Add point* and *Add points* change no fillet, the trim cutting past the new anchor
-when the fillet reaches beyond it.
+Each fillet is clamped to half of each leg (`geometry::round_corners`). A leg is the one line or
+curve beside the corner, whole however many points were added along it: *Add point* and *Add
+points* change no fillet, the trim cutting past the new anchor when the fillet reaches beyond it.
+A smooth join into a different segment ends the leg, so an over-large radius never eats round a
+drawn curve into the far side of the shape. A curve that comes back to its own corner is both
+legs, and the fillet takes at most a quarter of it at each end.
 
 ## Pixel-fit
 

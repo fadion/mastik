@@ -191,10 +191,9 @@ const ARCLEN_ACC: f64 = 1e-4;
 /// anchor does nothing, because the tangents are collinear.
 ///
 /// **Each radius is clamped to half of each leg**, so two rounded corners sharing
-/// a short edge cannot eat past each other and invert the outline. A leg runs from
-/// the corner to the next anchor the path turns at: through a point added to a
-/// segment or a smooth point, which changes no fillet, the trim cutting into the
-/// segment beyond it.
+/// a short edge cannot eat past each other and invert the outline. A leg is the
+/// line or curve beside the corner, whole however many points were added along it:
+/// those change no fillet, the trim cutting past them.
 pub fn round_corners(path: &BezPath, radii: &[f64]) -> BezPath {
     round_corners_smoothed(path, radii, 0.0)
 }
@@ -269,8 +268,9 @@ fn round_run(out: &mut BezPath, run: &AnchorRun, radii: &[f64], smoothing: f64) 
     // path does not cost what rounding every corner costs.
     let mut lens: Vec<Option<f64>> = vec![None; ns];
     // An open run needs an interior anchor; a closed one of two anchors has two
-    // real corners (two straight legs back and forth are refused by `fillet`).
-    if n >= 3 || (run.closed && n == 2) {
+    // real corners (two straight legs back and forth are refused by `fillet`), and
+    // one of a single anchor, a teardrop, has one.
+    if n >= 3 || run.closed {
         for i in 0..n {
             // The two segments meeting at anchor `i`: the one arriving and the
             // one leaving. An open run's endpoints have only one and are skipped.
@@ -339,9 +339,10 @@ fn round_run(out: &mut BezPath, run: &AnchorRun, radii: &[f64], smoothing: f64) 
 
 /// The leg of anchor `i` arriving at it (`forward` false) or leaving it, as the
 /// segments it runs along from the corner outward with their arc lengths. A leg
-/// runs on through every anchor it does not turn at (a point added to the
-/// segment, a smooth point): only a corner ends it, so adding such a point
-/// changes no fillet.
+/// is one line or one curve, and runs on only through points added to it
+/// ([`one_segment`]), so adding such a point changes no fillet. A smooth join
+/// between two different segments ends it: running on round a drawn curve would
+/// let one corner's fillet eat the far side of the shape.
 fn leg(run: &AnchorRun, i: usize, forward: bool, lens: &mut [Option<f64>]) -> Vec<(usize, f64)> {
     let (n, ns) = (run.points.len(), run.segs.len());
     let mut out: Vec<(usize, f64)> = Vec::new();
@@ -365,7 +366,7 @@ fn leg(run: &AnchorRun, i: usize, forward: bool, lens: &mut [Option<f64>]) -> Ve
             true => (k, next),
             false => (next, k),
         };
-        if !passes_through(&run.segs[into], &run.segs[from]) {
+        if !one_segment(&run.segs[into], &run.segs[from]) {
             break;
         }
         k = next;
@@ -373,13 +374,42 @@ fn leg(run: &AnchorRun, i: usize, forward: bool, lens: &mut [Option<f64>]) -> Ve
     out
 }
 
-/// Whether the path runs straight on where `sa` arrives and `sb` leaves: their
-/// tangents agree, so the anchor between them is no corner.
-fn passes_through(sa: &PathSeg, sb: &PathSeg) -> bool {
-    match (unit_tangent(sa, 1.0), unit_tangent(sb, 0.0)) {
-        (Some(a), Some(b)) => a.dot(b).clamp(-1.0, 1.0).acos() < 1e-6,
-        _ => false,
+/// Whether `sa` and the `sb` leaving its end are one segment with a point added
+/// between them: two lines running the same way, or the two halves of one cubic.
+fn one_segment(sa: &PathSeg, sb: &PathSeg) -> bool {
+    let (a, b) = match (sa, sb) {
+        (PathSeg::Line(_), PathSeg::Line(_)) => {
+            return match (unit_tangent(sa, 1.0), unit_tangent(sb, 0.0)) {
+                (Some(a), Some(b)) => a.dot(b).clamp(-1.0, 1.0).acos() < 1e-6,
+                _ => false,
+            };
+        }
+        (PathSeg::Line(_), _) | (_, PathSeg::Line(_)) => return false,
+        _ => (sa.to_cubic(), sb.to_cubic()),
+    };
+    // A cubic cut at `t` leaves handles in the ratio `t : 1 - t` at the cut, which
+    // gives the whole back; `sa` and `sb` are its halves when cutting it again
+    // finds their control points.
+    let (l, r) = ((a.p3 - a.p2).hypot(), (b.p1 - b.p0).hypot());
+    if l < EPS || r < EPS {
+        return false;
     }
+    let t = l / (l + r);
+    let whole = CubicBez::new(
+        a.p0,
+        a.p0 + (a.p1 - a.p0) / t,
+        b.p3 + (b.p2 - b.p3) / (1.0 - t),
+        b.p3,
+    );
+    let size = (a.p1 - a.p0).hypot()
+        + (a.p2 - a.p1).hypot()
+        + l
+        + r
+        + (b.p2 - b.p1).hypot()
+        + (b.p3 - b.p2).hypot();
+    let near = |p: Point, q: Point| (p - q).hypot() <= 1e-6 * size;
+    let (wa, wb) = (whole.subsegment(0.0..t), whole.subsegment(t..1.0));
+    near(wa.p2, a.p2) && near(wa.p3, a.p3) && near(wb.p1, b.p1)
 }
 
 /// The fillet at the corner `leg_in` arrives at and `leg_out` leaves ([`leg`]), or
@@ -407,19 +437,17 @@ fn fillet(
     if theta < 1e-6 || (std::f64::consts::PI - theta).abs() < 1e-6 {
         return None;
     }
-    let limit = (la * 0.5).min(lb * 0.5);
+    // One curve that leaves the corner and comes back to it is both legs, so this
+    // corner's two trims share it and each takes half of a half.
+    let shared = leg_in.last()?.0 == leg_out.first()?.0;
+    let limit = la.min(lb) * if shared { 0.25 } else { 0.5 };
     let t = (radius / (theta * 0.5).tan()).min(limit);
     if t < EPS {
         return None;
     }
-    // Straight when every segment the fillet could reach into is a line.
-    let lines = |leg: &[(usize, f64)]| {
-        let (k, _) = along_leg(segs, leg, limit, false);
-        leg[..=k]
-            .iter()
-            .all(|(s, _)| matches!(segs[*s], PathSeg::Line(_)))
-    };
-    let straight = (lines(leg_in) && lines(leg_out)).then_some(corner);
+    // A leg is all lines or all curves, so its first segment answers for it.
+    let straight =
+        (matches!(sa, PathSeg::Line(_)) && matches!(sb, PathSeg::Line(_))).then_some(corner);
     // The smoothed corner takes `(1 + s) × t` of each leg; the smoothing is cut
     // to what the legs allow first, the radius only by the clamp above.
     let smooth = (straight.is_some() && smoothing > 0.0).then(|| {
@@ -460,15 +488,29 @@ fn along_leg(segs: &[PathSeg], leg: &[(usize, f64)], reach: f64, arriving: bool)
     (0, if arriving { 1.0 } else { 0.0 })
 }
 
-/// The unit tangent of `seg` at `t`, pointing along the direction of travel.
+/// The unit tangent of `seg` at `t`, pointing along the direction of travel. At an
+/// end whose handle lies on its anchor the derivative vanishes, and the curve
+/// leaves toward its next control point; `None` for a segment of no length.
 fn unit_tangent(seg: &PathSeg, t: f64) -> Option<Vec2> {
+    let unit = |d: Vec2| {
+        let len = d.hypot();
+        (len > EPS).then(|| d / len)
+    };
     let d = match seg {
         PathSeg::Line(l) => l.p1 - l.p0,
         PathSeg::Quad(q) => q.deriv().eval(t).to_vec2(),
         PathSeg::Cubic(c) => c.deriv().eval(t).to_vec2(),
     };
-    let len = d.hypot();
-    (len > EPS).then(|| d / len)
+    unit(d).or_else(|| {
+        let c = seg.to_cubic();
+        if t <= 0.0 {
+            unit(c.p2 - c.p0).or_else(|| unit(c.p3 - c.p0))
+        } else if t >= 1.0 {
+            unit(c.p3 - c.p1).or_else(|| unit(c.p3 - c.p0))
+        } else {
+            None
+        }
+    })
 }
 
 /// The unit tangent of `seg` at `t`, never failing: where the derivative
@@ -3278,6 +3320,106 @@ mod tests {
                 )),
                 "{v:?} should have been rounded away: {:?}",
                 out.elements()
+            );
+        }
+    }
+
+    /// A box with one sharp corner at the origin and three drawn as curves.
+    fn speech_bubble() -> BezPath {
+        BezPath::from_svg(
+            "M0,0 L80,0 C91,0 100,9 100,20 L100,80 C100,91 91,100 80,100 \
+             L20,100 C9,100 0,91 0,80 Z",
+        )
+        .expect("path data")
+    }
+
+    /// An over-large radius rounds a corner as far as the sides beside it allow,
+    /// never on round the smooth joins past them.
+    /// flip: `leg` running on through any smooth join → fails at the area.
+    #[test]
+    fn a_huge_radius_on_the_only_corner_keeps_the_shape() {
+        let bubble = speech_bubble();
+        let out = round_corners(&bubble, &[999.0]);
+        let (was, now) = (bubble.area().abs(), out.area().abs());
+        // The corner's square of 40 less a quarter disc of 40.
+        let cut = 1600.0 * (1.0 - std::f64::consts::FRAC_PI_4);
+        assert!((was - cut - now).abs() < 1.0, "{was} → {now}");
+        let b = out.bounding_box();
+        assert!((b.width() - 100.0).abs() < 0.01 && (b.height() - 100.0).abs() < 0.01);
+    }
+
+    /// A curve that leaves a corner and comes back to it keeps half its length
+    /// under any radius, cut by an added point or not.
+    /// flip: `fillet` giving a shared leg `0.5` → fails at the area.
+    #[test]
+    fn a_huge_radius_on_a_teardrop_keeps_a_shape_whole_or_cut() {
+        let drop = CubicBez::new((0.0, 0.0), (120.0, -90.0), (120.0, 90.0), (0.0, 0.0));
+        let mut whole = BezPath::new();
+        whole.move_to(drop.p0);
+        whole.curve_to(drop.p1, drop.p2, drop.p3);
+        whole.close_path();
+        let mut cut = BezPath::new();
+        cut.move_to(drop.p0);
+        for half in [drop.subsegment(0.0..0.3), drop.subsegment(0.3..1.0)] {
+            cut.curve_to(half.p1, half.p2, half.p3);
+        }
+        cut.close_path();
+        for radius in [10.0, 999.0] {
+            let (a, b) = (
+                round_corners(&whole, &[radius]),
+                round_corners(&cut, &[radius]),
+            );
+            assert!(a.area().abs() > 0.4 * whole.area().abs(), "{}", a.area());
+            assert!(
+                a.area().abs() < whole.area().abs() - 0.1,
+                "the corner rounds"
+            );
+            assert!((a.area() - b.area()).abs() < 0.05, "the point changes it");
+        }
+    }
+
+    /// A corner between two straight sides takes its smoothing whatever its sides
+    /// run on into.
+    /// flip: `leg` running on through any smooth join and `straight` asking every
+    /// segment within the clamp for a line → fails at the first control point.
+    #[test]
+    fn a_straight_sided_corner_smooths_beside_a_smooth_join() {
+        let square = BezPath::from_svg("M0,0 L100,0 L100,100 L0,100 Z").expect("path data");
+        let corner = |path: &BezPath| -> Vec<CubicBez> {
+            round_corners_smoothed(path, &[20.0], 0.6)
+                .segments()
+                .filter_map(|s| match s {
+                    PathSeg::Cubic(c) if c.p0.x.max(c.p0.y) < 40.0 => Some(c),
+                    _ => None,
+                })
+                .filter(|c| c.p3.x.max(c.p3.y) < 40.0)
+                .collect()
+        };
+        let (want, got) = (corner(&square), corner(&speech_bubble()));
+        assert!(want.len() >= 3, "two eases and an arc: {want:?}");
+        assert_eq!(want.len(), got.len(), "{got:?}");
+        for (w, g) in want.iter().zip(&got) {
+            for (p, q) in [(w.p0, g.p0), (w.p1, g.p1), (w.p2, g.p2), (w.p3, g.p3)] {
+                assert!((p - q).hypot() < 1e-3, "{p:?} against {q:?}");
+            }
+        }
+    }
+
+    /// A corner beside a curve whose handle lies on the corner, as the pen writes a
+    /// clicked point next to a dragged one, rounds.
+    /// flip: `unit_tangent` answering `None` there → fails at the first vertex.
+    #[test]
+    fn a_corner_beside_a_handle_on_its_anchor_rounds() {
+        let path = BezPath::from_svg("M0,0 C0,0 70,-30 100,0 C130,30 100,100 100,100 Z")
+            .expect("path data");
+        let out = round_corners(&path, &[20.0, 0.0, 20.0]);
+        for v in [Point::new(0.0, 0.0), Point::new(100.0, 100.0)] {
+            assert!(
+                out.elements()
+                    .iter()
+                    .filter_map(|el| el.end_point())
+                    .all(|p| (p - v).hypot() > 1.0),
+                "{v:?} should have been rounded away: {out:?}"
             );
         }
     }
