@@ -659,6 +659,7 @@ pub fn import<'s>(
     let sheets = style_sheets(&doc);
     let mut out = Builder {
         ids,
+        root_ns: root.tag_name().namespace(),
         ops: Vec::new(),
         created: 0,
         visited: 0,
@@ -1164,6 +1165,8 @@ impl Style {
 
 struct Builder<'a, 'd, 'input> {
     ids: &'a mut IdSource,
+    /// The namespace the root `<svg>` is in, read as SVG's whatever it is.
+    root_ns: Option<&'d str>,
     /// Append only through [`Self::push`], which keeps [`Self::child_counts`] true; a
     /// bare `ops.push` of a `CreateNode` makes [`Self::index_in`] answer one low.
     ops: Vec<Operation>,

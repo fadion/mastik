@@ -249,8 +249,11 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         inherited: &Style,
         ignore: &[&str],
     ) -> Option<NodeId> {
-        // An element of another namespace is not SVG's, and SVG renders none of it.
-        let foreign = el.tag_name().namespace().is_some_and(|ns| ns != SVG_NS);
+        // An element of another namespace is not SVG's, and SVG renders none of it. The
+        // root's own counts as SVG's: HTML draws an inline `<svg>` whatever its
+        // `xmlns` says, so a mistyped one reaches the clipboard.
+        let foreign =
+            (el.tag_name().namespace()).is_some_and(|ns| ns != SVG_NS && self.root_ns != Some(ns));
         // Definitions are read by lookup, never walked: `<symbol>` is drawn only
         // through a `<use>`, `clipPath` and `mask` are registered by id wherever they
         // sit. Turned away before their style is resolved, which is the walk's cost.
