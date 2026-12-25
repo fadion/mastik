@@ -2637,7 +2637,7 @@ dependencies = [
 
 [[package]]
 name = "mastik-ai"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "base64 0.22.1",
  "libc",
@@ -2647,7 +2647,7 @@ dependencies = [
 
 [[package]]
 name = "mastik-app"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "arboard",
  "brotli-decompressor 5.0.3",
@@ -2692,7 +2692,7 @@ dependencies = [
 
 [[package]]
 name = "mastik-core"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "base64 0.22.1",
  "flo_curves",
@@ -2716,7 +2716,7 @@ dependencies = [
 
 [[package]]
 name = "mastik-export"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -2747,7 +2747,7 @@ dependencies = [
 
 [[package]]
 name = "mastik-mcp"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "base64 0.22.1",
  "mastik-core",
@@ -2756,7 +2756,7 @@ dependencies = [
 
 [[package]]
 name = "mastik-play"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "mastik-core",
  "mastik-vm",
@@ -2768,7 +2768,7 @@ dependencies = [
 
 [[package]]
 name = "mastik-render"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "gif",
  "image",
@@ -2789,7 +2789,7 @@ dependencies = [
 
 [[package]]
 name = "mastik-vm"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "mastik-core",
  "mlua",
