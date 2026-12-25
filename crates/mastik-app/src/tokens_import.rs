@@ -758,54 +758,49 @@ fn list(
                 );
                 return;
             }
-            egui::ScrollArea::vertical()
-                .id_salt("tokens-import-list")
-                .max_height(LIST_H)
-                .auto_shrink([false, true])
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 1.0;
-                    let mut group: Option<&str> = None;
-                    let mut toggle = None;
-                    for (n, i) in shown.iter().enumerate() {
-                        let row = &r.rows[*i];
-                        if group != Some(row.group.as_str()) {
-                            group = Some(row.group.as_str());
-                            if !row.group.is_empty() {
-                                let count = shown[n..]
-                                    .iter()
-                                    .take_while(|j| r.rows[**j].group == row.group)
-                                    .count();
-                                let open = !collapsed.contains(&row.group);
-                                if group_head(ui, &row.group, count, open) {
-                                    toggle = Some(row.group.clone());
-                                }
+            ui::fit_scroll(ui, "tokens-import-list", LIST_H, |ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                let mut group: Option<&str> = None;
+                let mut toggle = None;
+                for (n, i) in shown.iter().enumerate() {
+                    let row = &r.rows[*i];
+                    if group != Some(row.group.as_str()) {
+                        group = Some(row.group.as_str());
+                        if !row.group.is_empty() {
+                            let count = shown[n..]
+                                .iter()
+                                .take_while(|j| r.rows[**j].group == row.group)
+                                .count();
+                            let open = !collapsed.contains(&row.group);
+                            if group_head(ui, &row.group, count, open) {
+                                toggle = Some(row.group.clone());
                             }
                         }
-                        if collapsed.contains(&row.group) {
-                            continue;
-                        }
-                        if row_ui(ui, row, &mut ticked[*i], cw, cols_x) {
-                            changed = true;
-                        }
                     }
-                    // Alt-click closes or opens every group, as in the variables panel.
-                    if let Some(g) = toggle {
-                        let all = || {
-                            r.rows
-                                .iter()
-                                .map(|x| x.group.clone())
-                                .filter(|g| !g.is_empty())
-                        };
-                        match (ui.input(|i| i.modifiers.alt), collapsed.contains(&g)) {
-                            (true, true) => collapsed.clear(),
-                            (true, false) => collapsed.extend(all()),
-                            (false, true) => _ = collapsed.remove(&g),
-                            (false, false) => _ = collapsed.insert(g),
-                        }
+                    if collapsed.contains(&row.group) {
+                        continue;
                     }
-                    ui::keep_focus_in_view(ui);
-                });
+                    if row_ui(ui, row, &mut ticked[*i], cw, cols_x) {
+                        changed = true;
+                    }
+                }
+                // Alt-click closes or opens every group, as in the variables panel.
+                if let Some(g) = toggle {
+                    let all = || {
+                        r.rows
+                            .iter()
+                            .map(|x| x.group.clone())
+                            .filter(|g| !g.is_empty())
+                    };
+                    match (ui.input(|i| i.modifiers.alt), collapsed.contains(&g)) {
+                        (true, true) => collapsed.clear(),
+                        (true, false) => collapsed.extend(all()),
+                        (false, true) => _ = collapsed.remove(&g),
+                        (false, false) => _ = collapsed.insert(g),
+                    }
+                }
+                ui::keep_focus_in_view(ui);
+            });
         });
     changed
 }
@@ -1449,6 +1444,53 @@ mod tests {
         frame(&mut app, vec![key(egui::Key::Enter)]);
         assert!(!app.session.doc.variables().is_empty(), "Enter applies");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// A long review opened after a short one takes its height on the first frame
+    /// it is laid out, not a step a frame, and stands centred.
+    /// flip: `list` in a scroll area that asks no least height → fails at "at once".
+    #[test]
+    fn a_long_review_opens_at_its_height_after_a_short_one() {
+        let (ctx, mut app) = app();
+        let many: Vec<String> = (0..40)
+            .map(|i| format!(r##""{i}": {{ "$type": "color", "$value": "#6d8cd9" }}"##))
+            .collect();
+        let long = temp_file("long", &format!("{{ {} }}", many.join(",")));
+        let short = temp_file("short", FILE);
+        let canvas = egui::Rect::from_min_size(egui::pos2(0.0, 40.0), egui::vec2(1200.0, 760.0));
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1320.0, 820.0));
+        let mut heights = |path: &PathBuf| {
+            app.open_tokens_import(path.clone(), false);
+            let heights = [(); 12].map(|()| {
+                let input = egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                };
+                let _ = ctx.run_ui(input, |ui| app.tokens_import_ui(ui.ctx(), canvas));
+                let card = ctx.memory(|m| m.area_rect(egui::Id::unique("tokens-import")));
+                card.expect("the card is shown")
+            });
+            app.modals.tokens_import = None;
+            let _ = ctx.run_ui(Default::default(), |_| {});
+            let _ = ctx.run_ui(Default::default(), |_| {});
+            heights
+        };
+        let before = heights(&short)[11];
+        let after = heights(&long);
+        let last = after[11];
+        assert!(last.height() > before.height() + 100.0, "the fixture");
+        // The first may be the pass that measures.
+        assert!(
+            (after[1].height() - last.height()).abs() < 1.0,
+            "at once: {after:?}"
+        );
+        assert!(
+            (last.center().y - screen.center().y).abs() < 1.0,
+            "centred: {last:?}"
+        );
+        for path in [long, short] {
+            let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        }
     }
 
     /// `Tab` walks the footer the way it reads: the link box, Cancel, then Apply.

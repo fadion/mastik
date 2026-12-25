@@ -379,52 +379,50 @@ impl MastikApp {
                 cancel = true;
             }
             ui::title_gap(ui);
-            egui::ScrollArea::vertical()
-                .max_height(240.0)
-                .show(ui, |ui| {
-                    let row =
-                        |ui: &mut egui::Ui, label: &str, dot: Option<&str>, id: Option<String>| {
-                            let selected = current == id;
-                            let (rect, resp) = ui.allocate_exact_size(
-                                egui::vec2(ui.available_width(), NAV_H),
-                                egui::Sense::click(),
-                            );
-                            let p = ui.painter();
-                            ui::list_row_ground(p, rect, selected, resp.hovered());
-                            if let Some(hex) = dot {
-                                let at = egui::pos2(rect.left() + 14.0, rect.center().y);
-                                project_dot(p, at, swatch(hex));
-                            }
-                            let check = egui::pos2(rect.right() - 12.0, rect.center().y);
-                            let check_w = ui::CONTROL_GLYPH_PT;
-                            if selected {
-                                p.text(
-                                    check,
-                                    egui::Align2::RIGHT_CENTER,
-                                    icon::CHECK,
-                                    theme::icon_font(ui::CONTROL_GLYPH_PT),
-                                    color::accent(),
-                                );
-                            }
-                            // Short of the check, so a long name never runs under it.
-                            let x = rect.left() + 28.0;
-                            let font = egui::FontId::proportional(ui::CONTROL_PT);
-                            let ink = theme::text::strong();
-                            let room = check.x - check_w - 8.0 - x;
-                            let (name, cut) = ui::cut_line(p, label, font, ink, room);
-                            let at = egui::pos2(x, rect.center().y - name.size().y / 2.0);
-                            p.galley(at, name, ink);
-                            ui::say_whole_if_cut(resp, cut, label).clicked()
-                        };
-                    if row(ui, "No project", None, None) {
-                        chosen = Some(None);
-                    }
-                    for p in &projects {
-                        if row(ui, &p.name, Some(&p.color), Some(p.id.clone())) {
-                            chosen = Some(Some(p.id.clone()));
+            ui::fit_scroll(ui, "move-to-project-list", 240.0, |ui| {
+                let row =
+                    |ui: &mut egui::Ui, label: &str, dot: Option<&str>, id: Option<String>| {
+                        let selected = current == id;
+                        let (rect, resp) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width(), NAV_H),
+                            egui::Sense::click(),
+                        );
+                        let p = ui.painter();
+                        ui::list_row_ground(p, rect, selected, resp.hovered());
+                        if let Some(hex) = dot {
+                            let at = egui::pos2(rect.left() + 14.0, rect.center().y);
+                            project_dot(p, at, swatch(hex));
                         }
+                        let check = egui::pos2(rect.right() - 12.0, rect.center().y);
+                        let check_w = ui::CONTROL_GLYPH_PT;
+                        if selected {
+                            p.text(
+                                check,
+                                egui::Align2::RIGHT_CENTER,
+                                icon::CHECK,
+                                theme::icon_font(ui::CONTROL_GLYPH_PT),
+                                color::accent(),
+                            );
+                        }
+                        // Short of the check, so a long name never runs under it.
+                        let x = rect.left() + 28.0;
+                        let font = egui::FontId::proportional(ui::CONTROL_PT);
+                        let ink = theme::text::strong();
+                        let room = check.x - check_w - 8.0 - x;
+                        let (name, cut) = ui::cut_line(p, label, font, ink, room);
+                        let at = egui::pos2(x, rect.center().y - name.size().y / 2.0);
+                        p.galley(at, name, ink);
+                        ui::say_whole_if_cut(resp, cut, label).clicked()
+                    };
+                if row(ui, "No project", None, None) {
+                    chosen = Some(None);
+                }
+                for p in &projects {
+                    if row(ui, &p.name, Some(&p.color), Some(p.id.clone())) {
+                        chosen = Some(Some(p.id.clone()));
                     }
-                });
+                }
+            });
             if ui::cancel_footer(ui) {
                 cancel = true;
             }

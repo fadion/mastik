@@ -861,13 +861,17 @@ pub fn dialog_top(ctx: &egui::Context, card: egui::Id) -> f32 {
         if e.pass + 1 < pass {
             *e = new;
         }
-        // `now` is last pass's card, so the first pass that can compare two of
-        // this step's heights is the third. A list takes several to reach its own.
-        if e.h.is_none() && pass > e.began + 1 && (now - e.placed).abs() < 0.5 {
-            e.h = Some(now);
+        // Asked twice in a pass, as a modal canvas card does, the second answer is
+        // the first's: compared again, `now` would agree with itself.
+        if e.pass != pass {
+            // `now` is last pass's card, so the first pass that can compare two of
+            // this step's heights is the third. A list takes several to reach its own.
+            if e.h.is_none() && pass > e.began + 1 && (now - e.placed).abs() < 0.5 {
+                e.h = Some(now);
+            }
+            e.placed = now;
+            e.pass = pass;
         }
-        e.placed = now;
-        e.pass = pass;
         e.h
     });
     let top = (screen.height() - kept.unwrap_or(now)) / 2.0;
@@ -1105,6 +1109,35 @@ mod card_foot_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A modal card over the canvas whose content takes several passes to grow
+    /// stands centred on the height it ends at.
+    /// flip: `dialog_top` comparing heights again on a pass's second call → fails.
+    #[test]
+    fn a_modal_canvas_card_centres_once_it_has_grown() {
+        let ctx = crate::theme::test_context();
+        theme::install(&ctx);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0));
+        for pass in 0..12 {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let h = (100.0 + 60.0 * pass as f32).min(500.0);
+            let _ = ctx.run_ui(input, |ui| {
+                canvas_card(ui.ctx(), "grows", screen, 300.0, CardHold::Modal, |ui| {
+                    ui.allocate_exact_size(egui::vec2(300.0, h), egui::Sense::hover());
+                });
+            });
+        }
+        let card = ctx.memory(|m| m.area_rect(egui::Id::unique("grows")));
+        let card = card.expect("the card is shown");
+        assert!(card.height() >= 500.0, "the fixture: it grew: {card:?}");
+        assert!(
+            (card.center().y - screen.center().y).abs() < 1.0,
+            "{card:?}"
+        );
+    }
 
     /// A popover card of a `fit_scroll` list and a footer row shrinks with its
     /// list and grows back: the kit update popover's folds.

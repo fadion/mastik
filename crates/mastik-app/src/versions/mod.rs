@@ -1320,92 +1320,88 @@ impl MastikApp {
                 close = true;
             }
             crate::ui::title_gap(ui);
-            egui::ScrollArea::vertical()
-                .max_height(LIST_MAX_H)
-                .auto_shrink([false, true])
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    let mut day: Option<Option<i64>> = None;
-                    let mut pending = 0;
-                    let last = stops.len() - 1;
-                    for (i, s) in stops.iter().enumerate() {
-                        if let Some(place) = s.place {
-                            let at = versions[place].at;
-                            let key = at.map(local_day);
-                            if day != Some(key) {
-                                day = Some(key);
-                                let (head, date) = match at {
-                                    Some(at) => day_heading(at, today),
-                                    None => ("Unknown time".into(), String::new()),
-                                };
-                                day_row(ui, &head, &date);
-                            }
-                        }
-                        let editing = s.place.is_some_and(|p| {
-                            naming.as_ref().is_some_and(|n| n.path == versions[p].path)
-                        });
-                        let path = s.place.map(|p| versions[p].path.clone());
-                        let marked = path
-                            .as_ref()
-                            .is_some_and(|p| picked.as_ref() == Some(p) || compared.contains(p));
-                        let is_open = opened.as_ref() == Some(&s.key);
-                        let out = stop_row(
-                            ui,
-                            s,
-                            Look {
-                                held: held.as_ref() == Some(&s.key),
-                                opened: is_open,
-                                elsewhere: pointed.as_ref().is_some_and(|k| k != &s.key),
-                                marked,
-                                comparing,
-                                private,
-                                time,
-                                first: i == 0,
-                                last: i == last,
-                                dashed: versions.is_empty(),
-                                pending,
-                                naming: naming.as_mut().filter(|_| editing),
-                            },
-                        );
-                        if s.summary.is_none() {
-                            pending += 1;
-                        }
-                        if out.held {
-                            held_now = Some(s.key.clone());
-                        }
-                        if out.pointed {
-                            pointed_now = Some(s.key.clone());
-                        }
-                        if out.named {
-                            kept = naming.take();
-                        }
-                        match out.press {
-                            Some(Press::Toggle) => toggle = Some(s.key.clone()),
-                            Some(Press::Compare(shift)) => {
-                                compare = s.place.map(|p| (p, shift));
-                            }
-                            Some(Press::Name) => {
-                                if let Some(p) = s.place {
-                                    name = Some(Naming {
-                                        path: versions[p].path.clone(),
-                                        text: versions[p].label.clone().unwrap_or_default(),
-                                        focused: false,
-                                    });
-                                }
-                            }
-                            Some(Press::Restore) => restore = path.clone(),
-                            None => {}
-                        }
-                        if is_open && s.openable() && opened_rows(ui, s, private, time, i == last) {
-                            show = Some(s.place);
+            crate::ui::fit_scroll(ui, "version-history-list", LIST_MAX_H, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                let mut day: Option<Option<i64>> = None;
+                let mut pending = 0;
+                let last = stops.len() - 1;
+                for (i, s) in stops.iter().enumerate() {
+                    if let Some(place) = s.place {
+                        let at = versions[place].at;
+                        let key = at.map(local_day);
+                        if day != Some(key) {
+                            day = Some(key);
+                            let (head, date) = match at {
+                                Some(at) => day_heading(at, today),
+                                None => ("Unknown time".into(), String::new()),
+                            };
+                            day_row(ui, &head, &date);
                         }
                     }
-                    if versions.is_empty() {
-                        empty_rows(ui, why_none, pins);
+                    let editing = s.place.is_some_and(|p| {
+                        naming.as_ref().is_some_and(|n| n.path == versions[p].path)
+                    });
+                    let path = s.place.map(|p| versions[p].path.clone());
+                    let marked = path
+                        .as_ref()
+                        .is_some_and(|p| picked.as_ref() == Some(p) || compared.contains(p));
+                    let is_open = opened.as_ref() == Some(&s.key);
+                    let out = stop_row(
+                        ui,
+                        s,
+                        Look {
+                            held: held.as_ref() == Some(&s.key),
+                            opened: is_open,
+                            elsewhere: pointed.as_ref().is_some_and(|k| k != &s.key),
+                            marked,
+                            comparing,
+                            private,
+                            time,
+                            first: i == 0,
+                            last: i == last,
+                            dashed: versions.is_empty(),
+                            pending,
+                            naming: naming.as_mut().filter(|_| editing),
+                        },
+                    );
+                    if s.summary.is_none() {
+                        pending += 1;
                     }
-                    crate::ui::keep_focus_in_view(ui);
-                });
+                    if out.held {
+                        held_now = Some(s.key.clone());
+                    }
+                    if out.pointed {
+                        pointed_now = Some(s.key.clone());
+                    }
+                    if out.named {
+                        kept = naming.take();
+                    }
+                    match out.press {
+                        Some(Press::Toggle) => toggle = Some(s.key.clone()),
+                        Some(Press::Compare(shift)) => {
+                            compare = s.place.map(|p| (p, shift));
+                        }
+                        Some(Press::Name) => {
+                            if let Some(p) = s.place {
+                                name = Some(Naming {
+                                    path: versions[p].path.clone(),
+                                    text: versions[p].label.clone().unwrap_or_default(),
+                                    focused: false,
+                                });
+                            }
+                        }
+                        Some(Press::Restore) => restore = path.clone(),
+                        None => {}
+                    }
+                    if is_open && s.openable() && opened_rows(ui, s, private, time, i == last) {
+                        show = Some(s.place);
+                    }
+                }
+                if versions.is_empty() {
+                    empty_rows(ui, why_none, pins);
+                }
+                crate::ui::keep_focus_in_view(ui);
+            });
             match card_foot(ui, pins) {
                 Some(true) => save_named = true,
                 Some(false) => close = true,
@@ -1933,6 +1929,43 @@ mod tests {
             .filter(|(t, _)| keep(t))
             .map(|(_, p)| p.y - title)
             .collect()
+    }
+
+    /// The card opened on many versions after it stood on few takes its height at
+    /// once, not a step a frame.
+    /// flip: the list in a scroll area that asks no least height → fails.
+    #[test]
+    fn a_long_history_opens_at_its_height_after_a_short_one() {
+        let ctx = crate::theme::test_context();
+        let (mut app, root) = filed(&ctx, "grows");
+        assert!(app.save_file(true), "fixture: one pin");
+        let height = |ctx: &egui::Context| {
+            let card = ctx.memory(|m| m.area_rect(egui::Id::unique("version-history")));
+            card.expect("the card is shown").height()
+        };
+        app.modals.versions = true;
+        settled(&ctx, &mut app);
+        let short = height(&ctx);
+        app.modals.versions = false;
+        for _ in 0..2 {
+            card_texts(&ctx, &mut app, Vec::new());
+        }
+        for _ in 0..20 {
+            assert!(app.pin_saved_version().is_some(), "fixture: a pin");
+        }
+        app.modals.versions = true;
+        for _ in 0..2 {
+            card_texts(&ctx, &mut app, Vec::new());
+        }
+        let first = height(&ctx);
+        settled(&ctx, &mut app);
+        for _ in 0..8 {
+            card_texts(&ctx, &mut app, Vec::new());
+        }
+        let long = height(&ctx);
+        assert!(long > short + 100.0, "fixture: {long} after {short}");
+        assert!((first - long).abs() < 1.0, "{first}, then {long}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Opening a row's name field moves no row: every time sits where it sat.
