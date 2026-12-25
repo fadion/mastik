@@ -1003,7 +1003,7 @@ fn parse_abs_len(v: &str) -> Option<f64> {
     let v = v.trim();
     for (unit, px) in ABSOLUTE_UNITS {
         if let Some(n) = v.strip_suffix(unit) {
-            return parse_len(n).map(|n| n * px);
+            return parse_len(n).map(|n| n * px).filter(|n| n.is_finite());
         }
     }
     parse_len(v)
@@ -1260,7 +1260,7 @@ mod tests {
     /// list, or an element's with its shape's own placement), a `viewBox` fit, a
     /// radial radius past `f32` and a `NaN%` start offset, is dropped or held
     /// rather than refused by the commit; a nested `<svg>`, a `<use>` and a
-    /// `<text>`'s placement too.
+    /// `<text>`'s placement too, and a length its unit takes past the range.
     /// flip: `Builder::compose` keeping the element × placement product →
     /// `imported` panics at the commit.
     #[test]
@@ -1275,6 +1275,11 @@ mod tests {
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 1e-310 1e-310"><rect width="10" height="10"/></svg>"#,
             r##"<svg xmlns="http://www.w3.org/2000/svg"><defs><radialGradient id="g" r="1e39"><stop offset="0" stop-color="#f00"/></radialGradient></defs><rect width="10" height="10" fill="url(#g)"/></svg>"##,
             r##"<svg xmlns="http://www.w3.org/2000/svg"><defs><path id="p" d="M0 0 L100 0"/></defs><text><textPath href="#p" startOffset="NaN%">Hi</textPath></text></svg>"##,
+            r#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="1e308in" height="5"/><circle r="1e308"/><line x1="-1e308" x2="1e308" stroke="black"/></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="1e308%" height="5"/></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0H9" stroke="black" stroke-width="1e308in" stroke-dasharray="1e308in" stroke-dashoffset="1e308em"/></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg"><g font-size="1e307"><text font-size="9999%" letter-spacing="1e308em">A</text></g></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="1e308in" height="1e308in" viewBox="0 0 9 9"><svg width="1e308%" height="9"/></svg>"#,
         ] {
             let (doc, _) = imported(svg);
             let bytes = crate::io::save(&doc).expect("it saves");

@@ -393,7 +393,9 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                         (None, None) => (0.0, 0.0),
                     }
                 };
-                if rx <= 0.0 || ry <= 0.0 {
+                // A radius may be finite and twice it not.
+                let drawn = |r: f64| r > 0.0 && (r * 2.0).is_finite();
+                if !drawn(rx) || !drawn(ry) {
                     return None;
                 }
                 let cx = self.len(el, "cx", em, Axis::X).unwrap_or(0.0);
@@ -417,6 +419,9 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
                 let y1 = self.len(el, "y1", em, Axis::Y).unwrap_or(0.0);
                 let x2 = self.len(el, "x2", em, Axis::X).unwrap_or(0.0);
                 let y2 = self.len(el, "y2", em, Axis::Y).unwrap_or(0.0);
+                if !(x2 - x1).is_finite() || !(y2 - y1).is_finite() {
+                    return None;
+                }
                 Some(self.shape(
                     el,
                     parent,
@@ -808,7 +813,7 @@ impl<'d, 'input> Builder<'_, 'd, 'input> {
         };
         let size = side("width", outer.map(|s| s.width))
             .zip(side("height", outer.map(|s| s.height)))
-            .filter(|(w, h)| *w > 0.0 && *h > 0.0)
+            .filter(|(w, h)| *w > 0.0 && *h > 0.0 && w.is_finite() && h.is_finite())
             .map(|(w, h)| Size::new(w, h));
         let view_box = super::view_box(el);
         if size.is_none() && view_box.is_some() {
@@ -1252,8 +1257,14 @@ pub(super) enum Axis {
 /// inch, `em` and `ex` of `font_size` (an `ex` taken as half an `em`, as resvg
 /// and Chrome without the font's x-height do), or a percentage of `viewport` along
 /// `axis`. Any other unit is refused, so the attribute falls back to its default;
-/// that includes `Q`, which resvg does not read either.
+/// that includes `Q`, which resvg does not read either. So is a finite number its
+/// unit takes past the range, since `Document::apply` refuses the whole import over one.
 pub(super) fn length(v: &str, font_size: f64, viewport: Option<Size>, axis: Axis) -> Option<f64> {
+    unbounded_length(v, font_size, viewport, axis).filter(|v| v.is_finite())
+}
+
+/// [`length`] before the check that its unit kept it finite.
+fn unbounded_length(v: &str, font_size: f64, viewport: Option<Size>, axis: Axis) -> Option<f64> {
     let v = v.trim();
     if let Some(p) = v.strip_suffix('%') {
         let vp = viewport?;

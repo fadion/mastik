@@ -468,6 +468,7 @@ pub(super) fn resolve(
     };
     if let Some(v) = prop("font-size").and_then(font_size)
         && v > 0.0
+        && v.is_finite()
     {
         s.font_size = v;
     }
@@ -574,7 +575,7 @@ pub(super) fn resolve(
     let spacing = |v: &str| match v.trim() {
         "normal" => Some(0.0),
         v => match v.strip_suffix("em") {
-            Some(n) => n.trim().parse::<f64>().ok().map(|n| n * em),
+            Some(n) => parse_len(n).map(|n| n * em).filter(|n| n.is_finite()),
             None => parse_len(v),
         },
     };
