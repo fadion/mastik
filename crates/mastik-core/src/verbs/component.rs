@@ -148,7 +148,10 @@ pub(super) fn make_component(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ve
             Err(VerbError::Nothing("no layers to make a component of"))
         }
         Err(build::MakeError::Not(why)) => Err(VerbError::Nothing(not_main(why))),
-        Err(build::MakeError::Frame(e)) => Err(e.into()),
+        Err(build::MakeError::Frame(e)) => {
+            one_parent(ctx, a, &build::outermost(ctx.doc, &nodes))?;
+            Err(e.into())
+        }
     }
 }
 
@@ -247,6 +250,16 @@ pub(super) fn swap_instance(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ver
 /// Answers `combine_as_variants`.
 pub(super) fn combine_as_variants(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
     let mains = a.nodes("nodes")?;
+    for id in &mains {
+        let why = match node(ctx, *id)?.component() {
+            false => "is not a main component; `make_component` makes it one",
+            true if crate::variant::set_of(ctx.doc, *id).is_some() => {
+                "is in a component set already"
+            }
+            true => continue,
+        };
+        return Err(a.invalid("nodes", format!("`{}` {why}", id.to_wire())));
+    }
     if !crate::variant::one_kind(ctx.doc, &mains) {
         return Err(VerbError::Nothing(
             "a component set holds one kind of layer: these mains mix frames and groups",

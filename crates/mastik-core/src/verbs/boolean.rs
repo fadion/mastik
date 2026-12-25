@@ -64,19 +64,57 @@ pub(super) fn boolean(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError
         Some("exclude") => BoolOp::Exclude,
         _ => BoolOp::Union,
     };
-    let (tx, id) = build::boolean(ctx.doc, ctx.res, ctx.ids, &a.nodes("nodes")?, op, None)?;
+    let nodes = combinable(ctx, a)?;
+    if nodes.iter().all(|n| *n == nodes[0]) {
+        return Err(a.invalid("nodes", "a boolean combines two or more layers"));
+    }
+    let (tx, id) = build::boolean(ctx.doc, ctx.res, ctx.ids, &nodes, op, None)?;
     Ok(Done::made(tx, vec![id]))
 }
 
 /// Answers `flatten`.
 pub(super) fn flatten(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
-    let (tx, id) = build::flatten(ctx.doc, ctx.res, ctx.ids, &a.nodes("nodes")?)?;
+    let nodes = build::outermost(ctx.doc, &a.nodes("nodes")?);
+    match nodes.as_slice() {
+        [one]
+            if !build::is_mirrored_path(ctx.doc, *one)
+                && !matches!(node(ctx, *one)?.kind(), NodeKind::Boolean { .. }) =>
+        {
+            return Err(a.invalid(
+                "nodes",
+                format!(
+                    "`{}` alone has nothing to flatten: name a boolean, a mirrored path, or \
+                     several shapes to unite",
+                    one.to_wire()
+                ),
+            ));
+        }
+        [_, _, ..] => {
+            combinable(ctx, a)?;
+        }
+        _ => {}
+    }
+    let (tx, id) = build::flatten(ctx.doc, ctx.res, ctx.ids, &nodes)?;
     Ok(Done::made(tx, vec![id]))
 }
 
 /// Answers `outline_shape`.
 pub(super) fn outline_shape(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
-    let (tx, id) = build::outline(ctx.doc, ctx.res, ctx.ids, a.layer(ctx.doc, "node")?)?;
+    let id = a.layer(ctx.doc, "node")?;
+    if !ctx
+        .doc
+        .get(id)
+        .is_some_and(|n| build::can_outline(n.kind()))
+    {
+        return Err(a.invalid(
+            "node",
+            format!(
+                "`{}` has no outline to trace: a shape, or a path with rounded corners, does",
+                id.to_wire()
+            ),
+        ));
+    }
+    let (tx, id) = build::outline(ctx.doc, ctx.res, ctx.ids, id)?;
     Ok(Done::made(tx, vec![id]))
 }
 
@@ -92,7 +130,19 @@ pub(super) fn outline_stroke(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, Ve
 
 /// Answers `outline_text`.
 pub(super) fn outline_text(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
-    let (tx, id) = build::outline_text(ctx.doc, ctx.res, ctx.ids, a.layer(ctx.doc, "node")?)?;
+    let id = a.layer(ctx.doc, "node")?;
+    let kind = node(ctx, id)?.kind();
+    if !matches!(kind, NodeKind::Text { .. }) {
+        return Err(a.invalid(
+            "node",
+            format!(
+                "`{}` is a {}, not a text",
+                id.to_wire(),
+                kind.default_name().to_lowercase()
+            ),
+        ));
+    }
+    let (tx, id) = build::outline_text(ctx.doc, ctx.res, ctx.ids, id)?;
     Ok(Done::made(tx, vec![id]))
 }
 

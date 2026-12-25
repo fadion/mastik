@@ -1021,9 +1021,14 @@ pub static VERBS: &[Verb] = &[
             opt(
                 "x",
                 ParamKind::Number,
-                "the ring's centre across; the layers' centre unless given",
+                "the ring's centre across, in the frame round the layers; their centre unless \
+                 given",
             ),
-            opt("y", ParamKind::Number, "the ring's centre down"),
+            opt(
+                "y",
+                ParamKind::Number,
+                "the ring's centre down, in the frame round the layers",
+            ),
             opt(
                 "linked",
                 BOOL,

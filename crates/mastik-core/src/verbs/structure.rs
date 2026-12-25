@@ -319,6 +319,19 @@ pub(super) fn reparent(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbErro
             format!("`{}` is the layer moved, or inside it", parent.to_wire()),
         ));
     }
+    let (holder, moved) = (node(ctx, parent)?.kind(), node(ctx, id)?.kind());
+    if !crate::node::can_parent(holder, moved)
+        || (!ctx.doc.frame_may_sit_under(parent) && ctx.doc.holds_a_frame(id))
+    {
+        return Err(a.invalid(
+            "parent",
+            format!(
+                "`{}` cannot hold a frame: a page, a frame or a group does, outside any \
+                 boolean and mask",
+                parent.to_wire()
+            ),
+        ));
+    }
     let mut count = node(ctx, parent)?.children().len();
     // Within its own parent the layer's place is counted without it.
     if node(ctx, id)?.parent() == Some(parent) {
@@ -365,7 +378,9 @@ pub(super) fn arrange(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError
 
 /// Answers `group`.
 pub(super) fn group(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
-    let (tx, group) = build::group(ctx.doc, ctx.res, ctx.ids, &a.nodes("nodes")?)?;
+    let nodes = a.nodes("nodes")?;
+    one_parent(ctx, a, &nodes)?;
+    let (tx, group) = build::group(ctx.doc, ctx.res, ctx.ids, &nodes)?;
     Ok(Done::made(tx, vec![group]))
 }
 
@@ -388,10 +403,18 @@ pub(super) fn frame(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> 
 
 /// Answers `ungroup`.
 pub(super) fn ungroup(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError> {
-    Ok(
-        Done::edit(build::ungroup_all(ctx.doc, ctx.res, &a.nodes("nodes")?)?)
-            .saying_stranded(ctx.doc),
-    )
+    let nodes = a.nodes("nodes")?;
+    if let Some(id) = nodes.iter().find(|id| !build::ungroups(ctx.doc, **id)) {
+        return Err(a.invalid(
+            "nodes",
+            format!(
+                "`{}` does not ungroup: a group, a boolean or a nested frame with no look, \
+                 layout or motion of its own does",
+                id.to_wire()
+            ),
+        ));
+    }
+    Ok(Done::edit(build::ungroup_all(ctx.doc, ctx.res, &nodes)?).saying_stranded(ctx.doc))
 }
 
 /// Answers `repeat`.
@@ -426,10 +449,17 @@ pub(super) fn repeat(ctx: &mut Ctx<'_>, a: &Args<'_>) -> Result<Done, VerbError>
         }
         let centre = crate::repeat::centre(ctx.res, &nodes)
             .ok_or(VerbError::Nothing("the layers have no bounds"))?;
-        let pivot = kurbo::Point::new(
-            a.number("x").unwrap_or(centre.x),
-            a.number("y").unwrap_or(centre.y),
+        // Read where the layers' own `x`, `y` are, and turned about on the page.
+        let space = crate::edit::reference_world(
+            ctx.res,
+            crate::edit::shared_reference(ctx.doc, ctx.res, &nodes),
         );
+        let inside = space.inverse() * centre;
+        let pivot = space
+            * kurbo::Point::new(
+                a.number("x").unwrap_or(inside.x),
+                a.number("y").unwrap_or(inside.y),
+            );
         Pattern::Ring { ring, pivot }
     };
     if let Some(why) = crate::repeat::layout_refusal(ctx.doc, &nodes, pattern.way()) {

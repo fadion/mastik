@@ -1433,6 +1433,43 @@ fn repeat_makes_a_ring_in_a_group() {
     );
 }
 
+/// A ring's `x`, `y` are read in the frame round the layers, as their own are, and
+/// one left out is the layers' own centre there.
+/// flip: `repeat` reading `x`, `y` on the page → fails at "in the frame".
+#[test]
+fn a_rings_centre_is_read_in_the_frame_round_it() {
+    let (mut doc, mut ids, page) = blank();
+    let at = |x: f64, y: f64| serde_json::to_value(Affine::translate((x, y))).unwrap();
+    let frame = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": page.to_wire(), "transform": at(1000.0, 500.0), "name": "Dial",
+            "kind": { "Artboard": { "size": { "width": 400, "height": 400 } } } }),
+    )[0];
+    let dot = run(
+        &mut doc,
+        &mut ids,
+        "create_node",
+        json!({ "parent": frame.to_wire(), "kind": rect(10.0, 10.0), "transform": at(195.0, 95.0) }),
+    )[0];
+    let ring = |args: serde_json::Value| {
+        let (mut doc, mut ids) = (doc.clone(), IdSource::new(0x52));
+        let g = run(&mut doc, &mut ids, "repeat", args)[0];
+        Resolved::rebuild(&doc).world_bounds(g).unwrap().center()
+    };
+    let asked = ring(json!({ "nodes": [dot.to_wire()], "count": 4, "x": 200, "y": 200 }));
+    assert!(
+        (asked.x - 1200.0).abs() < 1e-6 && (asked.y - 700.0).abs() < 1e-6,
+        "in the frame: {asked:?}"
+    );
+    let down = ring(json!({ "nodes": [dot.to_wire()], "count": 4, "y": 200 }));
+    assert!(
+        (down - asked).hypot() < 1e-6,
+        "across from the layer: {down:?}"
+    );
+}
+
 /// A linked `repeat` makes its rectangle a component inside a group named for it,
 /// its copies instances of that main; a main is refused, its copies being linked
 /// already.

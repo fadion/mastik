@@ -51,6 +51,21 @@ impl Fixture {
     }
 }
 
+/// What [`call`] puts before a builder's refusal that names no argument.
+const UNNAMED: &str = "names no argument: ";
+
+/// Whether `e` says only that something did not fit, never which layer: a verb
+/// checks for it first and names the argument.
+fn plain(e: &OpError) -> bool {
+    matches!(
+        e,
+        OpError::WrongKindForOp
+            | OpError::IndexOutOfRange
+            | OpError::WouldCycle
+            | OpError::InvalidParent
+    )
+}
+
 /// Run `name` with `args` and commit its edit with what the components owe it,
 /// as a script does; answers what it made, or why it was refused or panicked.
 fn call(doc: &mut Document, ids: &mut IdSource, name: &str, args: &Value) -> Result<Done, String> {
@@ -70,7 +85,10 @@ fn call(doc: &mut Document, ids: &mut IdSource, name: &str, args: &Value) -> Res
         )
     }))
     .map_err(|p| format!("panicked: {}", panic_text(&p)))?
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| match &e {
+        verbs::VerbError::Refused(op) if plain(op) => format!("{UNNAMED}{op}"),
+        _ => e.to_string(),
+    })?;
     catch_unwind(AssertUnwindSafe(|| {
         mastik_core::propagate::owed(doc, &mut done.tx, ids);
     }))
@@ -818,28 +836,26 @@ fn every_verbs_edit_undoes_and_redoes_exactly() {
     });
 }
 
-/// No verb answers an edit the document then refuses as the wrong kind, an index
-/// out of range or a cycle: those a verb checks first, so its refusal names the
-/// argument. The document's own rules (a chart's, a list's) say why themselves.
+/// No verb leaves a wrong kind, an index out of range, a cycle or a parent that
+/// cannot hold the layer to its builder or to the document: those a verb checks
+/// first, so its refusal names the argument. The document's own rules (a chart's,
+/// a list's) say why themselves.
 ///
-/// flip: `reorder` without its index check → fails at "index out of range".
+/// flip: `reorder` without its index check → fails at "index out of range";
+/// `ungroup` without its `ungroups` check → fails at "names no argument".
 #[test]
 fn no_verb_leaves_a_plain_refusal_to_the_document() {
     let fx = fixture();
-    let plain = [
-        OpError::WrongKindForOp,
-        OpError::IndexOutOfRange,
-        OpError::WouldCycle,
-    ]
-    .map(|e| e.to_string());
     common::run_all(&cases(fx), |(name, args)| {
         let mut doc = fx.doc.clone();
         let mut ids = id_source(fx);
-        let Ok(done) = call(&mut doc, &mut ids, name, args) else {
-            return Vec::new();
+        let done = match call(&mut doc, &mut ids, name, args) {
+            Ok(done) => done,
+            Err(e) if e.starts_with(UNNAMED) => return vec![format!("{e}\n  args: {args}")],
+            Err(_) => return Vec::new(),
         };
         match doc.apply(&done.tx) {
-            Err(e) if plain.contains(&e.to_string()) => {
+            Err(e) if plain(&e) => {
                 vec![format!(
                     "the document refuses its edit: {e}\n  args: {args}"
                 )]

@@ -19,6 +19,52 @@ pub(super) fn existing_layers(ctx: &Ctx<'_>, a: &Args<'_>) -> Result<Vec<NodeId>
     Ok(ids)
 }
 
+/// Refuse `ids`, the `nodes` argument, unless one parent holds them all, naming the
+/// first that another holds.
+pub(super) fn one_parent(ctx: &Ctx<'_>, a: &Args<'_>, ids: &[NodeId]) -> Result<(), VerbError> {
+    let mut parent = None;
+    for id in ids {
+        let p = node(ctx, *id)?.parent();
+        if *parent.get_or_insert(p) != p {
+            return Err(a.invalid(
+                "nodes",
+                format!(
+                    "`{}` has another parent than the first; name layers of one parent",
+                    id.to_wire()
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The shapes the `nodes` argument names, to be combined into one: refused, naming
+/// the layer, for a kind with no outline to combine or a layer of another parent.
+pub(super) fn combinable(ctx: &Ctx<'_>, a: &Args<'_>) -> Result<Vec<NodeId>, VerbError> {
+    let ids = a.nodes("nodes")?;
+    for id in &ids {
+        let kind = node(ctx, *id)?.kind();
+        if matches!(
+            kind,
+            NodeKind::Artboard { .. }
+                | NodeKind::Root
+                | NodeKind::Text { .. }
+                | NodeKind::Slice { .. }
+        ) {
+            return Err(a.invalid(
+                "nodes",
+                format!(
+                    "`{}` is a {}, which has no outline to combine",
+                    id.to_wire(),
+                    kind.default_name().to_lowercase()
+                ),
+            ));
+        }
+    }
+    one_parent(ctx, a, &ids)?;
+    Ok(ids)
+}
+
 /// `tx` as the verb's edit, answered unchanged as `why` when it writes nothing,
 /// so an agent is never told of a write that did not land.
 pub(super) fn nothing_if_empty(tx: Transaction, why: &'static str) -> Result<Done, VerbError> {
