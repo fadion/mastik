@@ -523,6 +523,57 @@ fn foreign_elements_and_languages() {
     );
 }
 
+/// A root whose namespace is mistyped draws its children, as HTML draws an inline
+/// `<svg>` whatever its `xmlns` says.
+///
+/// flip: `node_ignoring` holding every element to SVG's namespace → fails at the count.
+#[test]
+fn a_mistyped_root_namespace_still_draws() {
+    let (_, out) = imported_whole(
+        "<svg xmlns=\"https://www.w3.org/2000/svg\"><rect width=\"9\" height=\"9\"/></svg>",
+    );
+    assert_eq!(out.shapes, 1);
+    assert!(out.skipped.is_empty(), "{:?}", out.skipped);
+}
+
+/// A gradient's percentages are of the shape's box, or under `userSpaceOnUse` of the
+/// viewport round the shape, whose defaults are percentages too; its units are CSS's.
+///
+/// flip: `Coords::resolve` reading with `parse_len` → fails at the vertical ramp.
+#[test]
+fn gradient_coordinates_read_percentages_and_units() {
+    let stops = "<stop offset=\"0\"/><stop offset=\"1\" stop-color=\"red\"/>";
+    let (doc, out) = imported(&format!(
+        "<linearGradient id=\"v\" x1=\"0%\" y1=\"0%\" x2=\"0%\" y2=\"100%\">{stops}</linearGradient>\
+         <linearGradient id=\"u\" gradientUnits=\"userSpaceOnUse\" x1=\"10%\" y2=\"0.5in\">{stops}</linearGradient>\
+         <radialGradient id=\"r\" gradientUnits=\"userSpaceOnUse\" cy=\"25%\" r=\"10%\">{stops}</radialGradient>\
+         <rect id=\"a\" width=\"40\" height=\"20\" fill=\"url(#v)\"/>\
+         <rect id=\"b\" width=\"40\" height=\"20\" fill=\"url(#u)\"/>\
+         <rect id=\"c\" width=\"40\" height=\"20\" fill=\"url(#r)\"/>"
+    ));
+    use mastik_core::peniko::GradientKind;
+    let kind = |name: &str| {
+        let n = doc.get(named(&doc, &out, name)).expect("the rect");
+        match n.paint().fills[0].value.brush.literal() {
+            Some(mastik_core::Brush::Gradient(g)) => g.gradient.kind,
+            other => panic!("{name}: a gradient, not {other:?}"),
+        }
+    };
+    let line = |name: &str| match kind(name) {
+        GradientKind::Linear(l) => {
+            [l.start.x, l.start.y, l.end.x, l.end.y].map(|v| (v * 1000.0).round() / 1000.0)
+        }
+        other => panic!("{name}: {other:?}"),
+    };
+    assert_eq!(line("a"), [0.0, 0.0, 0.0, 20.0], "down the box");
+    assert_eq!(line("b"), [20.0, 0.0, 200.0, 48.0], "across the viewport");
+    let GradientKind::Radial(r) = kind("c") else {
+        panic!("a radial gradient")
+    };
+    assert_eq!((r.end_center.x, r.end_center.y), (100.0, 50.0));
+    assert!((r.end_radius - 20.0).abs() < 1e-4, "{}", r.end_radius);
+}
+
 /// The root `<svg>`'s own `clip-path` and `opacity` apply, as a group's do.
 ///
 /// flip: `import` not building the root's mask → fails at the clip.

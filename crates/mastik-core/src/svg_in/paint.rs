@@ -169,11 +169,70 @@ fn gradient_chain<'a, 'input>(
     out
 }
 
+/// One gradient element as it reads before anything is painted with it.
+struct GradientDef<'a> {
+    /// Its stops and spread; the kind is a placeholder until [`Coords::resolve`].
+    ramp: peniko::Gradient,
+    coords: Coords<'a>,
+    units: GradientUnits,
+    xform: Affine,
+}
+
+/// A gradient's coordinates as written, since a percentage of `userSpaceOnUse` units is
+/// of the viewport of the element painted.
+enum Coords<'a> {
+    /// `x1`, `y1`, `x2`, `y2`.
+    Linear([Option<&'a str>; 4]),
+    /// `cx`, `cy`, `r`, `fx`, `fy`.
+    Radial([Option<&'a str>; 5]),
+}
+
+impl Coords<'_> {
+    /// The gradient's geometry, percentages read against `of`. An attribute that is
+    /// missing or does not read is its default, itself a percentage in SVG.
+    fn resolve(&self, of: Option<Size>) -> peniko::GradientKind {
+        let read = |v: Option<&str>, axis: Axis, default: f64| {
+            // An `em` has no font here, and reads as unreadable.
+            v.and_then(|v| length(v, f64::NAN, of, axis))
+                .filter(|v| v.is_finite())
+                .or_else(|| length(&format!("{default}%"), f64::NAN, of, axis))
+                .unwrap_or(default / 100.0)
+        };
+        let at = peniko::kurbo::Point::new;
+        match *self {
+            Coords::Linear([x1, y1, x2, y2]) => {
+                peniko::GradientKind::Linear(peniko::LinearGradientPosition {
+                    start: at(read(x1, Axis::X, 0.0), read(y1, Axis::Y, 0.0)),
+                    end: at(read(x2, Axis::X, 100.0), read(y2, Axis::Y, 0.0)),
+                })
+            }
+            Coords::Radial([cx, cy, r, fx, fy]) => {
+                let centre = at(read(cx, Axis::X, 50.0), read(cy, Axis::Y, 50.0));
+                // A radius below 0 is no circle; held at 0, as the door holds it.
+                // Held to the model's length limit too: the brush stores it as
+                // an `f32`, and the paint's arithmetic must stay finite.
+                let r = read(r, Axis::Other, 50.0).clamp(0.0, crate::limits::GEOMETRY_LIMIT);
+                // `fx`/`fy` (the focal point) default to the centre.
+                let focus = at(
+                    fx.map_or(centre.x, |v| read(Some(v), Axis::X, 50.0)),
+                    fy.map_or(centre.y, |v| read(Some(v), Axis::Y, 50.0)),
+                );
+                peniko::GradientKind::Radial(peniko::RadialGradientPosition {
+                    start_center: focus,
+                    start_radius: 0.0,
+                    end_center: centre,
+                    end_radius: r as f32,
+                })
+            }
+        }
+    }
+}
+
 /// Every gradient in the document, by id.
 ///
 /// Collected up front, because a `fill` may reference a gradient defined after it.
 pub(super) struct Gradients<'a, 'input> {
-    by_id: rustc_hash::FxHashMap<&'a str, (peniko::Gradient, GradientUnits, Affine)>,
+    by_id: rustc_hash::FxHashMap<&'a str, GradientDef<'a>>,
     /// `<clipPath>` and `<mask>` elements by id, kept as nodes: their contents are
     /// built by the same walk as a shape.
     clips: rustc_hash::FxHashMap<&'a str, roxmltree::Node<'a, 'input>>,
@@ -281,35 +340,23 @@ impl<'a, 'input> Gradients<'a, 'input> {
             let xform = attr("gradientTransform")
                 .map(parse_transform)
                 .unwrap_or(Affine::IDENTITY);
-            let num = |n: &str, d: f64| attr(n).and_then(parse_len).unwrap_or(d);
-            let kind = if name == "linearGradient" {
-                peniko::GradientKind::Linear(peniko::LinearGradientPosition {
-                    start: peniko::kurbo::Point::new(num("x1", 0.0), num("y1", 0.0)),
-                    end: peniko::kurbo::Point::new(num("x2", 1.0), num("y2", 0.0)),
-                })
-            } else {
-                let (cx, cy) = (num("cx", 0.5), num("cy", 0.5));
-                // A radius below 0 is no circle; held at 0, as the door holds it.
-                // Held to the model's length limit too: the brush stores it as
-                // an `f32`, and the paint's arithmetic must stay finite.
-                let r = num("r", 0.5).clamp(0.0, crate::limits::GEOMETRY_LIMIT);
-                peniko::GradientKind::Radial(peniko::RadialGradientPosition {
-                    // `fx`/`fy` (the focal point) default to the centre.
-                    start_center: peniko::kurbo::Point::new(num("fx", cx), num("fy", cy)),
-                    start_radius: 0.0,
-                    end_center: peniko::kurbo::Point::new(cx, cy),
-                    end_radius: r as f32,
-                })
+            let coords = match name {
+                "linearGradient" => Coords::Linear(["x1", "y1", "x2", "y2"].map(attr)),
+                _ => Coords::Radial(["cx", "cy", "r", "fx", "fy"].map(attr)),
             };
             let mut g = peniko::Gradient::new_linear((0.0, 0.0), (0.0, 0.0));
-            g.kind = kind;
             g.extend = match attr("spreadMethod") {
                 Some("reflect") => peniko::Extend::Reflect,
                 Some("repeat") => peniko::Extend::Repeat,
                 _ => peniko::Extend::Pad,
             };
             g.stops = stops.as_slice().into();
-            by_id.entry(id).or_insert((g, units, xform));
+            by_id.entry(id).or_insert(GradientDef {
+                ramp: g,
+                coords,
+                units,
+                xform,
+            });
         }
         Self {
             by_id,
@@ -328,9 +375,18 @@ impl<'a, 'input> Gradients<'a, 'input> {
         self.ids.get(href.trim().strip_prefix('#')?).copied()
     }
 
-    /// Resolve a `fill="url(#id)"` value.
+    /// Resolve a `fill="url(#id)"` value, its coordinates read against the viewport
+    /// of the element it paints.
     fn get(&self, value: &str) -> Option<(peniko::Gradient, GradientUnits, Affine)> {
-        self.by_id.get(reference(value)?).cloned()
+        let def = self.by_id.get(reference(value)?)?;
+        let mut g = def.ramp.clone();
+        // In the shape's box a percentage is of its side, which is 1.
+        let of = match def.units {
+            GradientUnits::ObjectBounding => Some(Size::new(1.0, 1.0)),
+            GradientUnits::User => self.viewport.get(),
+        };
+        g.kind = def.coords.resolve(of);
+        Some((g, def.units, def.xform))
     }
 
     /// Resolve a `clip-path="url(#id)"` or `mask="url(#id)"` value.
