@@ -128,7 +128,8 @@ fn press_each(
                     }
                     d.key("Escape");
                 }
-                let left = up(&d);
+                // The ✕ closed the window, and what was up went with it.
+                let left = up(&d).filter(|_| !d.closed);
                 let sound = d.check_document();
                 (d, came, left, sound)
             });

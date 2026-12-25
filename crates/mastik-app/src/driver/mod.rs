@@ -48,8 +48,10 @@ const PATIENCE: Duration = Duration::from_secs(30);
 pub(crate) struct Driver {
     pub(crate) ctx: egui::Context,
     pub(crate) app: MastikApp,
-    /// The library's folder, removed with the driver.
-    pub(crate) root: PathBuf,
+    /// The library's folder. After `app`: fields drop in this order, and the app's
+    /// writer finishes what it was handed as it goes, making the folder again if
+    /// it had gone first.
+    pub(crate) root: Folder,
     screen: Vec2,
     time: f64,
     pointer: Pos2,
@@ -60,16 +62,26 @@ pub(crate) struct Driver {
     /// Each followed tab's document as it stood after each step of its history, by
     /// the step's serial, and with nothing done to it by `None`.
     stood: HashMap<TabId, HashMap<Option<u64>, Document>>,
-    /// The app let the window go: a close it was asked for and did not refuse, or
-    /// one it asked for itself.
+    /// The app let the window go: a close it was asked for, by its ✕ or by itself,
+    /// and did not refuse.
     pub(crate) closed: bool,
     #[cfg(windows)]
     pictures: Option<picture::Pictures>,
 }
 
-impl Drop for Driver {
+/// A folder removed when it is dropped.
+pub(crate) struct Folder(PathBuf);
+
+impl std::ops::Deref for Folder {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Folder {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
+        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -108,7 +120,7 @@ impl Driver {
         let mut d = Self {
             ctx,
             app,
-            root,
+            root: Folder(root),
             screen: SCREEN,
             time: 0.0,
             pointer: pos2(-1.0, -1.0),
@@ -147,12 +159,18 @@ impl Driver {
         self.app.open_at_launch(None);
         self.ctx = ctx;
         self.time = 0.0;
+        self.closed = false;
         self.settle();
     }
 
     // --- frames -----------------------------------------------------------------
 
+    /// Draw a frame, asking the window to close on it if `close`. A window that
+    /// closed draws no more, and its app has said its goodbyes.
     fn frame_with(&mut self, dt: f64, events: Vec<Event>, close: bool) {
+        if self.closed {
+            return;
+        }
         self.time += dt;
         let mut input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.screen)),
@@ -176,12 +194,16 @@ impl Driver {
             }
         }
         let said = |c: &egui::ViewportCommand| {
-            let mut viewports = self.out.viewport_output.values();
-            viewports.any(|v| v.commands.contains(c))
+            let window = self.out.viewport_output.get(&egui::ViewportId::ROOT);
+            window.is_some_and(|w| w.commands.contains(c))
         };
-        let refused = said(&egui::ViewportCommand::CancelClose);
-        if said(&egui::ViewportCommand::Close) || (close && !refused) {
+        if close && !said(&egui::ViewportCommand::CancelClose) {
             self.closed = true;
+            eframe::App::on_exit(&mut self.app);
+        } else if said(&egui::ViewportCommand::Close) {
+            // eframe puts the app's own close to it as a request, on the next
+            // frame, which it may refuse as it may the ✕.
+            self.frame_with(FRAME, Vec::new(), true);
         }
     }
 

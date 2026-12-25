@@ -173,7 +173,9 @@ fn a_saved_document_reopens_from_the_library() {
 
 /// Closing the window over unsaved work asks, and each answer does what it says:
 /// *Cancel* stays, *Discard* leaves the file, *Save and close* writes the work.
-/// flip: `handle_close_request` never cancelling the close → fails at "it asks".
+/// flip: `handle_close_request` never cancelling the close → fails at "it asks";
+/// the window's *Discard* leaving the work counted unsaved → at "discarded, the
+/// window goes".
 #[test]
 fn closing_with_unsaved_work_asks_and_does_as_told() {
     let edited = || {
