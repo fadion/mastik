@@ -205,7 +205,7 @@ fn warp_case(path: &BezPath, w: &Warp) -> Vec<String> {
     if subs(&warped) != subs(path) {
         out.push(format!("{} subpaths from {}", subs(&warped), subs(path)));
     }
-    // The true image, sampled along every input segment, and the refit both ways.
+    // The refit covers the true image, sampled along every input segment.
     let reach = 10.0 * tol;
     let near = Near::new(&warped, reach);
     let mut image = Vec::new();
@@ -221,6 +221,36 @@ fn warp_case(path: &BezPath, w: &Warp) -> Vec<String> {
     if worst.0 > tol {
         out.push(format!(
             "the refit strays {:.4} from the true image at ({:.2}, {:.2})",
+            worst.0, worst.1.x, worst.1.y
+        ));
+    }
+    // And back: nothing drawn past the image, which is taken as a fine polyline, held
+    // looser by how far its own chords cut its curves.
+    let mut trail = BezPath::new();
+    let mut sag = 0.0_f64;
+    for seg in path.segments() {
+        const STEPS: usize = 128;
+        let at = |k: f64| w.map(seg.eval(k / STEPS as f64));
+        let mut last = at(0.0);
+        trail.move_to(last);
+        for k in 1..=STEPS {
+            let (mid, next) = (at(k as f64 - 0.5), at(k as f64));
+            sag = sag.max((last.midpoint(next) - mid).hypot());
+            trail.line_to(next);
+            last = next;
+        }
+    }
+    // The bounds a stray is searched for within have to clear the sag too.
+    let reach = reach + sag;
+    let near = Near::new(&trail, reach);
+    let worst = warped
+        .segments()
+        .flat_map(|s| (0..=8).map(move |k| s.eval(k as f64 / 8.0)))
+        .map(|p| (near.dist_within(p, reach), p))
+        .fold((0.0, Point::ZERO), |m, x| if x.0 > m.0 { x } else { m });
+    if worst.0 > tol + sag {
+        out.push(format!(
+            "the refit draws {:.4} off the true image at ({:.2}, {:.2})",
             worst.0, worst.1.x, worst.1.y
         ));
     }
@@ -284,6 +314,7 @@ fn warp_case(path: &BezPath, w: &Warp) -> Vec<String> {
 }
 
 /// Every path through every envelope keeps the warp's promises.
+/// flip: `Warp::path` closing an open run → fails at "off the true image".
 #[test]
 fn warp_keeps_its_promises() {
     let mut rng = Lcg(0x3A7);
