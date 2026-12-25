@@ -611,7 +611,8 @@ opposite side stays put (`canvas::skew_tx` → `edit::skew_to_handle` / `edit::s
 - **Snapped axes.** A resize snaps only the axes its handle travels along. `canvas::resize_axes` maps the handle's box-local outward direction through the box's world transform: a corner claims both axes, an upright side one, a rotated side both. The point box uses the same function.
 - **Alt** keeps the box centre fixed: `edit::resized_box` and `resize_group` take `symmetric` next to `keep_ratio`; Shift and Alt compose. The centre is a fixed pivot, not the node's transform origin: a fixed pivot and a handle tracking the pointer cannot both be honoured (§15 D60), so `resized_box` and `resize_factors` take no pivot.
 - **Alt+Shift.** Under `symmetric` the origin is centred on both axes, including the one the handle does not own (matters when `keep_ratio` drives the second axis, as with a side handle). Both copies of the rule, `resized_box`'s `edge` and `resize_factors`' `pin`, answer the centre before the anchor.
-- **Past the anchor** the shape flips: both copies keep the sign of the scale factor.
+- **Past the anchor** the shape flips: both copies keep the sign of the scale factor. On the anchor itself, within rounding, it keeps the side it started on and does not flip.
+- **The floor** of `resized_box` is one unit a side, or the side's own length where it starts under one, so a drag never thickens a hairline; under the lock the shorter side stops there and the longer keeps the ratio. In `resize_factors` the lock reads its factor only off an axis with an extent, so a level or upright path shortens by its end.
 
 ### Drop outlines during a move
 
