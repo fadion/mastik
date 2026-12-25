@@ -2170,3 +2170,182 @@ fn a_row_made_again_on_screen_does_not_enter_again() {
     let dot = p.doc.get(last).unwrap().children()[0];
     assert_eq!(drawn(&p, dot).1.map(|v| v.x), Some(10.0), "in step");
 }
+
+/// A row made again in play out of view waits there, and enters when the stage
+/// scrolls it in, late by its stagger.
+///
+/// flip: `take_up_timelines` giving every new row the frame's clock → fails at
+/// "it waits".
+#[test]
+fn a_row_made_again_out_of_view_waits_to_enter() {
+    let (mut fx, a, rows) = staggered_rows();
+    let main = mastik_core::component::main_of(&fx.doc, rows[0]).unwrap();
+    timeline(&mut fx, main, 500, Begin::InView);
+    let l = fx.doc.get(rows[0]).unwrap().parent().unwrap();
+    let mut p = fx.play(a);
+    p.set_stage_scroll(0.0, 30.0);
+    p.tick(250.0);
+    p.regenerate_list(l);
+    let last = *p.doc.get(l).unwrap().list().unwrap().copies.last().unwrap();
+    assert_ne!(last, rows[2], "fixture: a new copy");
+    let dot = p.doc.get(last).unwrap().children()[0];
+    p.tick(50.0);
+    let x = |p: &Player| drawn(p, dot).1.map_or(0.0, |v| v.x);
+    assert_eq!(x(&p), 0.0, "it waits");
+    p.set_stage_scroll(0.0, 200.0);
+    p.tick(300.0);
+    assert!(
+        (x(&p) - 10.0).abs() < 1e-6,
+        "from when it showed: {}",
+        x(&p)
+    );
+}
+
+/// `button_set` with its Rest main fading in over a second from entering the
+/// view, for a use anywhere.
+fn entering_button() -> (Fx, NodeId, NodeId, NodeId) {
+    let (mut fx, a, instance, [rest, ..]) = super::button_set();
+    keyed(
+        &mut fx,
+        rest,
+        vec![(Property::Opacity, vec![key(0, 0.0), key(1000, 1.0)])],
+    );
+    timeline(&mut fx, rest, 1000, Begin::InView);
+    (fx, a, instance, rest)
+}
+
+/// A use in an overlay is not measured against the scroll of the screen under it:
+/// opened over a screen scrolled far down, it enters at once.
+///
+/// flip: `shows` without its overlay arm → fails at "half played".
+#[test]
+fn a_use_in_an_overlay_enters_whatever_the_screens_scroll() {
+    let (mut fx, a, _, rest) = entering_button();
+    let sheet = fx.frame("Sheet", 300.0, 100.0, 50.0);
+    let used = super::row_instance(&mut fx, rest, sheet);
+    let open = fx.rect(a, "Open", 150.0, 50.0, 40.0, 40.0);
+    fx.on(
+        open,
+        Trigger::Click,
+        vec![Action::OpenOverlay {
+            overlay: sheet,
+            settings: OverlaySettings::default(),
+            transition: Transition::INSTANT,
+        }],
+    );
+    let mut p = fx.play(a);
+    p.set_stage_scroll(500.0, 100.0);
+    click(&mut p, 160.0, 60.0);
+    assert_eq!(p.overlays(), vec![sheet], "fixture: open");
+    p.tick(500.0);
+    let o = drawn(&p, used).0;
+    assert!(close(o, 0.5), "half played: {o:?}");
+}
+
+/// *Change state* into a variant that starts on entering the view, already in it,
+/// starts it once the morph ends.
+///
+/// flip: `first_clock` waiting from now rather than the move's end → fails at "the
+/// first key as the morph ends".
+#[test]
+fn a_change_of_state_in_view_enters_after_the_morph() {
+    let (mut fx, a, instance, [_, hover, _]) = super::button_set();
+    keyed(
+        &mut fx,
+        hover,
+        vec![(Property::Opacity, vec![key(0, 0.0), key(1000, 1.0)])],
+    );
+    timeline(&mut fx, hover, 1000, Begin::InView);
+    let go = fx.rect(a, "Go", 150.0, 50.0, 40.0, 40.0);
+    fx.on(
+        go,
+        Trigger::Click,
+        vec![Action::ChangeState {
+            instance,
+            to: hover,
+            transition: linear(TransitionKind::SmartAnimate, 300),
+        }],
+    );
+    let mut p = fx.play(a);
+    p.set_stage_scroll(0.0, 100.0);
+    click(&mut p, 160.0, 60.0);
+    p.tick(300.0);
+    let o = drawn(&p, instance).0;
+    assert!(close(o, 0.0), "the first key as the morph ends: {o:?}");
+    p.tick(500.0);
+    let o = drawn(&p, instance).0;
+    assert!(close(o, 0.5), "half way after it: {o:?}");
+}
+
+/// A use still waiting below the view when its screen is left holds its first key
+/// while the screen is drawn leaving, then its clock goes.
+///
+/// flip: `stop_timeline` leaving a waiting clock alone → fails at "gone once A is
+/// not drawn".
+#[test]
+fn a_waiting_use_goes_with_its_screen() {
+    let (mut fx, a, instance, _) = entering_button();
+    let b = fx.frame("B", 300.0, 200.0, 100.0);
+    fx.apply(vec![Operation::SetTransform {
+        id: instance,
+        transform: Affine::translate((10.0, 60.0)),
+    }]);
+    fx.on(
+        a,
+        Trigger::Click,
+        vec![Action::Navigate {
+            to: b,
+            transition: linear(TransitionKind::Dissolve, 200),
+            keep_scroll: false,
+        }],
+    );
+    let mut p = fx.play(a);
+    p.set_stage_scroll(0.0, 50.0);
+    p.tick(100.0);
+    click(&mut p, 150.0, 20.0);
+    assert_eq!(p.screen(), b, "fixture: left");
+    p.tick(100.0);
+    assert!(close(drawn(&p, instance).0, 0.0), "held while it leaves");
+    p.tick(150.0);
+    assert!(
+        !p.timelines.clocks.contains_key(&instance),
+        "gone once A is not drawn"
+    );
+}
+
+/// A re-clone that cuts the move short lets a use in view start with the cut, not
+/// when the move would have ended.
+///
+/// flip: `Player::reclone` moving only running clocks → fails at "started with the
+/// cut".
+#[test]
+fn a_re_clone_cutting_the_move_lets_a_use_in_view_start() {
+    let (mut fx, a, instance, _) = entering_button();
+    let doomed = fx.rect(a, "Doomed", 150.0, 5.0, 5.0, 5.0);
+    let b = fx.frame("B", 300.0, 200.0, 100.0);
+    fx.on(
+        b,
+        Trigger::Click,
+        vec![Action::Navigate {
+            to: a,
+            transition: linear(TransitionKind::Push, 300),
+            keep_scroll: false,
+        }],
+    );
+    let mut p = fx.play(b);
+    click(&mut p, 190.0, 90.0);
+    p.set_stage_scroll(0.0, 100.0);
+    p.tick(100.0);
+    p.commit(Transaction(vec![Operation::DeleteNode { id: doomed }]))
+        .unwrap();
+    let tx = Transaction(vec![Operation::SetName {
+        id: doomed,
+        name: "Renamed".into(),
+    }]);
+    fx.doc.apply(&tx).unwrap();
+    p.apply_edit(&tx).unwrap();
+    assert!(p.anims.screen.is_none(), "fixture: the move was cut");
+    p.tick(100.0);
+    let o = drawn(&p, instance).0;
+    assert!(close(o, 0.1), "started with the cut: {o:?}");
+}
